@@ -183,7 +183,11 @@ const sandbox = {
       calls.push({ name, args })
       if (name === 'rpa.bootstrap') return { commands: [], flows: [], catalogDigest: '' }
       if (name === 'rpa.nodeDetail') return { fields: [], groups: [], node: {} }
-      if (name === 'rpa.elementCandidates') return { ok: true, capableKeys: [] }
+      if (name === 'rpa.elementCandidates') {
+        return args && args.param_key
+          ? { ok: true, elements: [{ name: '元素B', kind: 'browser' }] }
+          : { ok: true, capableKeys: [] }
+      }
       if (name === 'rpa.variableScopes') {
         return {
           ok: true,
@@ -521,6 +525,72 @@ check('联动层：引用型控制值不置灰（静态判不了运行期的值�
   )
 })
 
+
+// ---------- 6. 元素引用就地化（M110） ----------
+// 判据必须走 renderForm 真渲染：只查 main.js 里有没有 buildControl 会被
+// 「函数还在但没挂进表单」糊弄成恒绿。DOM shim 的 querySelector 不会凭空造节点，
+// 所以「顶部面板消失」这种结构断言在这里是可信的。
+function primeRefForm({ refs = { msg: '元素A' }, capable = ['msg'], field = FIELD } = {}) {
+  primeForm(field)
+  run(`savedRefs = ${JSON.stringify(refs)}`)
+  run(`nodeRefs = ${JSON.stringify(refs)}`)
+  run('pendingUnbinds = new Set()')
+  run(`elemCapableKeys = new Set(${JSON.stringify(capable)})`)
+  run('renderForm()')
+  return run('el.form')
+}
+
+check('引用层：元素名只在字段里出现一次，换绑下拉默认收起', () => {
+  const form = primeRefForm()
+  assert(!form.querySelector('.refPanel'), '顶部那份重复的引用面板还在')
+  const row = form.querySelector('.refBoundRow')
+  assert(row, '字段里没有引用行')
+  const names = form.querySelectorAll('.refBoundName').map((n) => n.textContent)
+  assert(names.length === 1 && names[0] === '元素A', `元素名出现次数不对：${JSON.stringify(names)}`)
+  assert(row.querySelector('.refSwapBtn'), '更换入口丢了')
+  assert(row.querySelector('.refUnbind'), '就地解除入口丢了')
+  const pick = form.querySelector('.elemRefPick')
+  assert(pick && pick.hidden === true, '换绑下拉默认该收起，不要再摆一条窄条')
+  const desc = form.querySelector('.desc')
+  assert(desc && !desc.textContent.includes('元素A'), `说明里又重复了元素名：${desc?.textContent}`)
+})
+
+check('引用层：就地解除算脏，撤销解除回到干净态', () => {
+  const form = primeRefForm()
+  form.querySelector('.refUnbind').dispatch('click')
+  assert(run('pendingUnbinds.has("msg")') === true, '点解除没记下来')
+  assert(run('el.save.disabled') === false, '解除后保存按钮还是灰的')
+  // shim 的选择器只认单个类，别写 `.refPending .refUnbind`（会漏掉、判据假红）
+  const undos = run('el.form').querySelectorAll('.refUnbind').filter((n) => n.textContent === '撤销解除')
+  assert(undos.length === 1, '没有就地撤销入口（误点就得重开节点）')
+  undos[0].dispatch('click')
+  assert(run('pendingUnbinds.size') === 0, '撤销解除没清掉标记')
+  assert(run('el.save.disabled') === true, '撤销后还留着假脏')
+})
+
+checkAsync('引用层：点更换展开下拉，选新元素写回 refs 并算脏', async () => {
+  const form = primeRefForm()
+  const pick = form.querySelector('.elemRefPick')
+  form.querySelector('.refSwapBtn').dispatch('click')
+  assert(pick.hidden === false, '点更换没展开下拉')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert(pick.children.some((o) => o.value === '元素B'), '候选没回填')
+  pick.value = '元素B'
+  pick.dispatch('change')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert(run('nodeRefs["msg"]') === '元素B', `换绑没写回：${run('nodeRefs["msg"]')}`)
+  assert(run('el.save.disabled') === false, '换绑后保存按钮还是灰的（点了等于白点）')
+})
+
+check('引用层：找不到字段的旧引用只在兜底区出现，且能解除', () => {
+  const form = primeRefForm({ refs: { legacyKey: '旧元素' }, capable: [] })
+  assert(form.querySelector('.refOrphanPanel'), '孤立引用没有兜底区（元素会一直被当成仍在用）')
+  const unbind = form.querySelector('.refOrphanPanel')?.querySelector('.refUnbind')
+  assert(unbind, '兜底区没有解除入口')
+  unbind.dispatch('click')
+  assert(run('pendingUnbinds.has("legacyKey")') === true, '兜底区解除没记下来')
+  assert(run('el.save.disabled') === false, '兜底区解除不算脏')
+})
 
 // ---------- 7. 浮层（M109：右栏拆成非模态浮层） ----------
 // 判据分两层：纯函数（clamp 关系）与行为（开合/标题/落位/关窗时机）。

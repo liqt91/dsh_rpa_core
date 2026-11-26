@@ -521,6 +521,11 @@
       "id": "node-detail-float",
       "title": "节点详情拆成非模态浮层（M109）：右栏退役、画布吃宽、可拖不挡画布、保存后关窗",
       "passes": true
+    },
+    {
+      "id": "element-ref-inline",
+      "title": "元素引用就地化（M110）：字段内一行展示/更换/解除，顶部重复面板退役，修窄条与换绑不算脏",
+      "passes": true
     }
   ]
 }

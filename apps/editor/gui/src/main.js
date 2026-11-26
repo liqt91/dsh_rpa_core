@@ -523,7 +523,9 @@ let panelMode = 'param' // param | struct —— 决定保存走哪个 RPC
 let formError = null
 // ★ ref-only：被引用参数故意不进 with，参数表里就是「未设置」。真值只在
 // node.elementRefs 里，不渲染出来用户就会以为删除提示是假的、也找不到地方改。
-let nodeRefs = {} // 当前节点的 elementRefs 全量快照（param → 资产名）
+let nodeRefs = {} // 当前节点的 elementRefs 编辑副本（param → 资产名）
+// M110：换绑/解除都写 nodeRefs，没有基准就没法判脏——用户点了「更换」保存按钮却是灰的。
+let savedRefs = {} // 打开节点（或上次保存成功）时的引用快照，脏判定与撤销都认它
 let elemCapableKeys = null // null=还没问过后端；不猜参数键，事实源在内核 element_refs
 let elemCapableLoading = false
 let pendingUnbinds = new Set() // 待随「保存参数」一起提交的解除项
@@ -896,6 +898,19 @@ function resetExprState(nodeModes) {
   closeScopeMenu()
 }
 
+/** 引用也要有基准快照：换绑只改 nodeRefs，不比基准就永远不算脏（保存按钮点不动）。 */
+function resetRefs(refs) {
+  savedRefs = { ...(refs || {}) }
+  nodeRefs = { ...savedRefs }
+  pendingUnbinds.clear()
+}
+
+function refsDirty() {
+  // 排序后比：两次 JSON.parse 出来的键顺序不保证一致，直接比字符串会假脏。
+  const pair = (obj) => Object.entries(obj).sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(pair(nodeRefs)) !== JSON.stringify(pair(savedRefs))
+}
+
 function modesDirty() {
   // 只比较「有值的模式」：撤销后 exprModes 里会留下空串键（不删键是为了保住槽位），
   // 拿它跟快照比会把「什么都没改」误判成脏。
@@ -911,6 +926,7 @@ function modesDirty() {
 function isDirty() {
   // 「解除引用」不落在任何控件里，得单独算脏，否则保存按钮是灰的、解除白点了。
   if (pendingUnbinds.size) return true
+  if (refsDirty()) return true
   if (modesDirty()) return true
   if (aliasDirty()) return true
   if (!fields.length) return false
@@ -977,11 +993,14 @@ async function fillElemPick(select, key) {
   }
 }
 
-function buildElemPick(field, refName) {
+function buildElemPick(field, refName, hidden = false) {
   if (!elemCapableKeys || !elemCapableKeys.has(field.key)) return null
-  const select = mk('select', 'elemPick')
+  // ★ M110：不能叫 elemPick —— 那是元素库资产行的 15×15 checkbox 类名，同名会把
+  // 参数面板的下拉也压成 15px 高（用户看到的就是那条只露出半个字的窄条）。
+  const select = mk('select', 'elemRefPick')
   addOption(select, '', refName ? '换一个元素…' : '从元素库选…')
-  select.dataset.key = field.key
+  // 不给 data-key：currentValues() 按 data-key 取值，引用态要认隐藏 input 的落盘值。
+  select.hidden = hidden
   select.title = '选中后只写元素引用，运行期从资产库取最新定位'
   fillElemPick(select, field.key)
   select.addEventListener('change', () => {
@@ -1199,18 +1218,35 @@ function buildControl(field) {
   wrap.append(row)
 
   // ★ 被引用参数本来就不在 with 里：给一个空输入框 +「必填但当前未设置」是假报警。
-  // 换成只读的引用说明，保留隐藏 input 让 currentValues() 仍能全量提交（漏键会被
-  // 服务端判 INCOMPLETE_SUBMIT）。解除待生效时按普通字段渲染，用户好补值。
-  const refName = pendingUnbinds.has(field.key) ? null : nodeRefs[field.key]
+  // M110：引用只在字段里展示一次（元素名 + 更换 + 解除），顶部那份重复面板撤掉。
+  // 保留隐藏 input 让 currentValues() 仍能全量提交（漏键会被服务端判 INCOMPLETE_SUBMIT）。
+  const boundName = nodeRefs[field.key]
+  const unbinding = Boolean(boundName && pendingUnbinds.has(field.key))
+  const refName = unbinding ? null : boundName
   let control
   if (refName) {
     control = document.createElement('input')
     control.type = 'hidden'
     control.value = field.valueText
     wrap.classList.add('refBound')
-    wrap.append(mk('div', 'refBoundValue', `已引用元素「${refName}」`))
-    const replace = buildElemPick(field, refName)
-    if (replace) wrap.append(replace)
+    const bound = mk('div', 'refBoundRow')
+    bound.append(mk('span', 'refBoundIcon', '◈'), mk('span', 'refBoundName', refName))
+    const pick = buildElemPick(field, refName, true)
+    if (pick) {
+      const swap = mk('button', 'refSwapBtn', '更换')
+      swap.title = '展开元素库清单；选中后保存参数生效'
+      swap.addEventListener('click', () => { pick.hidden = !pick.hidden })
+      bound.append(swap)
+    }
+    const unbind = mk('button', 'refUnbind', '解除引用')
+    unbind.title = '解除后要自己补上定位值，保存参数才生效'
+    unbind.addEventListener('click', () => {
+      pendingUnbinds.add(field.key)
+      renderForm()
+    })
+    bound.append(unbind)
+    wrap.append(bound)
+    if (pick) wrap.append(pick)
   } else if (field.enum.length) {
     control = document.createElement('select')
     // 结构字段的 enum（条件操作符）必有值，不给「未设置」——空操作符没有语义
@@ -1259,12 +1295,26 @@ function buildControl(field) {
     control.addEventListener('change', applyDepends)
   }
   wrap.append(control)
+  if (unbinding) {
+    // 顶部面板删了，撤销解除得就地给——否则误点一次就只能整单重开节点。
+    const row = mk('div', 'refBoundRow refPending')
+    row.append(mk('span', 'refBoundName', `原引用「${boundName}」待解除`))
+    const undo = mk('button', 'refUnbind', '撤销解除')
+    undo.addEventListener('click', () => {
+      pendingUnbinds.delete(field.key)
+      renderForm()
+    })
+    row.append(undo)
+    wrap.append(row)
+  }
   // 模式按钮的行为要拿到控件本身（切模式=换内容槽、插标签=按光标切分），所以绑定
   // 放在控件建好之后。没有声明的字段 exprParts 为 null，一条都不绑。
   if (exprParts) bindExprBehaviour(field, control, exprParts)
   const note = refName
-    ? `已由元素引用「${refName}」提供，运行期从资产库解析；这里不用填`
-    : field.description || (!field.set && field.required ? '必填但当前未设置' : '')
+    ? '运行期从资产库解析，这里不用填'
+    : unbinding
+      ? '解除保存后生效，请在这里补上定位值'
+      : field.description || (!field.set && field.required ? '必填但当前未设置' : '')
   if (note) {
     const desc = mk('div', 'desc', note)
     // manifest 的 description 动辄四五句（browserType 那段 90 字），全铺开会把 340px 的
@@ -1305,11 +1355,16 @@ function groupFields() {
   return ordered
 }
 
-/** 引用面板：ref-only 的真值入口。列出 param → 资产名，并给出可撤销的「解除引用」。 */
-function buildRefPanel() {
-  const box = mk('div', 'refPanel')
-  box.append(mk('div', 'refPanelTitle', '元素引用（运行期从资产库解析）'))
-  for (const [param, name] of Object.entries(nodeRefs)) {
+/** M110：字段内的引用行已经是主入口，这里只兜底「找不到对应字段」的引用。
+ * 不能整块删掉：elementRefs 里可能有 manifest 没声明的旧键，看不到就解不掉，
+ * 元素库那边会一直以为它还被引用（M72 修过的老问题）。 */
+function buildOrphanRefs() {
+  const known = new Set(fields.map((field) => field.key))
+  const orphan = Object.entries(nodeRefs).filter(([param]) => !known.has(param))
+  if (!orphan.length) return null
+  const box = mk('div', 'refOrphanPanel')
+  box.append(mk('div', 'refPanelTitle', '元素引用 · 未在当前参数表中'))
+  for (const [param, name] of orphan) {
     const row = mk('div', 'refRow')
     row.append(mk('span', 'refParam', param), mk('span', 'refArrow', '→'), mk('span', 'refName', name))
     const btn = mk('button', 'refUnbind', pendingUnbinds.has(param) ? '撤销解除' : '解除引用')
@@ -1321,9 +1376,7 @@ function buildRefPanel() {
     row.append(btn)
     box.append(row)
   }
-  if (pendingUnbinds.size) {
-    box.append(mk('div', 'refPanelHint', '点「保存参数」生效；解除后该参数要自己填值，否则流程缺定位。'))
-  }
+  box.append(mk('div', 'refPanelHint', '这些引用没有对应字段，只能在这里解除；点「保存参数」生效。'))
   return box
 }
 
@@ -1437,7 +1490,6 @@ function renderForm() {
   }
   el.form.replaceChildren()
   if (formError) el.form.append(mk('div', 'formError', formError))
-  if (Object.keys(nodeRefs).length) el.form.append(buildRefPanel())
   if (!selected) {
     el.form.append(mk('div', 'hint', '点击中间卡片查看参数'))
   } else if (!fields.length && !outputs.length) {
@@ -1469,6 +1521,9 @@ function renderForm() {
   }
   // 输出变量列排在参数之后：参数决定「这一步做什么」，输出变量决定「后面怎么接」。
   if (outputs.length) el.form.append(buildOutputPanel())
+  // 兜底区放最后：主入口已经跟着各自的字段走了，这里只处理找不到字段的旧引用。
+  const orphans = buildOrphanRefs()
+  if (orphans) el.form.append(orphans)
   applyDepends()
   refreshDirty()
 }
@@ -1484,8 +1539,7 @@ async function selectCard(card) {
     fields = []
     groups = []
     outputs = []
-    nodeRefs = {}
-    pendingUnbinds.clear()
+    resetRefs(null)
     resetExprState(null)
     renderCards()
     renderForm()
@@ -1512,8 +1566,7 @@ async function selectCard(card) {
     fields = res.fields || []
     groups = res.groups || []
     outputs = res.outputs || []
-    nodeRefs = { ...((res.node && res.node.elementRefs) || {}) }
-    pendingUnbinds.clear()
+    resetRefs(res.node && res.node.elementRefs)
     resetExprState(res.node && res.node._exprModes)
     renderForm()
     el.detail.textContent = JSON.stringify(res.node ?? res, null, 2)
@@ -1521,8 +1574,7 @@ async function selectCard(card) {
     fields = []
     groups = []
     outputs = []
-    nodeRefs = {}
-    pendingUnbinds.clear()
+    resetRefs(null)
     resetExprState(null)
     renderForm()
     el.detail.textContent = `${error.code}: ${error.message}`
@@ -1574,8 +1626,7 @@ async function saveParams() {
     fields = detail.fields || []
     groups = detail.groups || []
     outputs = detail.outputs || []
-    nodeRefs = { ...((detail.node && detail.node.elementRefs) || {}) }
-    pendingUnbinds.clear()
+    resetRefs(detail.node && detail.node.elementRefs)
     // 保存成功后以**落盘值**为新基准：服务端可能撤销了无标签的 fx（modesCleared），
     // 那之后前端还留着旧模式就会显示成「改了但没保存」。
     resetExprState(detail.node && detail.node._exprModes)
@@ -1623,7 +1674,8 @@ async function saveParams() {
 
 function revertParams() {
   // 解除标记也算一次编辑，撤销要把它一起撤掉——重建表单用 field.valueText 回填。
-  pendingUnbinds.clear()
+  // 换绑同样要回基准：refsDirty 认 savedRefs，只清 pending 会留下假脏。
+  resetRefs(savedRefs)
   // 模式与编辑槽也回到打开节点时的样子：撤销是「回到保存时」，不是「回到上次切换模式」。
   resetExprState(savedModes)
   renderForm()

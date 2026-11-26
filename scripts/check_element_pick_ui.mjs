@@ -120,6 +120,17 @@ check('样式层：编辑框是浮层、按钮可禁用、焦点环可见', () =
   assert(/:focus-visible/.test(css), '没有 focus-visible 规则')
 })
 
+// M110：元素库资产行的 checkbox 叫 elemPick（15×15），参数里的引用下拉曾撞同名
+// 被压成窄条、文字只剩半个。判据要同时钉住「两边各自的类名与尺寸」，只查一边
+// 会把「删掉 checkbox 规则」也判成修好。
+check('样式层：引用下拉不吃 checkbox 的 15px 规则', () => {
+  assert(/mk\('select', 'elemRefPick'\)/.test(mainSrc), '参数下拉又用回 elemPick 类名')
+  const fieldPick = ruleBlock('.field .elemRefPick')
+  assert(px(fieldPick, 'height') >= 24, `引用下拉高度=${px(fieldPick, 'height')}`)
+  assert(/width:\s*100%/.test(fieldPick), '引用下拉没吃满字段宽度')
+  assert(px(ruleBlock('.elemPick {'), 'width') === 15, '资产行 checkbox 的 15px 规则被误删')
+})
+
 // ---------- 3. 结构层（index.html） ----------
 check('结构层：捕获元素在元素面板，按图捕获只在图像资产 tab', () => {
   assert(html.includes('id="elemCapture"'), 'index.html 缺捕获按钮')
@@ -702,21 +713,31 @@ check('契约层：引用清单带 nodeId/param/name，删除提示逐条摊开�
   assert(/cards\.find/.test(link) && /selectCard\(card\)/.test(link), '引用行没跳到对应节点')
 })
 
-check('契约层：被引用参数不假报未设置，解除引用随保存全量写回', () => {
+check('契约层：引用就地展示可解除，孤立引用才兜底，换绑算脏', () => {
   const build = mainSrc.slice(
     mainSrc.indexOf('function buildControl'),
     mainSrc.indexOf('function groupFields'),
   )
-  assert(/const refName = pendingUnbinds\.has\(field\.key\) \? null : nodeRefs\[field\.key\]/.test(build),
+  assert(/const boundName = nodeRefs\[field\.key\]/.test(build),
     '参数表没读 elementRefs')
   assert(/control\.type = 'hidden'/.test(build), '被引用字段没保留全量提交控件（会 INCOMPLETE_SUBMIT）')
-  assert(/已由元素引用/.test(build), '被引用字段没换成引用说明，还在假报「必填但当前未设置」')
-  const panel = mainSrc.slice(
-    mainSrc.indexOf('function buildRefPanel'),
-    mainSrc.indexOf('function renderForm'),
+  assert(/'refBoundRow'/.test(build) && /'refBoundName'/.test(build), '字段内没把元素名摆出来')
+  assert(/pendingUnbinds\.add\(field\.key\)/.test(build), '字段里没有就地解除入口')
+  assert(!/已引用元素|已由元素引用/.test(build), '同一份元素名又被写了一遍（用户说的重复）')
+  assert(!mainSrc.includes('buildRefPanel'), '顶部那份重复的引用面板还在')
+  // 兜底只收「找不到字段」的引用，不能退回第二个主入口；解除入口也不能丢。
+  const orphanAt = mainSrc.indexOf('function buildOrphanRefs')
+  const orphan = mainSrc.slice(orphanAt, mainSrc.indexOf('function renderForm', orphanAt))
+  assert(/!known\.has\(param\)/.test(orphan), '兜底区没按字段过滤，又变成第二份引用展示')
+  assert(/pendingUnbinds\.add\(param\)/.test(orphan), '兜底区的解除入口丢了')
+  // 换绑只改 nodeRefs：没有基准比较，保存按钮永远是灰的（点「更换」= 白点）。
+  const dirty = mainSrc.slice(
+    mainSrc.indexOf('function refsDirty'),
+    mainSrc.indexOf('function modesDirty'),
   )
-  assert(/Object\.entries\(nodeRefs\)/.test(panel) && /pendingUnbinds\.add\(param\)/.test(panel),
-    '引用面板没给可撤销的解除入口')
+  assert(/nodeRefs/.test(dirty) && /savedRefs/.test(dirty), '引用没有脏判定基准')
+  assert(/if \(refsDirty\(\)\) return true/.test(mainSrc), '换绑没有接进 isDirty')
+  assert(/resetRefs\(savedRefs\)/.test(mainSrc), '撤销没有把引用也退回基准')
   const save = mainSrc.slice(
     mainSrc.indexOf('async function saveParams'),
     mainSrc.indexOf('function revertParams'),
