@@ -1,9 +1,11 @@
 import asyncio
 import base64
+import io
 import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,25 +31,6 @@ from rpa_core.model.selector_ranking import rank_web_candidates
 
 from .base import CommandExecutor, resolve_session_id
 from .browser_ext import ExtensionExecSession
-
-# 滚动 JS：window 全页滚动 / 元素内部滚动（position: top|bottom|point|page）
-_SCROLL_WINDOW_JS = """([position, behavior, x, y]) => {
-    if (position === 'top') { window.scrollTo({top: 0, behavior}); }
-    else if (position === 'bottom') {
-        window.scrollTo({top: document.documentElement.scrollHeight, behavior});
-    }
-    else if (position === 'point') { window.scrollTo({top: y, left: x, behavior}); }
-    else { window.scrollBy({top: window.innerHeight, behavior}); }
-    return window.scrollY;
-}"""
-
-_SCROLL_ELEMENT_JS = """(el, [position, behavior, x, y]) => {
-    if (position === 'top') { el.scrollTo({top: 0, behavior}); }
-    else if (position === 'bottom') { el.scrollTo({top: el.scrollHeight, behavior}); }
-    else if (position === 'point') { el.scrollTo({top: y, left: x, behavior}); }
-    else { el.scrollBy({top: el.clientHeight, behavior}); }
-    return el.scrollTop;
-}"""
 
 # 不依赖已有会话的命令（与 desktop 的 attachWindow/getWindowList 同口径）：
 # attach 自己新建会话（绑定已有标签页），listPages 只列全部标签页——
@@ -954,9 +937,19 @@ class PlaywrightExecutor(CommandExecutor):
                             "all": close_all,
                         },
                     )
+                parsed_tab_ids: list[int] | None = None
+                if tab_ids:
+                    try:
+                        parsed_tab_ids = [int(tab_id) for tab_id in tab_ids]
+                    except (TypeError, ValueError):
+                        return CommandResult.failure(
+                            ErrorCode.INVALID_INPUT,
+                            "tabIds 必须是整数数组（取 browser.listPages 返回的 index 对应 tabId）。",
+                            details={"field": "tabIds"},
+                        )
                 payload = await asyncio.to_thread(
                     self._ext.tabs_close_many,
-                    tab_ids=[int(tab_id) for tab_id in tab_ids] if tab_ids else None,
+                    tab_ids=parsed_tab_ids,
                     close_all=close_all,
                     ignore_before_unload=ignore_before_unload,
                     timeout_seconds=timeout_s,
@@ -966,7 +959,11 @@ class PlaywrightExecutor(CommandExecutor):
                 failed = [int(t) for t in (payload.get("failedTabIds") or [])]
                 # 关掉的就是当前会话所属标签页 → 会话随之失效，主动解绑免得后续步骤
                 # 拿着一个死 tabId 去操作（报 TIMEOUT 而不是「页面已关闭」）。
-                if tab_id and int(tab_id) in closed:
+                try:
+                    current_tab_id = int(tab_id) if tab_id else None
+                except (TypeError, ValueError):
+                    current_tab_id = None
+                if current_tab_id is not None and current_tab_id in closed:
                     self._ext_sessions.pop(session_id, None)
                     self._ext_session_hosts.pop(session_id, None)
                     if self._last_session_id == session_id:
@@ -1054,6 +1051,15 @@ class PlaywrightExecutor(CommandExecutor):
                     outputs={"pages": pages, "count": len(pages)},
                 )
             if command == "browser.attach":
+                match_by = str(inputs.get("matchBy") or "url")
+                pattern = str(inputs.get("pattern") or "")
+                use_regex = bool(inputs.get("useRegex", False))
+                if match_by != "active" and not pattern:
+                    return CommandResult.failure(
+                        ErrorCode.INVALID_INPUT,
+                        "attach 按 url 或 title 匹配时必须提供 pattern",
+                        details={"field": "pattern", "matchBy": match_by},
+                    )
                 matched = await asyncio.to_thread(self._match_ext_tab, inputs, timeout_s)
                 if matched is None:
                     return self._ext_not_found(inputs)
@@ -1065,7 +1071,13 @@ class PlaywrightExecutor(CommandExecutor):
                 matched_url = str(matched.get("url") or "")
                 return self._ext_success(
                     invocation, EffectKind.SESSION, f"browser.session:{new_session}",
-                    {"operation": "attach", "tabId": new_tab, "url": matched_url},
+                    {
+                        "operation": "attach",
+                        "matchBy": match_by,
+                        "useRegex": use_regex,
+                        "tabId": new_tab,
+                        "url": matched_url,
+                    },
                     outputs={
                         "sessionId": new_session,
                         "url": matched_url,
@@ -1073,15 +1085,30 @@ class PlaywrightExecutor(CommandExecutor):
                     },
                 )
             if command == "browser.executeScript":
+                script = str(inputs["script"])
+                script_args = list(inputs.get("args") or [])
+                raw_world = str(inputs.get("executionWorld") or "MAIN").strip().upper()
+                exec_world = "ISOLATED" if raw_world == "ISOLATED" else "MAIN"
+                target_selector = str(inputs.get("selector") or "")
                 payload = await asyncio.to_thread(
-                    self._ext.page_eval, tab_id, str(inputs["script"]),
-                    args=list(inputs.get("args") or []),
+                    self._ext.page_eval, tab_id, script,
+                    args=script_args,
+                    world=exec_world if exec_world != "MAIN" else None,
+                    selector=target_selector or None,
                     timeout_seconds=timeout_s, target_host=host,
                 )
+                if target_selector and (
+                    payload.get("elementNotFound")
+                    or ("matchedCount" in payload and int(payload.get("matchedCount") or 0) == 0)
+                ):
+                    return self._ext_not_found(
+                        inputs,
+                        candidates_tried=len(self._element_candidates(target_selector)),
+                    )
                 result_value = payload.get("result")
                 return self._ext_success(
                     invocation, EffectKind.UNSAFE_WRITE, resource + ":script",
-                    {"operation": "executeScript"},
+                    {"operation": "executeScript", "executionWorld": exec_world},
                     outputs={"result": result_value, "sessionId": session_id},
                     value=result_value,
                 )
@@ -1209,16 +1236,27 @@ class PlaywrightExecutor(CommandExecutor):
         if precheck is not None:
             return precheck
         if command != "browser.scroll" and count == 0:
+            if payload.get("targetMissing"):
+                return CommandResult.failure(
+                    ErrorCode.ELEMENT_NOT_FOUND,
+                    "Target drop element did not match",
+                    details={"targetSelector": inputs.get("targetSelector"), "matchedCount": 0},
+                )
             return self._ext_not_found(
                 inputs,
                 candidates_tried=len(self._element_candidates(selector)),
             )
-        # 扩展显式拒绝（如 clipboard 粘贴注入未被接受）：如实失败，不退化成别的模式
+        # 扩展显式拒绝（如 clipboard 粘贴注入未被接受，或 verifyInput 回读校验失败）：如实失败
         if payload.get("inputRejected"):
+            reason = (
+                "input_verify_failed"
+                if payload.get("inputVerifyFailed")
+                else "input_mode_not_accepted"
+            )
             return CommandResult.failure(
                 ErrorCode.EXECUTOR_FAILED,
                 str(payload.get("message") or "输入未被元素接受"),
-                details={"reason": "input_mode_not_accepted"},
+                details={"reason": reason},
             )
         await self._post_delay(inputs)
         if command == "browser.scroll":
@@ -1268,11 +1306,13 @@ class PlaywrightExecutor(CommandExecutor):
         payload, fallback = await self._cdp_hover_with_fallback(
             tab_id, selector, args=args, timeout_s=timeout_s, target_host=target_host
         )
+        candidates_tried = len(self._element_candidates(selector))
+        precheck = _precheck_result(payload, candidates_tried=candidates_tried)
+        if precheck is not None:
+            return precheck
         count = int(payload.get("matchedCount") or 0)
         if count == 0:
-            return self._ext_not_found(
-                inputs, candidates_tried=len(self._element_candidates(selector))
-            )
+            return self._ext_not_found(inputs, candidates_tried=candidates_tried)
         await self._post_delay(inputs)
         result = payload.get("result") or {}
         return self._ext_success(
@@ -1306,6 +1346,7 @@ class PlaywrightExecutor(CommandExecutor):
         if int(payload.get("matchedCount") or 0) > 0:
             return payload, None
         candidates = self._element_candidates(selector)
+        last_precheck = payload
         for index, candidate in enumerate(candidates, start=1):
             candidate_selector = str(candidate["selector"])
             try:
@@ -1315,9 +1356,16 @@ class PlaywrightExecutor(CommandExecutor):
                 )
             except ExtensionChannelError as exc:
                 if exc.code in _PRECHECK_CODES:
+                    last_precheck = {
+                        "matchedCount": 1,
+                        "precheck": {"code": exc.code, "message": str(exc), **exc.details},
+                    }
                     continue
                 raise
             if int(retry.get("matchedCount") or 0) > 0:
+                if isinstance(retry.get("precheck"), dict):
+                    last_precheck = retry
+                    continue
                 return retry, {
                     "mainSelector": selector,
                     "usedSelector": candidate_selector,
@@ -1325,7 +1373,7 @@ class PlaywrightExecutor(CommandExecutor):
                     "index": index,
                     "candidateCount": len(candidates),
                 }
-        return {"matchedCount": 0}, None
+        return last_precheck, None
 
     async def _ext_cdp_click(
         self,
@@ -1349,7 +1397,7 @@ class PlaywrightExecutor(CommandExecutor):
         `_ext_page_command` 的 `command == "browser.click"` 分支里，否则
         `check_error_contract` 看不见它（见那边的注释）。
         """
-        args = {
+        args: dict[str, Any] = {
             "clickPosition": inputs.get("clickPosition") or "center",
             "button": inputs.get("button") or "left",
             "clickType": inputs.get("clickType") or "single",
@@ -1362,14 +1410,22 @@ class PlaywrightExecutor(CommandExecutor):
                 inputs["detachAfter"] if inputs.get("detachAfter") is not None else True
             ),
         }
+        offset_x = int(inputs.get("offsetX") or 0)
+        offset_y = int(inputs.get("offsetY") or 0)
+        if offset_x != 0:
+            args["offsetX"] = offset_x
+        if offset_y != 0:
+            args["offsetY"] = offset_y
         payload, fallback = await self._cdp_click_with_fallback(
             tab_id, selector, args=args, timeout_s=timeout_s, target_host=target_host
         )
+        candidates_tried = len(self._element_candidates(selector))
+        precheck = _precheck_result(payload, candidates_tried=candidates_tried)
+        if precheck is not None:
+            return precheck
         count = int(payload.get("matchedCount") or 0)
         if count == 0:
-            return self._ext_not_found(
-                inputs, candidates_tried=len(self._element_candidates(selector))
-            )
+            return self._ext_not_found(inputs, candidates_tried=candidates_tried)
         await self._post_delay(inputs)
         result = payload.get("result") or {}
         return self._ext_success(
@@ -1407,6 +1463,7 @@ class PlaywrightExecutor(CommandExecutor):
         if int(payload.get("matchedCount") or 0) > 0:
             return payload, None
         candidates = self._element_candidates(selector)
+        last_precheck = payload
         for index, candidate in enumerate(candidates, start=1):
             candidate_selector = str(candidate["selector"])
             try:
@@ -1417,9 +1474,16 @@ class PlaywrightExecutor(CommandExecutor):
             except ExtensionChannelError as exc:
                 # 候选命中了但预检失败：换下一条（与 dom 通道同一处理）
                 if exc.code in _PRECHECK_CODES:
+                    last_precheck = {
+                        "matchedCount": 1,
+                        "precheck": {"code": exc.code, "message": str(exc), **exc.details},
+                    }
                     continue
                 raise
             if int(retry.get("matchedCount") or 0) > 0:
+                if isinstance(retry.get("precheck"), dict):
+                    last_precheck = retry
+                    continue
                 return retry, {
                     "mainSelector": selector,
                     "usedSelector": candidate_selector,
@@ -1427,7 +1491,7 @@ class PlaywrightExecutor(CommandExecutor):
                     "index": index,
                     "candidateCount": len(candidates),
                 }
-        return {"matchedCount": 0}, None
+        return last_precheck, None
 
     async def _ext_phase_d(
         self,
@@ -1460,6 +1524,7 @@ class PlaywrightExecutor(CommandExecutor):
             "browser.setValue": ("setValue", EffectKind.UNSAFE_WRITE),
             "browser.setAttribute": ("setAttribute", EffectKind.UNSAFE_WRITE),
             "browser.drag": ("drag", EffectKind.UNSAFE_WRITE),
+            "browser.dataScraping": ("dataScraping", EffectKind.READ),
         }
         if command in page_methods:
             method, effect = page_methods[command]
@@ -1467,6 +1532,15 @@ class PlaywrightExecutor(CommandExecutor):
             # drag 的源元素同样会「改版失效」和「被遮挡」，与 click/input 同理；
             # 目标元素（targetSelector）由扩展侧按参数直接取，不在这一层的自愈范围内。
             if command == "browser.drag":
+                drag_target = str(inputs.get("targetSelector") or "")
+                drag_ox = inputs.get("offsetX")
+                drag_oy = inputs.get("offsetY")
+                if not drag_target and drag_ox is None and drag_oy is None:
+                    return CommandResult.failure(
+                        ErrorCode.INVALID_INPUT,
+                        "browser.drag 需要提供 targetSelector 或 offsetX/offsetY",
+                        details={"field": "targetSelector"},
+                    )
                 payload, fallback = await self._page_call_with_fallback(
                     tab_id, selector, method,
                     args=self._phase_d_method_args(command, inputs),
@@ -1486,6 +1560,12 @@ class PlaywrightExecutor(CommandExecutor):
                 return precheck
             count = int(payload.get("matchedCount") or 0)
             if count == 0:
+                if payload.get("targetMissing"):
+                    return CommandResult.failure(
+                        ErrorCode.ELEMENT_NOT_FOUND,
+                        "Target drop element did not match",
+                        details={"targetSelector": inputs.get("targetSelector"), "matchedCount": 0},
+                    )
                 return self._ext_not_found(inputs)
             result = payload.get("result")
             op = command.rsplit(".", 1)[-1]
@@ -1495,6 +1575,13 @@ class PlaywrightExecutor(CommandExecutor):
                     invocation, effect, resource + f":selector:{selector}",
                     {"operation": op, "matchedCount": count},
                     outputs={"items": items, "count": count},
+                )
+            if command == "browser.dataScraping":
+                rows = result if isinstance(result, list) else []
+                return self._ext_success(
+                    invocation, effect, resource + f":selector:{selector}",
+                    {"operation": op, "matchedCount": count, "rowCount": len(rows)},
+                    outputs={"rows": rows, "rowCount": len(rows), "sessionId": session_id},
                 )
             if command == "browser.getPosition":
                 # M53：扩展只回带 x/y/width/height（`getBoundingClientRect` 的四个原始量），
@@ -1637,46 +1724,444 @@ class PlaywrightExecutor(CommandExecutor):
                 outputs={"url": str(result.get("url") or "")},
             )
         if command == "browser.screenshot":
-            # M29 S3：manifest 不再声明 `fullPage`/`selector`——`chrome.tabs.captureVisibleTab`
-            # 只能截「窗口当前可见标签页的可见区」；元素裁剪与整页拼接都必须先在扩展里解码图像
-            # （MV3 service worker 没有 `Image`/`FileReader`），得走 offscreen document 或 CDP。
-            # 与其留两个「勾了就静默截错」的开关，不如删掉（缺口见 BACKLOG「整页/元素截图」）。
             save_path = str(inputs["savePath"])
+            area = str(inputs.get("area") or "viewport").strip()
+            if area not in ("viewport", "element", "fullPage"):
+                area = "viewport"
+            shot_selector = str(inputs.get("selector") or "")
+            shot_timeout_raw = inputs.get("timeoutMs")
+            if shot_timeout_raw is not None:
+                timeout_s = max(0.1, int(shot_timeout_raw) / 1000.0)
+            if area == "element" and not shot_selector:
+                return CommandResult.failure(
+                    ErrorCode.INVALID_INPUT,
+                    "browser.screenshot 在 area=element 时必须提供 selector",
+                    details={"field": "selector", "area": area},
+                )
             result = await asyncio.to_thread(
                 self._ext.screenshot, tab_id,
+                area=area if area != "viewport" else None,
+                selector=shot_selector or None,
                 timeout_seconds=timeout_s, target_host=target_host,
             )
-            data_url = str(result.get("dataUrl") or "")
-            try:
-                b64 = data_url.split(",", 1)[1] if "," in data_url else ""
-                raw = base64.b64decode(b64) if b64 else b""
-            except Exception:  # noqa: BLE001 - 扩展截图失败按落盘失败处理
-                raw = b""
+            if (
+                area == "element"
+                and shot_selector
+                and "matchedCount" in result
+                and int(result.get("matchedCount") or 0) == 0
+            ):
+                return self._ext_not_found(
+                    inputs,
+                    candidates_tried=len(self._element_candidates(shot_selector)),
+                )
+            tiles = result.get("tiles")
+            if area == "fullPage" and isinstance(tiles, list) and tiles:
+                raw = await asyncio.to_thread(
+                    self._stitch_screenshot_tiles,
+                    tiles,
+                    int(result.get("totalHeight") or 0),
+                    int(result.get("viewportWidth") or 0),
+                    int(result.get("viewportHeight") or 0),
+                )
+            else:
+                raw = self._decode_data_url(str(result.get("dataUrl") or ""))
+                if raw and area == "element" and isinstance(result.get("crop"), dict):
+                    raw = await asyncio.to_thread(
+                        self._crop_screenshot,
+                        raw,
+                        result["crop"],
+                        result.get("viewport") if isinstance(result.get("viewport"), dict) else {},
+                    )
             if not raw:
                 return CommandResult.failure(
                     ErrorCode.EXECUTOR_FAILED,
                     "screenshot: 扩展未返回有效截图数据",
-                    details={"channel": "extension"},
+                    details={"channel": "extension", "area": area},
                 )
             file_path = await asyncio.to_thread(self._write_screenshot, save_path, raw)
             # effect 必须与 manifest 声明严格一致（orchestrator 校验 kinds 相等）：
             # screenshot 的 effect.kind = idempotent-write（同 savePath 重放覆盖同一文件）
             return self._ext_success(
                 invocation, EffectKind.IDEMPOTENT_WRITE, resource + ":screenshot",
-                {"operation": "screenshot", "filePath": file_path},
+                {"operation": "screenshot", "area": area, "filePath": file_path},
                 outputs={"filePath": file_path},
             )
-        # -- 能力暂未实现（保留 manifest 字段，给出可操作错误） ----------------
-        if command in ("browser.upload", "browser.download", "browser.handleDialog"):
-            return CommandResult.failure(
-                ErrorCode.COMMAND_NOT_FOUND,
-                f"{command}：该能力扩展暂未实现（自研扩展单通道下本期未覆盖）。",
-                details={"command": command},
+        if command == "browser.getDetails":
+            info_type = str(inputs.get("infoType") or "url").strip()
+            if info_type not in ("url", "title", "html", "text"):
+                info_type = "url"
+            details_timeout = inputs.get("timeoutMs")
+            if details_timeout is not None:
+                timeout_s = max(0.1, int(details_timeout) / 1000.0)
+            payload = await asyncio.to_thread(
+                self._ext.tabs_details, tab_id,
+                info_type=info_type, timeout_seconds=timeout_s, target_host=target_host,
+            )
+            value = str(payload.get("value") or "")
+            return self._ext_success(
+                invocation, EffectKind.READ, resource + ":details",
+                {"operation": "getDetails", "infoType": info_type},
+                outputs={"value": value, "sessionId": session_id},
+                value=value,
+            )
+        if command == "browser.upload":
+            upload_sel = str(inputs.get("selector") or "")
+            raw_files = inputs.get("files") or []
+            upload_timeout = inputs.get("timeoutMs")
+            if upload_timeout is not None:
+                timeout_s = max(0.1, int(upload_timeout) / 1000.0)
+            if not upload_sel or not isinstance(raw_files, list) or not raw_files:
+                return CommandResult.failure(
+                    ErrorCode.INVALID_INPUT,
+                    "browser.upload 需要非空 selector 与 files 文件路径列表",
+                    details={"field": "files"},
+                )
+            resolved_files: list[str] = []
+            for raw_item in raw_files:
+                item_str = str(raw_item or "").strip()
+                if not item_str:
+                    return CommandResult.failure(
+                        ErrorCode.INVALID_INPUT,
+                        "browser.upload 的 files 列表包含空路径",
+                        details={"field": "files"},
+                    )
+                resolved = Path(item_str).expanduser().resolve()
+                if not resolved.is_file():
+                    return CommandResult.failure(
+                        ErrorCode.INVALID_INPUT,
+                        f"上传文件不存在或不是常规文件：{resolved}",
+                        details={"field": "files", "path": str(resolved)},
+                    )
+                resolved_files.append(str(resolved))
+            # 版本对账保留内联（与 click/hover 同口径，保证 check_error_contract 扫得到）
+            ext_version = await asyncio.to_thread(self._ext.ext_version, target_host)
+            if _ext_outdated(ext_version):
+                return CommandResult.failure(
+                    ErrorCode.EXTENSION_OUTDATED,
+                    _outdated_message(target_host, ext_version),
+                    details={
+                        "channel": "extension",
+                        "browser": target_host,
+                        "extVersion": ext_version,
+                        "requiredVersion": _CDP_REQUIRED,
+                        "reason": "extension_outdated",
+                    },
+                )
+            payload, fallback = await self._cdp_upload_with_fallback(
+                tab_id, upload_sel, resolved_files,
+                timeout_s=timeout_s, target_host=target_host,
+            )
+            candidates_tried = len(self._element_candidates(upload_sel))
+            precheck = _precheck_result(payload, candidates_tried=candidates_tried)
+            if precheck is not None:
+                return precheck
+            count = int(payload.get("matchedCount") or 0)
+            if count == 0:
+                return self._ext_not_found(inputs, candidates_tried=candidates_tried)
+            if payload.get("inputRejected"):
+                return CommandResult.failure(
+                    ErrorCode.EXECUTOR_FAILED,
+                    str(payload.get("message") or "目标元素不接受文件上传"),
+                    details={"reason": "upload_target_not_file_input"},
+                )
+            return self._ext_success(
+                invocation, EffectKind.UNSAFE_WRITE, resource + f":upload:{upload_sel}",
+                {
+                    "operation": "upload",
+                    "fileCount": len(resolved_files),
+                    "matchedCount": count,
+                    **_fallback_details(fallback),
+                },
+                outputs={"matchedCount": count, "sessionId": session_id},
+            )
+        if command == "browser.download":
+            save_dir_raw = str(inputs.get("saveDir") or "").strip()
+            if not save_dir_raw:
+                return CommandResult.failure(
+                    ErrorCode.INVALID_INPUT,
+                    "browser.download 需要提供保存目录 saveDir",
+                    details={"field": "saveDir"},
+                )
+            dl_url = str(inputs.get("url") or "").strip() or None
+            dl_selector = str(inputs.get("selector") or "").strip() or None
+            custom_filename = str(inputs.get("filename") or "").strip()
+            overwrite = bool(inputs.get("overwrite", True))
+            dl_timeout_raw = inputs.get("timeoutMs")
+            dl_timeout_ms = int(dl_timeout_raw) if dl_timeout_raw is not None else 60_000
+            timeout_s = max(timeout_s, dl_timeout_ms / 1000.0 + 2.0)
+            payload = await asyncio.to_thread(
+                self._ext.downloads_save, tab_id,
+                url=dl_url, selector=dl_selector,
+                timeout_ms=dl_timeout_ms, timeout_seconds=timeout_s, target_host=target_host,
+            )
+            if dl_selector:
+                precheck = _precheck_result(
+                    payload, candidates_tried=len(self._element_candidates(dl_selector)),
+                )
+                if precheck is not None:
+                    return precheck
+                if "matchedCount" in payload and int(payload.get("matchedCount") or 0) == 0:
+                    return self._ext_not_found(
+                        inputs, candidates_tried=len(self._element_candidates(dl_selector)),
+                    )
+            final_path = await asyncio.to_thread(
+                self._finalize_download_path,
+                save_dir_raw,
+                str(payload.get("filename") or payload.get("filePath") or ""),
+                custom_filename,
+                overwrite,
+            )
+            if not final_path:
+                return CommandResult.failure(
+                    ErrorCode.EXECUTOR_FAILED,
+                    "download: 扩展未返回有效下载文件名",
+                    details={"channel": "extension"},
+                )
+            return self._ext_success(
+                invocation, EffectKind.UNSAFE_WRITE, resource + ":download",
+                {"operation": "download", "filePath": final_path, "url": payload.get("url") or dl_url},
+                outputs={"filePath": final_path},
+            )
+        if command == "browser.handleDialog":
+            action = str(inputs.get("action") or "accept").strip().lower()
+            if action not in ("accept", "dismiss"):
+                action = "accept"
+            prompt_text = inputs.get("promptText")
+            dialog_timeout_raw = inputs.get("timeoutMs")
+            dialog_timeout_ms = int(dialog_timeout_raw) if dialog_timeout_raw is not None else 10_000
+            timeout_s = max(timeout_s, dialog_timeout_ms / 1000.0 + 2.0)
+            ext_version = await asyncio.to_thread(self._ext.ext_version, target_host)
+            if _ext_outdated(ext_version):
+                return CommandResult.failure(
+                    ErrorCode.EXTENSION_OUTDATED,
+                    _outdated_message(target_host, ext_version),
+                    details={
+                        "channel": "extension",
+                        "browser": target_host,
+                        "extVersion": ext_version,
+                        "requiredVersion": _CDP_REQUIRED,
+                        "reason": "extension_outdated",
+                    },
+                )
+            payload = (
+                await asyncio.to_thread(
+                    self._ext.cdp_handle_dialog, tab_id,
+                    action=action,
+                    prompt_text=None if prompt_text is None else str(prompt_text),
+                    timeout_ms=dialog_timeout_ms,
+                    timeout_seconds=timeout_s,
+                    target_host=target_host,
+                )
+                or {}
+            )
+            msg = str(payload.get("message") or "")
+            dialog_type = str(payload.get("dialogType") or "")
+            return self._ext_success(
+                invocation, EffectKind.UNSAFE_WRITE, resource + ":dialog",
+                {"operation": "handleDialog", "action": action, "dialogType": dialog_type},
+                outputs={"handled": bool(payload.get("handled", True)), "message": msg, "dialogType": dialog_type},
+            )
+        if command == "browser.startMonitorNetwork":
+            mon_url = str(inputs.get("url") or "")
+            use_wildcard = bool(inputs.get("useWildcard", False))
+            res_type = str(inputs.get("resourceType") or "All")
+            max_entries = int(inputs.get("maxEntries") or 200)
+            ext_version = await asyncio.to_thread(self._ext.ext_version, target_host)
+            if _ext_outdated(ext_version):
+                return CommandResult.failure(
+                    ErrorCode.EXTENSION_OUTDATED,
+                    _outdated_message(target_host, ext_version),
+                    details={
+                        "channel": "extension",
+                        "browser": target_host,
+                        "extVersion": ext_version,
+                        "requiredVersion": _CDP_REQUIRED,
+                        "reason": "extension_outdated",
+                    },
+                )
+            await asyncio.to_thread(
+                self._ext.network_start, tab_id,
+                url=mon_url, use_wildcard=use_wildcard,
+                resource_type=res_type, max_entries=max_entries,
+                timeout_seconds=timeout_s, target_host=target_host,
+            )
+            return self._ext_success(
+                invocation, EffectKind.SESSION, resource + ":network",
+                {"operation": "startMonitorNetwork", "url": mon_url, "resourceType": res_type},
+                outputs={"sessionId": session_id},
+            )
+        if command == "browser.getResponses":
+            res_url = str(inputs.get("url") or "")
+            use_wildcard = bool(inputs.get("useWildcard", False))
+            res_type = str(inputs.get("resourceType") or "All")
+            clear_after = bool(inputs.get("clearAfterRead", False))
+            res_timeout = inputs.get("timeoutMs")
+            if res_timeout is not None:
+                timeout_s = max(0.1, int(res_timeout) / 1000.0)
+            payload = await asyncio.to_thread(
+                self._ext.network_get_responses, tab_id,
+                url=res_url, use_wildcard=use_wildcard,
+                resource_type=res_type, clear_after_read=clear_after,
+                timeout_seconds=timeout_s, target_host=target_host,
+            )
+            items = list(payload.get("responses") or [])
+            return self._ext_success(
+                invocation, EffectKind.READ, resource + ":network",
+                {"operation": "getResponses", "count": len(items), "clearAfterRead": clear_after},
+                outputs={"responses": items, "count": len(items), "sessionId": session_id},
+                value=items,
+            )
+        if command == "browser.stopMonitorNetwork":
+            await asyncio.to_thread(
+                self._ext.network_stop, tab_id,
+                timeout_seconds=timeout_s, target_host=target_host,
+            )
+            return self._ext_success(
+                invocation, EffectKind.SESSION, resource + ":network",
+                {"operation": "stopMonitorNetwork"},
+                outputs={"sessionId": session_id},
             )
         return CommandResult.failure(
             ErrorCode.COMMAND_NOT_FOUND,
             f"Unsupported command on extension channel: {command}",
         )
+
+    async def _cdp_upload_with_fallback(
+        self,
+        tab_id: str,
+        selector: str,
+        files: list[str],
+        *,
+        timeout_s: float,
+        target_host: str,
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """CDP 文件上传的元素自愈：主选择器未命中时按候选重试。"""
+        payload = await asyncio.to_thread(
+            self._ext.cdp_upload, tab_id, selector, files,
+            timeout_seconds=timeout_s, target_host=target_host,
+        )
+        if int(payload.get("matchedCount") or 0) > 0:
+            return payload, None
+        candidates = self._element_candidates(selector)
+        last_precheck = payload
+        for index, candidate in enumerate(candidates, start=1):
+            candidate_selector = str(candidate["selector"])
+            try:
+                retry = await asyncio.to_thread(
+                    self._ext.cdp_upload, tab_id, candidate_selector, files,
+                    timeout_seconds=timeout_s, target_host=target_host,
+                )
+            except ExtensionChannelError as exc:
+                if exc.code in _PRECHECK_CODES:
+                    last_precheck = {
+                        "matchedCount": 1,
+                        "precheck": {"code": exc.code, "message": str(exc), **exc.details},
+                    }
+                    continue
+                raise
+            if int(retry.get("matchedCount") or 0) > 0:
+                if isinstance(retry.get("precheck"), dict):
+                    last_precheck = retry
+                    continue
+                return retry, {
+                    "mainSelector": selector,
+                    "usedSelector": candidate_selector,
+                    "kind": candidate.get("kind"),
+                    "index": index,
+                    "candidateCount": len(candidates),
+                }
+        return last_precheck, None
+
+    @staticmethod
+    def _finalize_download_path(
+        save_dir_raw: str,
+        raw_downloaded: str,
+        custom_filename: str,
+        overwrite: bool,
+    ) -> str:
+        """将浏览器默认下载目录下的真实文件落位到用户指定的 saveDir。"""
+        if not raw_downloaded.strip():
+            return ""
+        src = Path(raw_downloaded).expanduser()
+        save_dir = Path(save_dir_raw).expanduser()
+        target_name = custom_filename or src.name
+        if not target_name:
+            return ""
+        dest = save_dir / target_name
+        if src.is_file():
+            save_dir.mkdir(parents=True, exist_ok=True)
+            if not overwrite and dest.exists() and dest.resolve() != src.resolve():
+                stem, suffix = dest.stem, dest.suffix
+                idx = 1
+                while dest.exists():
+                    dest = save_dir / f"{stem} ({idx}){suffix}"
+                    idx += 1
+            if dest.resolve() != src.resolve():
+                if overwrite and dest.exists():
+                    dest.unlink()
+                shutil.move(str(src), str(dest))
+        return str(dest)
+
+    @staticmethod
+    def _decode_data_url(data_url: str) -> bytes:
+        try:
+            b64 = data_url.split(",", 1)[1] if "," in data_url else ""
+            return base64.b64decode(b64) if b64 else b""
+        except Exception:  # noqa: BLE001 - 扩展截图失败按落盘失败处理
+            return b""
+
+    @staticmethod
+    def _crop_screenshot(raw: bytes, crop: dict[str, Any], viewport: dict[str, Any]) -> bytes:
+        """按扩展传回的元素 rect 与视口尺寸裁剪 PNG（复用视口实测缩放比例，容忍 fractional DPI）。"""
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)) as img:
+            vp_w = float(viewport.get("width") or 0)
+            vp_h = float(viewport.get("height") or 0)
+            scale_x = (img.width / vp_w) if vp_w > 0 else float(viewport.get("dpr") or 1.0)
+            scale_y = (img.height / vp_h) if vp_h > 0 else float(viewport.get("dpr") or 1.0)
+            x1 = max(0, min(img.width, round(float(crop.get("x") or 0) * scale_x)))
+            y1 = max(0, min(img.height, round(float(crop.get("y") or 0) * scale_y)))
+            x2 = max(x1, min(img.width, round((float(crop.get("x") or 0) + float(crop.get("width") or 0)) * scale_x)))
+            y2 = max(y1, min(img.height, round((float(crop.get("y") or 0) + float(crop.get("height") or 0)) * scale_y)))
+            if x2 <= x1 or y2 <= y1:
+                return raw
+            buf = io.BytesIO()
+            img.crop((x1, y1, x2, y2)).save(buf, format="PNG")
+            return buf.getvalue()
+
+    @classmethod
+    def _stitch_screenshot_tiles(
+        cls,
+        tiles: list[dict[str, Any]],
+        total_height: int,
+        viewport_width: int,
+        viewport_height: int,
+    ) -> bytes:
+        """整页滚动截图拼接（fullPage 降级路径：当调试器不可用时由分片纵向合成）。"""
+        from PIL import Image
+
+        decoded: list[tuple[int, bytes]] = []
+        for tile in tiles:
+            if not isinstance(tile, dict):
+                continue
+            raw = cls._decode_data_url(str(tile.get("dataUrl") or ""))
+            if raw:
+                decoded.append((int(tile.get("y") or 0), raw))
+        if not decoded:
+            return b""
+        with Image.open(io.BytesIO(decoded[0][1])) as first:
+            img_w, img_h = first.size
+            scale = (img_h / float(viewport_height)) if viewport_height > 0 else 1.0
+            canvas_h = max(img_h, round(total_height * scale)) if total_height > 0 else img_h
+            canvas = Image.new("RGBA", (img_w, canvas_h))
+        for y_css, raw in decoded:
+            with Image.open(io.BytesIO(raw)) as part:
+                py = max(0, round(y_css * scale))
+                canvas.paste(part, (0, py))
+        buf = io.BytesIO()
+        canvas.save(buf, format="PNG")
+        return buf.getvalue()
 
     def _write_screenshot(self, save_path: str, raw: bytes) -> str:
         """截图落盘（同步，经 asyncio.to_thread 调用；返回绝对路径字符串）。"""
@@ -1694,7 +2179,26 @@ class PlaywrightExecutor(CommandExecutor):
             return {"name": str(inputs.get("name") or ""),
                     "value": "" if inputs.get("value") is None else str(inputs["value"])}
         if command == "browser.drag":
-            return {"targetSelector": str(inputs.get("targetSelector") or "")}
+            args: dict[str, Any] = {"targetSelector": str(inputs.get("targetSelector") or "")}
+            ox = inputs.get("offsetX")
+            oy = inputs.get("offsetY")
+            if ox is not None and float(ox) != 0:
+                args["offsetX"] = float(ox)
+            if oy is not None and float(oy) != 0:
+                args["offsetY"] = float(oy)
+            return args
+        if command == "browser.dataScraping":
+            ds_args: dict[str, Any] = {}
+            row_sel = inputs.get("rowSelector")
+            col_sels = inputs.get("colSelectors")
+            max_rows = inputs.get("maxRows")
+            if row_sel:
+                ds_args["rowSelector"] = str(row_sel)
+            if col_sels:
+                ds_args["colSelectors"] = [str(c) for c in col_sels]
+            if max_rows is not None and int(max_rows) > 0:
+                ds_args["maxRows"] = int(max_rows)
+            return ds_args
         return {}
 
     async def _ext_wait_for(
@@ -1757,7 +2261,7 @@ class PlaywrightExecutor(CommandExecutor):
     def _ext_method_args(self, command: str, inputs: dict[str, Any]) -> dict[str, Any]:
         """命令参数 → 扩展 page.call 参数（未支持的字段在扩展侧忽略）。"""
         if command == "browser.click":
-            return {
+            out_click: dict[str, Any] = {
                 "button": inputs.get("button") or "left",
                 "clickType": inputs.get("clickType") or "single",
                 "modifiers": inputs.get("modifiers") or [],
@@ -1766,8 +2270,17 @@ class PlaywrightExecutor(CommandExecutor):
                 "simulateHuman": bool(inputs.get("simulateHuman", True)),
                 "clickPosition": inputs.get("clickPosition") or "center",
             }
+            offset_x = int(inputs.get("offsetX") or 0)
+            offset_y = int(inputs.get("offsetY") or 0)
+            if offset_x != 0:
+                out_click["offsetX"] = offset_x
+            if offset_y != 0:
+                out_click["offsetY"] = offset_y
+            return out_click
         if command == "browser.input":
-            return {
+            verify_input = bool(inputs.get("verifyInput", False))
+            retry_raw = inputs.get("retryCount")
+            out_input: dict[str, Any] = {
                 "text": "" if inputs.get("text") is None else str(inputs["text"]),
                 # 默认值与 manifest 一致（fill）——此前默认 type 且扩展只认 "set"，
                 # 导致 fill/type/clipboard 三种模式实际落到同一条逐字分支（漂移）
@@ -1778,6 +2291,11 @@ class PlaywrightExecutor(CommandExecutor):
                 "keyIntervalMs": inputs.get("keyIntervalMs"),
                 "clickBeforeInput": bool(inputs.get("clickBeforeInput", False)),
             }
+            if verify_input:
+                out_input["verifyInput"] = True
+                retries = 3 if retry_raw is None else int(retry_raw)
+                out_input["retryCount"] = max(0, min(retries, 10))
+            return out_input
         if command == "browser.scroll":
             return {
                 "position": inputs.get("position") or "bottom",
@@ -1795,13 +2313,19 @@ class PlaywrightExecutor(CommandExecutor):
         return {}
 
     def _match_ext_tab(self, inputs: dict[str, Any], timeout_s: float) -> dict[str, Any] | None:
-        """attach：在用户浏览器全部标签页里按 url/title 子串或正则匹配。"""
+        """attach：在用户浏览器全部标签页里按 url/title 子串或正则匹配，或直连当前活动标签页。"""
         import re
 
         pattern = str(inputs.get("pattern") or "")
         match_by = str(inputs.get("matchBy") or "url")
         use_regex = bool(inputs.get("useRegex", False))
         tabs = self._ext.tabs_list(timeout_seconds=timeout_s)
+        if match_by == "active":
+            active_tabs = [tab for tab in tabs if tab.get("active")]
+            for tab in active_tabs:
+                if tab.get("focusedWindow"):
+                    return tab
+            return active_tabs[0] if active_tabs else None
         for tab in tabs:
             field = str(tab.get("title") if match_by == "title" else tab.get("url") or "")
             if use_regex:

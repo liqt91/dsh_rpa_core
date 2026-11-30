@@ -9,7 +9,7 @@
   "resources": ["browser.session"],
   "stability": "stable",
   "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector"], "properties": {"sessionId": {"type": "string"}, "selector": {"type": "string", "minLength": 1}, "state": {"type": "string", "enum": ["visible", "hidden", "detached", "attached"], "x-enum-labels": {"visible": "可见", "hidden": "不可见", "detached": "已从 DOM 移除", "attached": "存在于 DOM"}, "description": "等待条件（对标影刀「等待元素」）：visible=可见（默认）；hidden=不可见；detached=从 DOM 移除；attached=存在于 DOM", "default": "visible"}, "timeoutMs": {"type": "integer", "minimum": 1}}, "additionalProperties": false},
+  "input_schema": {"type": "object", "required": ["selector"], "properties": {"sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "description": "要等待状态变化的目标元素"}, "state": {"type": "string", "enum": ["visible", "hidden", "detached", "attached"], "x-enum-labels": {"visible": "可见", "hidden": "不可见", "detached": "已从 DOM 移除", "attached": "存在于 DOM"}, "description": "等待目标元素满足的状态：visible=元素可见（默认）；hidden=隐藏或消失；detached=已从 DOM 移除；attached=存在于 DOM 树中（不要求可见）", "default": "visible"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "最长等待超时时间（毫秒，超时未满足报 TIMEOUT）"}}, "additionalProperties": false},
   "output_schema": {"type": "object", "required": ["matchedCount"], "properties": {"matchedCount": {"type": "integer", "minimum": 1}}, "additionalProperties": false},
   "x-outputs": {
     "matchedCount": {"label": "匹配数量", "primary": true}

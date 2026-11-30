@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d",
+  "completedSteps": [
+    "root/n1"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "03d600c3-c40f-4f76-b683-a40a7ac4cbdf",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+          "browserType": "chrome",
+          "tabId": "2039101844"
+        },
+        "effects": [
+          {
+            "effectId": "8f8eabdd5e857edf2f260b3569aa8ca95833c56b53c85b96861da461aac6626a",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:03d600c3-c40f-4f76-b683-a40a7ac4cbdf",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039101844",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 5124,
+          "extension": {
+            "roundTrips": 7,
+            "ops": 1,
+            "statusProbes": 6,
+            "retries": 0,
+            "channelMs": 3874.9,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 5124.8,
+            "channelShare": 0.756
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

@@ -253,11 +253,12 @@ def test_insert_control_node_writes_real_ast_and_exposes_branch_anchors(
     assert nodes[1]["children"] == [] and nodes[1]["item_var"] == "item"
     assert nodes[2]["children"] == [] and nodes[2]["catch"] == []
 
-    # 空分支也必须出虚拟组行，否则前端找不到「否则 / 异常」的落点
+    # 空分支也必须出虚拟组行，否则前端找不到「否则 / 异常 / 循环主体」的拖放落点
     cards = last["flow"]["cards"]
     anchors = {(c.get("parentId"), c.get("branch")) for c in cards if c["kind"] == "group"}
     assert (nodes[0]["id"], "then") in anchors
     assert (nodes[0]["id"], "else") in anchors
+    assert (nodes[1]["id"], "children") in anchors
     assert (nodes[2]["id"], "catch") in anchors
 
     # 前端选中「否则」组行时发的参数：anchor_id=父容器 id + branch
@@ -276,7 +277,7 @@ def test_insert_control_node_rejects_unknown_kind_without_writing(
 ) -> None:
     path, fp = _flow_fixture(tmp_path, monkeypatch)
     before = fp.read_bytes()
-    env = pb.dispatch("rpa.insertControlNode", {"path": path, "kind": "while"})
+    env = pb.dispatch("rpa.insertControlNode", {"path": path, "kind": "switch"})
     assert env["ok"] is True  # 信封成功，业务失败在 data.code
     assert env["data"]["code"] == "UNKNOWN_CONTROL_KIND"
     assert fp.read_bytes() == before
@@ -298,7 +299,7 @@ def test_editor_palette_wires_control_flow_group_to_new_rpc() -> None:
     ).read_text(encoding="utf-8")
     assert "流程控制 · ${controls.length}" in main_js
     assert "'rpa.insertControlNode'" in main_js
-    for kind in ("if", "forEach", "try", "return"):
+    for kind in ("if", "forEach", "forRange", "while", "break", "continue", "try", "return"):
         assert f"{{ id: '{kind}'" in main_js
     assert "const branch = isGroup ? selected.branch : ''" in main_js
     assert "if (card.branch)" in main_js
@@ -318,3 +319,35 @@ def test_create_flow_id_is_valid_for_chinese_name(
     from rpa_core.model.workflow import Workflow
 
     assert Workflow.model_validate(doc).id == doc["id"]
+
+
+def test_resumable_run_finds_paused_checkpoint_run_after_process_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """已暂停收口的任务子进程已退出，xhs.resumableRun 仍应返回 paused 状态以支持续跑。"""
+    artifacts = tmp_path / "artifacts"
+    run_dir = artifacts / "real-1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "checkpoint.json").write_text('{"completedSteps": ["s1"]}', encoding="utf-8")
+    (run_dir / "result.json").write_text('{"status": "paused"}', encoding="utf-8")
+
+    finished_proc = type("P", (), {"poll": lambda self: 0, "pid": 1234})()
+    fake_runs = {
+        "run-1": {
+            "path": "workflows/a.json",
+            "proc": finished_proc,
+            "artifacts": artifacts,
+            "realRunId": "real-1",
+            "startedAt": 1.0,
+        }
+    }
+    monkeypatch.setattr(pb, "_runs", lambda: fake_runs)
+
+    assert pb._active_run() is None
+    resumable = pb._resumable_run()
+    assert resumable is not None
+    assert resumable["runId"] == "run-1"
+    assert resumable["state"] == "paused"
+
+    (run_dir / "result.json").write_text('{"status": "succeeded"}', encoding="utf-8")
+    assert pb._resumable_run() is None

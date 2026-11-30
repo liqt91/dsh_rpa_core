@@ -527,17 +527,36 @@
     }
     async function ppxCtl(which) {
       try {
-        const active = await ppxRpc("xhs.activeRun");
-        if (!active) { toast("编辑器里没有正在运行的任务", true); return; }
-        await ppxRpc(which === "pause" ? "xhs.pauseRun" : "xhs.resumeRun", { run_id: active.runId });
-        toast(which === "pause" ? "已请求暂停（在下一步节点边界收口）" : "已继续");
+        if (which === "pause") {
+          const active = await ppxRpc("xhs.activeRun");
+          if (!active) { toast("编辑器里没有正在运行的任务", true); return; }
+          await ppxRpc("xhs.pauseRun", { run_id: active.runId });
+          toast("已请求暂停（在下一步节点边界收口）");
+        } else {
+          const target = await ppxRpc("xhs.resumableRun");
+          if (!target) { toast("编辑器里没有可继续的任务", true); return; }
+          await ppxRpc("xhs.resumeRun", { run_id: target.runId });
+          toast("已继续");
+        }
+        ppxPollState();
       } catch (e) { toast(e.message, true); }
     }
     async function ppxPollState() {
       try {
-        const active = await ppxRpc("xhs.activeRun");
-        $("#ppx-run-state").textContent = active ? `运行中：${active.path}（${active.runId}）` : "";
-        $("#ppx-pause").disabled = !active;
+        const current = await ppxRpc("xhs.resumableRun");
+        if (current && current.state === "running") {
+          $("#ppx-run-state").textContent = `运行中：${current.path}（${current.runId}）`;
+          $("#ppx-pause").disabled = false;
+          $("#ppx-resume").disabled = false;
+        } else if (current && current.state === "paused") {
+          $("#ppx-run-state").textContent = `已暂停：${current.path}（${current.runId}）`;
+          $("#ppx-pause").disabled = true;
+          $("#ppx-resume").disabled = false;
+        } else {
+          $("#ppx-run-state").textContent = "";
+          $("#ppx-pause").disabled = true;
+          $("#ppx-resume").disabled = true;
+        }
       } catch (_) { /* 编辑器后端还没起 */ }
     }
     $("#ppx-new-flow").onclick = ppxNewFlow;

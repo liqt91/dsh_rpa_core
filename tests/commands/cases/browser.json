@@ -167,6 +167,57 @@
             "errorCode": "ELEMENT_NOT_FOUND"
           }
         }
+      },
+      {
+        "name": "matchBy-active-binds-active-tab-without-pattern",
+        "stub": {
+          "tabs.list": {
+            "tabs": [
+              {
+                "id": 9,
+                "url": "https://example.test/a",
+                "title": "Example Page",
+                "active": false
+              },
+              {
+                "id": 10,
+                "url": "https://active.test/current",
+                "title": "Active Tab",
+                "active": true,
+                "focusedWindow": true
+              }
+            ]
+          }
+        },
+        "inputs": {
+          "matchBy": "active"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "tabs.list",
+            "args": {}
+          },
+          "outputs": {
+            "url": "https://active.test/current",
+            "resourceType": "webPage"
+          },
+          "outputKeys": [
+            "sessionId",
+            "url",
+            "resourceType"
+          ],
+          "effect": "session"
+        }
+      },
+      {
+        "name": "missing-pattern-on-url-match-fails-with-invalid-input",
+        "inputs": {
+          "matchBy": "url"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
       }
     ]
   },
@@ -1040,6 +1091,34 @@
               "hoverMode": "before",
               "pressDelayMs": 0,
               "detachAfter": true
+            }
+          }
+        }
+      },
+      {
+        "name": "offsetX-and-offsetY-are-forwarded-when-nonzero",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t",
+          "offsetX": 12,
+          "offsetY": -8
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "#t",
+              "method": "click",
+              "args": {
+                "button": "left",
+                "clickType": "single",
+                "modifiers": [],
+                "simulateHuman": true,
+                "clickPosition": "center",
+                "offsetX": 12,
+                "offsetY": -8
+              }
             }
           }
         }
@@ -2147,32 +2226,174 @@
       }
     ]
   },
-  "browser.download": {
-    "notes": "扩展单通道下本期未实现：显式报 COMMAND_NOT_FOUND（保留 manifest 字段，不硬失败）。",
+  "browser.dataScraping": {
+    "stub": {
+      "page.call": {
+        "matchedCount": 1,
+        "result": [["A", "1"], ["B", "2"]]
+      }
+    },
     "variants": [
       {
-        "name": "unimplemented-reports-command-not-found",
+        "name": "default-table-scraping",
         "inputs": {
-          "saveDir": "/tmp",
-          "timeoutMs": 1000
+          "sessionId": "s",
+          "selector": "table.list",
+          "maxRows": 0,
+          "timeoutMs": 5000
         },
         "expect": {
-          "errorCode": "COMMAND_NOT_FOUND",
-          "errorDetails": {
-            "command": "browser.download"
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "table.list",
+              "method": "dataScraping",
+              "args": {}
+            }
           },
-          "noCalls": true
+          "outputs": {
+            "rows": [["A", "1"], ["B", "2"]],
+            "rowCount": 2,
+            "sessionId": "s"
+          },
+          "effect": "read"
+        }
+      },
+      {
+        "name": "custom-row-col-and-maxRows",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#grid",
+          "rowSelector": ".row",
+          "colSelectors": [".name", ".price"],
+          "maxRows": 5,
+          "timeoutMs": 1
         },
-        "negative": true,
-        "l2": {
-          "page": "basic",
-          "expect": {
-            "errorCode": "COMMAND_NOT_FOUND"
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "#grid",
+              "method": "dataScraping",
+              "args": {
+                "rowSelector": ".row",
+                "colSelectors": [".name", ".price"],
+                "maxRows": 5
+              }
+            }
           }
         }
+      },
+      {
+        "name": "missing-container-reports-element-not-found",
+        "stub": {
+          "page.call": {
+            "matchedCount": 0,
+            "result": null
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#absent"
+        },
+        "expect": {
+          "errorCode": "ELEMENT_NOT_FOUND"
+        },
+        "negative": true
       }
-    ],
-    "unimplemented": true
+    ]
+  },
+  "browser.download": {
+    "stub": {
+      "downloads.save": {
+        "matchedCount": 1,
+        "filename": "report.pdf",
+        "mime": "application/pdf",
+        "totalBytes": 1024,
+        "url": "https://example.test/report.pdf"
+      }
+    },
+    "variants": [
+      {
+        "name": "url-download-saves-to-saveDir-with-default-overwrite",
+        "inputs": {
+          "sessionId": "s",
+          "url": "https://example.test/report.pdf",
+          "saveDir": "{tmp}/dl",
+          "overwrite": true,
+          "timeoutMs": 5000
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "downloads.save",
+            "argsExact": {
+              "tabId": "7",
+              "timeoutMs": 5000,
+              "url": "https://example.test/report.pdf"
+            }
+          },
+          "outputPaths": {
+            "filePath": "{tmp}/dl/report.pdf"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "selector-download-uses-custom-filename-and-no-overwrite",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#dl-btn",
+          "saveDir": "{tmp}/dl",
+          "filename": "custom.pdf",
+          "overwrite": false,
+          "timeoutMs": 1
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "downloads.save",
+            "argsExact": {
+              "tabId": "7",
+              "timeoutMs": 1,
+              "selector": "#dl-btn"
+            }
+          },
+          "outputPaths": {
+            "filePath": "{tmp}/dl/custom.pdf"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "empty-saveDir-returns-invalid-input",
+        "inputs": {
+          "sessionId": "s",
+          "saveDir": "  "
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "missing-download-selector-returns-element-not-found",
+        "stub": {
+          "downloads.save": {
+            "matchedCount": 0
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#missing-dl",
+          "saveDir": "{tmp}/dl"
+        },
+        "expect": {
+          "errorCode": "ELEMENT_NOT_FOUND"
+        },
+        "negative": true
+      }
+    ]
   },
   "browser.drag": {
     "stub": {
@@ -2292,6 +2513,46 @@
             "op": "page.call"
           }
         }
+      },
+      {
+        "name": "relative-pixel-offset-drag-without-targetSelector",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#slider",
+          "offsetX": 120,
+          "offsetY": 10
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "#slider",
+              "method": "drag",
+              "args": {
+                "targetSelector": "",
+                "offsetX": 120.0,
+                "offsetY": 10.0
+              }
+            }
+          },
+          "outputs": {
+            "matchedCount": 1,
+            "sessionId": "s"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "drag-without-target-or-offset-fails-with-invalid-input",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#slider"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
       }
     ]
   },
@@ -2446,6 +2707,156 @@
             "op": "page.eval"
           }
         }
+      },
+      {
+        "name": "isolated-world-and-selector-are-forwarded",
+        "stub": {
+          "page.eval": {
+            "result": "ok"
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#app",
+          "script": "return __RPA_EL__.id",
+          "executionWorld": "ISOLATED"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.eval",
+            "argsExact": {
+              "tabId": "7",
+              "script": "return __RPA_EL__.id",
+              "args": [],
+              "world": "ISOLATED",
+              "selector": "#app"
+            }
+          },
+          "outputs": {
+            "result": "ok",
+            "sessionId": "s"
+          }
+        }
+      },
+      {
+        "name": "missing-target-element-reports-element-not-found",
+        "stub": {
+          "page.eval": {
+            "result": null,
+            "matchedCount": 0,
+            "elementNotFound": true
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#absent",
+          "script": "return 1",
+          "executionWorld": "MAIN"
+        },
+        "expect": {
+          "errorCode": "ELEMENT_NOT_FOUND"
+        },
+        "negative": true
+      }
+    ]
+  },
+  "browser.getDetails": {
+    "stub": {
+      "tabs.details": {
+        "value": "https://example.test/page"
+      }
+    },
+    "variants": [
+      {
+        "name": "infoType-url-is-default",
+        "inputs": {
+          "sessionId": "s",
+          "infoType": "url"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "tabs.details",
+            "argsExact": {
+              "tabId": "7",
+              "infoType": "url"
+            }
+          },
+          "outputs": {
+            "value": "https://example.test/page",
+            "sessionId": "s"
+          },
+          "effect": "read"
+        }
+      },
+      {
+        "name": "infoType-title-and-timeoutMs",
+        "stub": {
+          "tabs.details": {
+            "value": "Example Title"
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "infoType": "title",
+          "timeoutMs": 2000
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "tabs.details",
+            "argsExact": {
+              "tabId": "7",
+              "infoType": "title"
+            },
+            "timeoutSeconds": 2.0
+          },
+          "outputs": {
+            "value": "Example Title",
+            "sessionId": "s"
+          }
+        }
+      },
+      {
+        "name": "infoType-html-and-text-are-supported",
+        "stub": {
+          "tabs.details": {
+            "value": "<html><body>hi</body></html>"
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "infoType": "html",
+          "timeoutMs": 1
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "tabs.details",
+            "argsExact": {
+              "tabId": "7",
+              "infoType": "html"
+            },
+            "timeoutSeconds": 0.1
+          },
+          "outputs": {
+            "value": "<html><body>hi</body></html>"
+          }
+        }
+      },
+      {
+        "name": "infoType-text-and-channel-error",
+        "errors": {
+          "tabs.details": {
+            "code": "TIMEOUT",
+            "message": "tab timeout"
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "infoType": "text"
+        },
+        "expect": {
+          "errorCode": "TIMEOUT"
+        },
+        "negative": true
       }
     ]
   },
@@ -2590,6 +3001,47 @@
             "op": "page.call"
           }
         }
+      }
+    ]
+  },
+  "browser.getResponses": {
+    "stub": {
+      "network.getResponses": {
+        "responses": [{"url": "https://api.test/v1", "status": 200, "body": "{\"ok\":true}"}],
+        "count": 1
+      }
+    },
+    "variants": [
+      {
+        "name": "default-get-responses-reads-all",
+        "inputs": {"sessionId": "s", "url": "", "useWildcard": false, "resourceType": "All", "clearAfterRead": false, "timeoutMs": 5000},
+        "expect": {"outputs": {"count": 1, "sessionId": "s"}, "effect": "read"}
+      },
+      {
+        "name": "filter-xhr-and-clear-after-read",
+        "inputs": {"sessionId": "s", "url": "*/v1*", "useWildcard": true, "resourceType": "XHR", "clearAfterRead": true, "timeoutMs": 1},
+        "expect": {
+          "onlyCall": {
+            "op": "network.getResponses",
+            "argsExact": {"tabId": "7", "url": "*/v1*", "useWildcard": true, "resourceType": "XHR", "clearAfterRead": true}
+          }
+        }
+      },
+      {"name": "filter-fetch", "inputs": {"sessionId": "s", "resourceType": "Fetch"}, "expect": {"effect": "read"}},
+      {"name": "filter-script", "inputs": {"sessionId": "s", "resourceType": "Script"}, "expect": {"effect": "read"}},
+      {"name": "filter-stylesheet", "inputs": {"sessionId": "s", "resourceType": "Stylesheet"}, "expect": {"effect": "read"}},
+      {"name": "filter-image", "inputs": {"sessionId": "s", "resourceType": "Image"}, "expect": {"effect": "read"}},
+      {"name": "filter-media", "inputs": {"sessionId": "s", "resourceType": "Media"}, "expect": {"effect": "read"}},
+      {"name": "filter-font", "inputs": {"sessionId": "s", "resourceType": "Font"}, "expect": {"effect": "read"}},
+      {"name": "filter-document", "inputs": {"sessionId": "s", "resourceType": "Document"}, "expect": {"effect": "read"}},
+      {"name": "filter-websocket", "inputs": {"sessionId": "s", "resourceType": "WebSocket"}, "expect": {"effect": "read"}},
+      {"name": "filter-other", "inputs": {"sessionId": "s", "resourceType": "Other"}, "expect": {"effect": "read"}},
+      {
+        "name": "timeout-error-propagates",
+        "errors": {"network.getResponses": {"code": "TIMEOUT", "message": "timeout"}},
+        "inputs": {"sessionId": "s"},
+        "expect": {"errorCode": "TIMEOUT"},
+        "negative": true
       }
     ]
   },
@@ -3395,47 +3847,76 @@
     ]
   },
   "browser.handleDialog": {
-    "notes": "扩展单通道下本期未实现：显式报 COMMAND_NOT_FOUND。",
+    "stub": {
+      "cdp.handleDialog": {
+        "handled": true,
+        "message": "确定提交吗？",
+        "dialogType": "confirm"
+      }
+    },
     "variants": [
       {
-        "name": "accept-action-reports-command-not-found",
+        "name": "accept-prompt-dialog-returns-message",
         "inputs": {
           "sessionId": "s",
           "action": "accept",
-          "promptText": "hi"
+          "promptText": "yes",
+          "timeoutMs": 5000
         },
         "expect": {
-          "errorCode": "COMMAND_NOT_FOUND",
-          "noCalls": true
+          "onlyCall": {
+            "op": "cdp.handleDialog",
+            "argsExact": {
+              "tabId": "7",
+              "action": "accept",
+              "promptText": "yes",
+              "timeoutMs": 5000
+            }
+          },
+          "outputs": {
+            "handled": true,
+            "message": "确定提交吗？",
+            "dialogType": "confirm"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "dismiss-dialog-with-min-timeoutMs",
+        "inputs": {
+          "sessionId": "s",
+          "action": "dismiss",
+          "timeoutMs": 1
         },
-        "negative": true,
-        "l2": {
-          "page": "basic",
-          "expect": {
-            "errorCode": "COMMAND_NOT_FOUND"
+        "expect": {
+          "onlyCall": {
+            "op": "cdp.handleDialog",
+            "argsExact": {
+              "tabId": "7",
+              "action": "dismiss",
+              "timeoutMs": 1
+            }
           }
         }
       },
       {
-        "name": "dismiss-action-reports-command-not-found",
+        "name": "timeout-error-maps-to-timeout",
+        "errors": {
+          "cdp.handleDialog": {
+            "code": "TIMEOUT",
+            "message": "dialog wait timed out"
+          }
+        },
         "inputs": {
           "sessionId": "s",
-          "action": "dismiss"
+          "action": "accept"
         },
         "expect": {
-          "errorCode": "COMMAND_NOT_FOUND",
-          "noCalls": true
+          "errorCode": "TIMEOUT"
         },
-        "negative": true,
-        "l2": {
-          "page": "basic",
-          "expect": {
-            "errorCode": "COMMAND_NOT_FOUND"
-          }
-        }
+        "negative": true
       }
-    ],
-    "unimplemented": true
+    ]
   },
   "browser.hover": {
     "stub": {
@@ -4123,6 +4604,61 @@
             "op": "page.call"
           }
         }
+      },
+      {
+        "name": "verifyInput-and-retryCount-boundaries-are-forwarded",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t",
+          "text": "abc",
+          "verifyInput": true,
+          "retryCount": 5
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "#t",
+              "method": "input",
+              "args": {
+                "text": "abc",
+                "mode": "fill",
+                "append": false,
+                "pressEnter": false,
+                "clickBeforeInput": false,
+                "verifyInput": true,
+                "retryCount": 5
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "verifyInput-zero-retries-failure-reports-input-verify-failed",
+        "stub": {
+          "page.call": {
+            "matchedCount": 1,
+            "result": "",
+            "inputRejected": true,
+            "inputVerifyFailed": true,
+            "message": "输入后回读验证失败"
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t",
+          "text": "abc",
+          "verifyInput": false,
+          "retryCount": 0
+        },
+        "expect": {
+          "errorCode": "EXECUTOR_FAILED",
+          "errorDetails": {
+            "reason": "input_verify_failed"
+          }
+        },
+        "negative": true
       }
     ]
   },
@@ -4806,10 +5342,87 @@
         },
         "inputs": {
           "sessionId": "s",
-          "savePath": "{tmp}/rpa-m38-timeout.png"
+          "savePath": "{tmp}/rpa-m38-timeout.png",
+          "timeoutMs": 500
         },
         "expect": {
           "errorCode": "TIMEOUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "area-element-forwards-selector-and-timeoutMs",
+        "inputs": {
+          "sessionId": "s",
+          "area": "element",
+          "selector": "#card",
+          "savePath": "{tmp}/rpa-el-shot.png",
+          "timeoutMs": 5000
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "screenshot",
+            "argsExact": {
+              "tabId": "7",
+              "area": "element",
+              "selector": "#card"
+            },
+            "timeoutSeconds": 5.0
+          },
+          "outputKeys": [
+            "filePath"
+          ],
+          "effect": "idempotent-write"
+        }
+      },
+      {
+        "name": "area-fullPage-forwards-area-and-viewport-explicit",
+        "inputs": {
+          "sessionId": "s",
+          "area": "fullPage",
+          "savePath": "{tmp}/rpa-full-shot.png",
+          "timeoutMs": 1
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "screenshot",
+            "argsExact": {
+              "tabId": "7",
+              "area": "fullPage"
+            },
+            "timeoutSeconds": 0.1
+          },
+          "outputKeys": [
+            "filePath"
+          ],
+          "effect": "idempotent-write"
+        }
+      },
+      {
+        "name": "area-viewport-explicit-keeps-minimal-args",
+        "inputs": {
+          "sessionId": "s",
+          "area": "viewport",
+          "savePath": "{tmp}/rpa-vp-shot.png"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "screenshot",
+            "argsExact": {
+              "tabId": "7"
+            }
+          }
+        }
+      },
+      {
+        "name": "area-element-missing-selector-fails-with-invalid-input",
+        "inputs": {
+          "sessionId": "s",
+          "area": "element",
+          "savePath": "{tmp}/rpa-el-missing.png"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
         },
         "negative": true
       }
@@ -5686,6 +6299,46 @@
       }
     ]
   },
+  "browser.startMonitorNetwork": {
+    "stub": {
+      "network.start": {"monitoring": true}
+    },
+    "variants": [
+      {
+        "name": "start-all-default",
+        "inputs": {"sessionId": "s", "url": "", "useWildcard": false, "resourceType": "All", "maxEntries": 1},
+        "expect": {
+          "onlyCall": {
+            "op": "network.start",
+            "argsExact": {"tabId": "7", "url": "", "useWildcard": false, "resourceType": "All", "maxEntries": 1}
+          },
+          "outputs": {"sessionId": "s"},
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-xhr-wildcard-max-1000",
+        "inputs": {"sessionId": "s", "url": "https://api.test/*", "useWildcard": true, "resourceType": "XHR", "maxEntries": 1000},
+        "expect": {"outputs": {"sessionId": "s"}, "effect": "session"}
+      },
+      {"name": "start-fetch", "inputs": {"sessionId": "s", "resourceType": "Fetch"}, "expect": {"effect": "session"}},
+      {"name": "start-script", "inputs": {"sessionId": "s", "resourceType": "Script"}, "expect": {"effect": "session"}},
+      {"name": "start-stylesheet", "inputs": {"sessionId": "s", "resourceType": "Stylesheet"}, "expect": {"effect": "session"}},
+      {"name": "start-image", "inputs": {"sessionId": "s", "resourceType": "Image"}, "expect": {"effect": "session"}},
+      {"name": "start-media", "inputs": {"sessionId": "s", "resourceType": "Media"}, "expect": {"effect": "session"}},
+      {"name": "start-font", "inputs": {"sessionId": "s", "resourceType": "Font"}, "expect": {"effect": "session"}},
+      {"name": "start-document", "inputs": {"sessionId": "s", "resourceType": "Document"}, "expect": {"effect": "session"}},
+      {"name": "start-websocket", "inputs": {"sessionId": "s", "resourceType": "WebSocket"}, "expect": {"effect": "session"}},
+      {"name": "start-other", "inputs": {"sessionId": "s", "resourceType": "Other"}, "expect": {"effect": "session"}},
+      {
+        "name": "channel-failure-reports-timeout",
+        "errors": {"network.start": {"code": "TIMEOUT", "message": "cdp timeout"}},
+        "inputs": {"sessionId": "s"},
+        "expect": {"errorCode": "TIMEOUT"},
+        "negative": true
+      }
+    ]
+  },
   "browser.stopLoading": {
     "stub": {
       "tabs.stopLoading": {
@@ -5774,36 +6427,103 @@
       }
     ]
   },
-  "browser.upload": {
-    "notes": "扩展单通道下本期未实现：显式报 COMMAND_NOT_FOUND。",
+  "browser.stopMonitorNetwork": {
+    "stub": {
+      "network.stop": {"stopped": true}
+    },
     "variants": [
       {
-        "name": "unimplemented-reports-command-not-found",
-        "inputs": {
-          "sessionId": "s",
-          "selector": "#t",
-          "files": [
-            "/tmp/f.txt"
-          ],
-          "timeoutMs": 1000
-        },
+        "name": "stop-explicit-session",
+        "inputs": {"sessionId": "s"},
         "expect": {
-          "errorCode": "COMMAND_NOT_FOUND",
-          "errorDetails": {
-            "command": "browser.upload"
-          },
-          "noCalls": true
-        },
-        "negative": true,
-        "l2": {
-          "page": "basic",
-          "expect": {
-            "errorCode": "COMMAND_NOT_FOUND"
-          }
+          "onlyCall": {"op": "network.stop", "argsExact": {"tabId": "7"}},
+          "outputs": {"sessionId": "s"},
+          "effect": "session"
+        }
+      },
+      {
+        "name": "stop-reuses-active-session",
+        "inputs": {},
+        "expect": {"outputs": {"sessionId": "s"}, "effect": "session"}
+      },
+      {
+        "name": "channel-failure-reports-error",
+        "errors": {"network.stop": {"code": "EXECUTOR_FAILED", "message": "failed"}},
+        "inputs": {"sessionId": "s"},
+        "expect": {"errorCode": "EXECUTOR_FAILED"},
+        "negative": true
+      }
+    ]
+  },
+  "browser.upload": {
+    "stub": {
+      "cdp.upload": {
+        "matchedCount": 1,
+        "result": {
+          "fileCount": 1
         }
       }
-    ],
-    "unimplemented": true
+    },
+    "variants": [
+      {
+        "name": "existing-file-forwards-to-cdp-upload",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "input[type=file]",
+          "files": [
+            "commands/browser/upload.json"
+          ],
+          "timeoutMs": 2000
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "cdp.upload",
+            "timeoutSeconds": 2.0
+          },
+          "outputs": {
+            "matchedCount": 1,
+            "sessionId": "s"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "timeoutMs-lower-bound-reaches-cdp-upload",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#file",
+          "files": [
+            "commands/browser/upload.json"
+          ],
+          "timeoutMs": 1
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "cdp.upload",
+            "timeoutSeconds": 0.1
+          },
+          "outputs": {
+            "matchedCount": 1,
+            "sessionId": "s"
+          }
+        }
+      },
+      {
+        "name": "missing-file-fails-with-invalid-input-before-cdp",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#file",
+          "files": [
+            "{tmp}/nonexistent-upload-file.txt"
+          ]
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT",
+          "noCalls": true
+        },
+        "negative": true
+      }
+    ]
   },
   "browser.waitFor": {
     "notes": "四态语义：visible/hidden 带可见性判据，attached/detached 只看命中数。轮询走 page.call(count)。",

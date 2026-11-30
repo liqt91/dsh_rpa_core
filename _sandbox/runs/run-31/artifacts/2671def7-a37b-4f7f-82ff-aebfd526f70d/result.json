@@ -1,0 +1,121 @@
+{
+  "run_id": "2671def7-a37b-4f7f-82ff-aebfd526f70d",
+  "workflow_id": "xiaohongshu",
+  "status": "succeeded",
+  "started_at": "2026-11-24T02:20:28.077478Z",
+  "ended_at": "2026-11-24T02:20:34.675240Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "1743b03a-9505-4cda-a955-7ded62b04e70",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+        "browserType": "chrome",
+        "tabId": "2039104410"
+      },
+      "effects": [
+        {
+          "effectId": "5bf7f1cfec18b9174c5be6e05e86beacf191890746474f4a0dd3edb37c08f29c",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:1743b03a-9505-4cda-a955-7ded62b04e70",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039104410",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 3881,
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 3876.1,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 3881.2,
+          "channelShare": 0.999
+        }
+      }
+    },
+    "n3": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "1743b03a-9505-4cda-a955-7ded62b04e70"
+      },
+      "effects": [
+        {
+          "effectId": "48cf97ea1406a1d0da0a5437ff7c86929b93bd54314acf74fe0aef9157db55df",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:1743b03a-9505-4cda-a955-7ded62b04e70:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 270.1,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1488.4,
+          "channelShare": 0.181
+        }
+      }
+    },
+    "n5": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "1743b03a-9505-4cda-a955-7ded62b04e70"
+      },
+      "effects": [
+        {
+          "effectId": "23f73a01c155b4f24c2ed3adadc13a086bba9b676a83549bd3c6aa397716785a",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:1743b03a-9505-4cda-a955-7ded62b04e70:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "click",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 35.2,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1049.3,
+          "channelShare": 0.034
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": null,
+  "catalog_digest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca"
+}

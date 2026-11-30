@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.11.0";
+  const EXT_BUILD = "0.13.0";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -214,9 +214,9 @@
     return 0;
   };
 
-  /** 主 css 用的短链（带 id 即停 / 最多 6 级），candidates 的「更短写法」也从它截。 */
+  /** 主 css 用的短链（带稳定 id 即停 / 最多 6 级），candidates 的「更短写法」也从它截。 */
   const cssChainFor = (el) => {
-    if (el.id) return [pathEntryFor(el)];
+    if (stableIdOf(el)) return [pathEntryFor(el)];
     const chain = pathFor(el);
     return chain.slice(cssStartFor(chain));
   };
@@ -895,7 +895,7 @@
     // fragment, inCss}）。inCss 标记哪些层组成了主 css——编辑器据它初始化勾选，
     // 所以树上初始高亮的路径与真正下发执行的选择器必然是同一条。
     const chain = pathFor(el);
-    const cssStart = el.id ? chain.length - 1 : cssStartFor(chain);
+    const cssStart = stableIdOf(el) ? chain.length - 1 : cssStartFor(chain);
     const marked = chain.map((entry, index) => ({ ...entry, inCss: index >= cssStart }));
     const css = marked.filter((entry) => entry.inCss).map((entry) => entry.fragment)
       .join(" > ");
@@ -972,6 +972,7 @@
       // 用户会以为还在捕获态（M42 报障「捕获后网页上红框还在」）。提示条留着说明
       // 原因——下次 arm 广播时 background 会补注入新脚本接管本页，用户无需做任何事。
       hideBox();
+      clearCaptureCursor();
       setHint("扩展已重载 · 请刷新本页（⌘/Ctrl+R）后重新捕获");
       return;
     }
@@ -1048,7 +1049,12 @@
   // 黄色 + 更低 z-index，捕获态的红框永远压在校验框上面）。独立于 armed 态、
   // 独立于捕获覆盖层（自己的元素数组 + 自己的清除），超时自动消失。
   let verifyBoxes = [];
+  let verifyFlashTimer = null;
   const clearVerifyFlash = () => {
+    if (verifyFlashTimer) {
+      clearTimeout(verifyFlashTimer);
+      verifyFlashTimer = null;
+    }
     for (const node of verifyBoxes) {
       try { node.remove(); } catch { /* 页面已卸载 */ }
     }
@@ -1073,13 +1079,13 @@
       document.documentElement.appendChild(node);
       verifyBoxes.push(node);
     }
-    if (!persist) setTimeout(clearVerifyFlash, 1600);
+    if (!persist) verifyFlashTimer = setTimeout(clearVerifyFlash, 1600);
   };
   // 截图用的一次性高亮：画好 → 等 background 拍完（≈200ms）→ 自己收走。
   // 不能复用 persist=true 就走人：那样框会一直留到下一次预览，用户关掉编辑器才消失。
   const flashForShot = (els) => {
     flashElements(els, true);
-    setTimeout(clearVerifyFlash, 700);
+    verifyFlashTimer = setTimeout(clearVerifyFlash, 700);
   };
   // M48：mode 决定高亮的「寿命」。flash 闪 1.6s 自清；preview 驻留（persist），
   // **count=0 也必须先清场**——选择器改到不再命中的瞬间，上一轮的黄框若还赖着，

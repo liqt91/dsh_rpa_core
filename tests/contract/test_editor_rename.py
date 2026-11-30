@@ -261,6 +261,38 @@ def test_rename_rewrites_condition_items_and_return(editor):
     assert _find(document, "log1")["with"]["message"] == "[row]${new}"
 
 
+def test_rename_rewrites_for_range_and_while_fields(editor):
+    rel = _write(
+        editor,
+        [
+            _declaring_node(),
+            {
+                "type": "forRange",
+                "id": "fr1",
+                "start": "${old}",
+                "end": "${old}",
+                "step": "${old}",
+                "item_var": "i",
+                "children": [],
+            },
+            {
+                "type": "while",
+                "id": "wh1",
+                "condition": {"op": "lt", "left": "${old}", "right": "${old.iso}"},
+                "max_iterations": 100,
+                "children": [],
+            },
+        ],
+    )
+    receipt = _rename(editor, rel, "dt1", value="new")
+    assert receipt["ok"], receipt
+    doc = _document(editor)
+    fr1 = _find(doc, "fr1")
+    assert (fr1["start"], fr1["end"], fr1["step"]) == ("${new}", "${new}", "${new}")
+    wh1 = _find(doc, "wh1")
+    assert (wh1["condition"]["left"], wh1["condition"]["right"]) == ("${new}", "${new.iso}")
+
+
 # ---- 边界：不该动的时候一个字节都不动 ---------------------------------------
 def test_alias_write_without_rename_does_not_touch_references(editor):
     """改名只认「同一输出字段的旧名 → 新名」。首次设别名不是改名，引用无从谈起。"""

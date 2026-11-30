@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca",
+  "completedSteps": [
+    "root/n1",
+    "root/n2",
+    "root/n3",
+    "root/n4",
+    "root/n5"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "0738322b-bd44-4b85-b21c-d80eca83f6b4",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+          "browserType": "chrome",
+          "tabId": "2039102583"
+        },
+        "effects": [
+          {
+            "effectId": "418e4faddd475995c6a0c216dde2fa141bc836597e5978d8ce76f3bf9a883ed1",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:0738322b-bd44-4b85-b21c-d80eca83f6b4",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039102583",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 8317,
+          "extension": {
+            "roundTrips": 8,
+            "ops": 1,
+            "statusProbes": 7,
+            "retries": 0,
+            "channelMs": 6680.1,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 8317.7,
+            "channelShare": 0.803
+          }
+        }
+      },
+      "n3": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "0738322b-bd44-4b85-b21c-d80eca83f6b4"
+        },
+        "effects": [
+          {
+            "effectId": "61a1ea9f5aceaa1325aebb7fa5e3e2804d551a4909e544112c73f1f63a7e93b3",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:0738322b-bd44-4b85-b21c-d80eca83f6b4:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 286.8,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1501.0,
+            "channelShare": 0.191
+          }
+        }
+      },
+      "n2": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1
+        },
+        "effects": [
+          {
+            "effectId": "0970f67b9cf9be80ec5b2e60d85d428540445a846c0ebf071453177798db547a",
+            "kind": "read",
+            "status": "committed",
+            "resource": "browser.session:0738322b-bd44-4b85-b21c-d80eca83f6b4:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "waitFor",
+              "state": "visible",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 8.7,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 10.3,
+            "channelShare": 0.846
+          }
+        }
+      },
+      "n4": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "0738322b-bd44-4b85-b21c-d80eca83f6b4"
+        },
+        "effects": [
+          {
+            "effectId": "83545d463e4b965badd2388eac4b0a22103426fd0cc75bfed1a776f6c4ab9d4a",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:0738322b-bd44-4b85-b21c-d80eca83f6b4:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "click",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 57.1,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 2063.7,
+            "channelShare": 0.028
+          }
+        }
+      },
+      "n5": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "0738322b-bd44-4b85-b21c-d80eca83f6b4"
+        },
+        "effects": [
+          {
+            "effectId": "f935db47be23247c0e1181f11844fa8727fde5b9fad80e7bfb5d3a7b1ff36fd6",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:0738322b-bd44-4b85-b21c-d80eca83f6b4:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "click",
+              "injection": "cdp",
+              "matchedCount": 1,
+              "point": {
+                "x": 1191,
+                "y": 136
+              },
+              "dispatched": 3,
+              "cdpVersion": "1.3"
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 5,
+            "ops": 1,
+            "statusProbes": 4,
+            "retries": 0,
+            "channelMs": 41.5,
+            "byOp": {
+              "cdp.click": 1
+            },
+            "stepMs": 1048.0,
+            "channelShare": 0.04
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

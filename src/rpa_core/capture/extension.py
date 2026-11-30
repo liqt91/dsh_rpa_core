@@ -72,6 +72,7 @@ class ExtensionCaptureSession:
         self._result: dict | None = None
         # 多浏览器并存时各有自己的 bridge 端点：全部 arm，先回传者胜
         self._channels: list[tuple[str, local_transport.Channel]] = []
+        self._channels_lock = threading.Lock()
         self._live = 0  # 仍在线的通道数（全部断开才结束 pick 等待）
         self._live_lock = threading.Lock()
         self._session_id = f"cap-{uuid.uuid4().hex[:8]}"
@@ -102,6 +103,7 @@ class ExtensionCaptureSession:
         from rpa_core.extension_exec import list_extension_endpoints
 
         candidates = [self._endpoint] if self._endpoint else list_extension_endpoints()
+        connected: list[tuple[str, local_transport.Channel]] = []
         for name in candidates:
             if not name:
                 continue
@@ -109,19 +111,25 @@ class ExtensionCaptureSession:
                 channel = local_transport.connect(name, timeout=2.0)
             except local_transport.LocalTransportError:
                 continue
-            self._channels.append((name, channel))
-        if not self._channels:
-            self._offline = True
-            self._event.set()
+            connected.append((name, channel))
+        with self._channels_lock:
+            self._channels.extend(connected)
+            if not self._channels:
+                self._offline = True
+                self._event.set()
+                channels_snapshot: list[tuple[str, local_transport.Channel]] = []
+            else:
+                self._endpoint = self._channels[0][0]
+                channels_snapshot = list(self._channels)
+        if not channels_snapshot:
             _trace("extension", "offline")
             self._start_rearm_watch()
             return ["*"]
-        self._endpoint = self._channels[0][0]
         with self._live_lock:
-            self._live = len(self._channels)
-        for _name, channel in self._channels:
+            self._live = len(channels_snapshot)
+        for _name, channel in channels_snapshot:
             channel.send({"type": "capture_arm", "sessionId": self._session_id})
-            _trace("extension", "arm_sent", channels=len(self._channels))
+            _trace("extension", "arm_sent", channels=len(channels_snapshot))
             threading.Thread(
                 target=self._read_loop, args=(channel,), daemon=True
             ).start()
@@ -297,7 +305,9 @@ class ExtensionCaptureSession:
                         continue
                     if self._rearm_closed.is_set():
                         return
-                    if any(n == name for n, _ in tuple(self._channels)):
+                    with self._channels_lock:
+                        already = any(n == name for n, _ in self._channels)
+                    if already:
                         continue
                     self._adopt_endpoint(name)
                 self._rearm_closed.wait(self._rearm_poll)
@@ -314,18 +324,19 @@ class ExtensionCaptureSession:
             channel = local_transport.connect(name, timeout=2.0)
         except local_transport.LocalTransportError:
             return  # 端点刚上线又掉了：下轮轮询再试
-        if self._rearm_closed.is_set():
-            try:
-                channel.close()
-            except Exception:  # noqa: BLE001
-                pass
-            return
-        self._channels.append((name, channel))
-        self._event.clear()  # 复活：腿重新参与等待（offline 起步时事件已置位）
-        self._offline = False
+        with self._channels_lock:
+            if self._rearm_closed.is_set():
+                try:
+                    channel.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+            self._channels.append((name, channel))
+            self._event.clear()  # 复活：腿重新参与等待（offline 起步时事件已置位）
+            self._offline = False
+            self._endpoint = self._channels[0][0]
         with self._live_lock:
             self._live += 1
-        self._endpoint = self._channels[0][0]
         try:
             channel.send({"type": "capture_arm", "sessionId": self._session_id})
         except Exception:  # noqa: BLE001 - 发送失败：读循环随断开自然收场
@@ -414,8 +425,9 @@ class ExtensionCaptureSession:
                 self._event.set()
 
     def _disarm(self) -> None:
-        channels = self._channels
-        self._channels = []
+        with self._channels_lock:
+            channels = self._channels
+            self._channels = []
         for _name, channel in channels:
             try:
                 channel.send({"type": "capture_disarm", "sessionId": self._session_id})

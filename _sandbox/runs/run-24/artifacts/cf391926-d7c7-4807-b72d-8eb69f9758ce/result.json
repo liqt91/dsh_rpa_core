@@ -1,0 +1,97 @@
+{
+  "run_id": "cf391926-d7c7-4807-b72d-8eb69f9758ce",
+  "workflow_id": "xiaohongshu",
+  "status": "failed",
+  "started_at": "2026-11-24T02:03:58.648597Z",
+  "ended_at": "2026-11-24T02:04:20.531609Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "e17036cf-88b3-4cf5-a69a-d967ec0d558c",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+        "browserType": "chrome",
+        "tabId": "2039104014"
+      },
+      "effects": [
+        {
+          "effectId": "bce8713d6bbe5502e51463fab145f75865c4465c4c8ce055123cf6e87720b0a9",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:e17036cf-88b3-4cf5-a69a-d967ec0d558c",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039104014",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 5407,
+        "extension": {
+          "roundTrips": 7,
+          "ops": 1,
+          "statusProbes": 6,
+          "retries": 0,
+          "channelMs": 4176.9,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 5407.1,
+          "channelShare": 0.772
+        }
+      }
+    },
+    "n3": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "e17036cf-88b3-4cf5-a69a-d967ec0d558c"
+      },
+      "effects": [
+        {
+          "effectId": "b624fa640add816025e8b68eb059c56845daef1a28c7a8239b8e757e62f27772",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:e17036cf-88b3-4cf5-a69a-d967ec0d558c:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 190.5,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1397.9,
+          "channelShare": 0.136
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": {
+    "code": "TIMEOUT",
+    "message": "Step timed out",
+    "retryable": true,
+    "details": {
+      "nodeId": "n2",
+      "commandId": "browser.waitFor",
+      "attempt": 1,
+      "effects": []
+    }
+  },
+  "catalog_digest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca"
+}

@@ -2,11 +2,11 @@ import json
 import re
 from typing import Any
 
+from rpa_core.model.expr_tags import REFERENCE_RE as _REFERENCE
 from rpa_core.model.expr_tags import TAG_PATTERN, has_tags, iter_tags
 from rpa_core.model.workflow import Condition
 
-_REFERENCE = re.compile(r"^\$\{([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\}$")
-# fx 模式标签的语法与解析都在 model/expr_tags.py（编译期也要用同一份）。
+# fx 模式标签与 ${} 引用正则统一定义在 model/expr_tags.py（编译期与运行期共享）。
 _TAG = re.compile(TAG_PATTERN)
 
 __all__ = [
@@ -82,13 +82,20 @@ def _tag_to_text(found: Any) -> str:
 def resolve_tags(value: Any, scopes: dict[str, Any]) -> Any:
     """fx 模式：把 [name] / [name.field] 标签替换为变量值，支持与文本混排拼接。
 
+    整串仅包含单个标签（如 ``"[row]"`` 或 ``"${row}"``）时保留原 Python 类型，
+    供 integer / boolean / array / object 等非字符串字段使用；与其它文本混排时再转文本拼接。
+
     例："输出日志：这是变量[web_page1]，表示一个网页引用"
     """
     if isinstance(value, str):
         stripped = value.strip()
-        # 整串仍是 ${...} 时按既有语义处理，保留原类型（不强制转字符串）
-        if _REFERENCE.fullmatch(stripped):
-            return _lookup(_REFERENCE.fullmatch(stripped).group(1), scopes)
+        # 整串仍是 ${...} 或单个 [tag] 时按原类型返回（不强制转字符串）
+        ref_match = _REFERENCE.fullmatch(stripped)
+        if ref_match:
+            return _lookup(ref_match.group(1), scopes)
+        tag_match = _TAG.fullmatch(stripped)
+        if tag_match:
+            return _lookup(tag_match.group(1), scopes)
 
         def _replace(match: re.Match) -> str:
             return _tag_to_text(_lookup(match.group(1), scopes))

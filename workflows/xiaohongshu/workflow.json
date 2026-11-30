@@ -9,6 +9,14 @@
     "children": [
       {
         "type": "action",
+        "id": "n8",
+        "command": "data.setVar",
+        "with": {
+          "varName": "测试变量"
+        }
+      },
+      {
+        "type": "action",
         "id": "n1",
         "command": "browser.navigate",
         "with": {
@@ -66,7 +74,7 @@
             "id": "n5",
             "command": "data.log",
             "with": {
-              "message": "[error]"
+              "message": "未找到AI弹窗[error]"
             }
           }
         ],

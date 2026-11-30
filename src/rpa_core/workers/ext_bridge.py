@@ -44,6 +44,7 @@ from rpa_core.local_transport import (
     read_message,
     write_message,
 )
+from rpa_core.logging_config import get_logger
 
 _DEBUG = bool(os.environ.get("RPA_EXT_BRIDGE_DEBUG"))
 _PASSTHROUGH_TO_EXTENSION = {
@@ -54,9 +55,9 @@ _PASSTHROUGH_TO_EXTENSION = {
     "cancel",
 }
 
-# 诊断日志文件：显式路径可覆盖（测试隔离本机 ~/.rpa-core）
+# 诊断日志文件：显式路径可覆盖（测试隔离本机 ~/.rpa-core）。
+# 轮转/上限交给能力层 logging_config（按日 + 7 备份），此处只保留路径解析。
 _LOG_ENV = "RPA_EXT_BRIDGE_LOG"
-_LOG_MAX_BYTES = 256 * 1024
 
 # -- 空闲自杀（M34） ---------------------------------------------------------
 # Windows 上 console script 是「垫片 + python.exe」两个进程，垫片在真宿主退出后
@@ -82,20 +83,6 @@ def _log_path() -> Path:
     return Path.home() / ".rpa-core" / "logs" / "ext-host.log"
 
 
-def _trim_log(path: Path) -> None:
-    """超过上限时保留尾部一半（长期运行不无限增长）。"""
-    try:
-        size = path.stat().st_size
-        if size <= _LOG_MAX_BYTES:
-            return
-        with path.open("rb") as handle:
-            handle.seek(size - _LOG_MAX_BYTES // 2)
-            tail = handle.read()
-        path.write_bytes(b"[log trimmed]\n" + tail)
-    except OSError:  # pragma: no cover - 日志失败不影响主流程
-        pass
-
-
 def _idle_exit_seconds(raw: str | None = None) -> float:
     """解析空闲自杀阈值（秒）。``0`` 或负数表示**关闭**自杀；非法值回退默认。
 
@@ -114,23 +101,15 @@ def _idle_exit_seconds(raw: str | None = None) -> float:
 
 
 def _log(message: str) -> None:
-    """诊断输出：**必须落盘**。
+    """诊断输出：**必须落盘**，走能力层统一主日志（M111-S3）。
 
     旧实现只在 ``RPA_EXT_BRIDGE_DEBUG=1`` 时写 stderr，而 host 的 stderr 由浏览器接管
     （无人读取）——于是「起不来」在用户侧只剩一句「插件离线」，没有任何可查的现场。
-    因此默认追加写日志文件；``RPA_EXT_BRIDGE_DEBUG=1`` 时同时打 stderr（开发用）。
+    因此默认落盘；``RPA_EXT_BRIDGE_DEBUG=1`` 时同时打 stderr（开发用）。
     """
-    stamp = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} [{os.getpid()}] {message}"
     if _DEBUG:
         print(f"[ext_bridge] {message}", file=sys.stderr, flush=True)
-    try:
-        path = _log_path()
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _trim_log(path)
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(stamp + "\n")
-    except OSError:  # pragma: no cover - 磁盘/权限异常不得影响通道
-        pass
+    get_logger("ext_bridge", path=_log_path()).info(message)
 
 
 def _set_binary_stdio() -> None:

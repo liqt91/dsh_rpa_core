@@ -41,6 +41,12 @@ const mainSrc = fs.readFileSync(MAIN, 'utf8')
 const html = fs.readFileSync(HTML, 'utf8')
 const css = fs.readFileSync(CSS, 'utf8')
 
+// 菜单尺寸：真实浏览器里由 min-width 与条目数决定，替身给固定值。
+// ★ 只对 .libMenu 生效——早先所有元素都没有 offsetWidth，一旦给全量默认值，
+//   底栏拖拽 / 浮层落位那些 `box && Number.isFinite(box.height)` 分支就会改道。
+const MENU_W = 180
+const MENU_H = 170
+
 class El {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase()
@@ -73,6 +79,9 @@ class El {
     }
   }
   append(...nodes) { for (const n of nodes) this.children.push(n) }
+  // 落位判据要量菜单尺寸；其它节点保持 0（见 MENU_W 上面的注释）。
+  get offsetWidth() { return hasClass(this, 'libMenu') ? MENU_W : 0 }
+  get offsetHeight() { return hasClass(this, 'libMenu') ? MENU_H : 0 }
   replaceChildren(...nodes) { this.children = [...nodes] }
   setAttribute(k, v) { this.attributes[k] = v }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
@@ -227,7 +236,7 @@ function makeContext() {
   const sandbox = {
     document: doc,
     CSS: { escape: (s) => String(s) },
-    window: { confirm: () => true },
+    window: { confirm: () => true, innerWidth: 1280, innerHeight: 900 },
     ppx: {
       call: async (name, args) => {
         calls.push({ name, args })
@@ -670,6 +679,57 @@ check('树渲染：分组头与资产行同树，折叠组不渲染其子行', (
   assert(rows.length === 2, `资产行数 ${rows.length}（折叠组不该出子行）`)
   assert(rows.some((n) => n.dataset.elemName === 'a'), 'g1 的子行没渲染')
   assert(!rows.some((n) => n.dataset.elemName === 'b'), '折叠组 g2 的子行还在')
+})
+
+// ---------- M114：清单去掉冗余章节标题 / 菜单贴按钮落位 ----------
+check('清单不再有「已有资产」章节标题：组名与数量已经在分组头上', () => {
+  const { api } = makeContext()
+  api.setState(
+    [{ name: 'missingOne', nodeId: 'n1', command: 'browser.click' }],
+    [{ name: 'searchBox', kind: 'browser', selector: '#q' }],
+  )
+  api.libShim([{ id: 'g1', name: '登录相关', order: 0, collapsed: false }], [])
+  const heads = walk(nodeById('elemBody'))
+    .filter((n) => hasClass(n, 'elemHead'))
+    .map((n) => n.textContent)
+  // 等值断言：只允许「待补元素」这一条章节标题。资产段直接由分组头开头。
+  assert(JSON.stringify(heads) === JSON.stringify(['待补元素']), `章节标题 ${JSON.stringify(heads)}`)
+  assert(!mainSrc.includes('doneHead'), 'main.js 里还留着 doneHead 文案')
+})
+
+check('「⋯」菜单贴按钮右对齐展开，不再被底栏高度顶出窗口', () => {
+  const { api } = makeContext()
+  api.setState([], [{ name: 'searchBox', kind: 'browser', selector: '#q' }])
+  api.libShim([], [])
+  const more = walk(nodeById('elemBody')).find((n) => hasClass(n, 'elemGroupMore'))
+  assert(more, '分组头没有「⋯」按钮')
+  // 用户截图里的形态：按钮贴在列表右缘、纵向在面板中部
+  more.getBoundingClientRect = () => ({ left: 1180, right: 1220, top: 340, bottom: 362, width: 40, height: 22 })
+  more.handlers.click[0]({ type: 'click', stopPropagation() {}, target: more, currentTarget: more })
+  const menu = walk(nodeById('elemLibLayer')).find((n) => hasClass(n, 'libMenu'))
+  assert(menu, '点「⋯」没弹菜单')
+  // 右对齐：1220 − 180；向下贴按钮下沿 362 + 4。写死等值——写成「left < 视口」会容得下
+  // 「弹到按钮左边一屏之外」，正是这次要修的形态。
+  assert(menu.style.left === '1040px', `left=${menu.style.left}（应为按钮右边 1220 − 菜单宽 180）`)
+  assert(menu.style.top === '366px', `top=${menu.style.top}（应为按钮下沿 362 + 4）`)
+})
+
+check('菜单贴底向上翻、贴右收进视口（视口 1280×900）', () => {
+  const { api } = makeContext()
+  api.setState([], [{ name: 'searchBox', kind: 'browser', selector: '#q' }])
+  api.libShim([], [])
+  const more = walk(nodeById('elemBody')).find((n) => hasClass(n, 'elemGroupMore'))
+  const open = (rect) => {
+    more.getBoundingClientRect = () => rect
+    more.handlers.click[0]({ type: 'click', stopPropagation() {}, target: more, currentTarget: more })
+    return walk(nodeById('elemLibLayer')).find((n) => hasClass(n, 'libMenu'))
+  }
+  // 纵向放不下：下沿 822 + 4 + 170 > 900 − 8 ⇒ 翻到按钮上方 800 − 170 − 4
+  const up = open({ left: 1180, right: 1220, top: 800, bottom: 822, width: 40, height: 22 })
+  assert(up.style.top === '626px', `贴底没上翻：top=${up.style.top}`)
+  // 横向越界：right=1300 ⇒ 理想 left=1120 > 1280−180−8 ⇒ 收到 1092
+  const clamped = open({ left: 1280, right: 1300, top: 340, bottom: 362, width: 40, height: 22 })
+  assert(clamped.style.left === '1092px', `贴右没收进视口：left=${clamped.style.left}`)
 })
 
 await checkAsync('点分组头折叠：先本地收起再落盘，失败回滚', async () => {

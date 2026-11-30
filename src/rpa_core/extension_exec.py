@@ -172,7 +172,7 @@ def list_extension_endpoints(browser: str | None = None) -> list[str]:
 
 def _endpoint_browser(name: str) -> str:
     remainder = name[len(endpoint_prefix()):]
-    return remainder.partition("_")[0]
+    return remainder.rpartition("_")[0]
 
 
 def _endpoint_instance(name: str) -> str:
@@ -181,7 +181,7 @@ def _endpoint_instance(name: str) -> str:
     原始 id 由 host 在 ``status`` 握手 / ``result`` 信封里给出；端点名不可反解。
     """
     remainder = name[len(endpoint_prefix()):]
-    return remainder.partition("_")[2]
+    return remainder.rpartition("_")[2]
 
 
 def _target_matches_instance(name: str, target: str) -> bool:
@@ -224,13 +224,14 @@ class ExtensionExecClient:
                 else []
             )
         names = list_extension_endpoints(self.browser)
-        target = str(target_host or "").strip().lower()
+        target_raw = str(target_host or "").strip()
+        target = target_raw.lower()
         if not target or target == "auto":
             return names
         return [
             name
             for name in names
-            if _endpoint_browser(name) == target or _target_matches_instance(name, target)
+            if _endpoint_browser(name) == target or _target_matches_instance(name, target_raw)
         ]
 
     # -- 传输 ----------------------------------------------------------------
@@ -329,7 +330,8 @@ class ExtensionExecClient:
     def status_cached(self, ttl: float | None = None) -> dict[str, Any]:
         """带 TTL 的通道状态（含宿主浏览器）；探测失败返回 ``{"online": False}``。"""
         now = time.monotonic()
-        if self._status_cache and now - self._status_cache[0] < (ttl or self._status_ttl):
+        effective_ttl = self._status_ttl if ttl is None else ttl
+        if self._status_cache and now - self._status_cache[0] < effective_ttl:
             return self._status_cache[1]
         payload = self.status()
         self._status_cache = (now, payload)

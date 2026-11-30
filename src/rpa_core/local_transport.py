@@ -417,10 +417,13 @@ class StreamChannel(Channel):
 class _SocketChannel(Channel):
     def __init__(self, sock: socket.socket):
         self._sock = sock
+        self._send_lock = threading.Lock()
 
     def send(self, payload: dict[str, Any]) -> None:
+        encoded = encode_message(payload)
         try:
-            self._sock.sendall(encode_message(payload))
+            with self._send_lock:
+                self._sock.sendall(encoded)
         except OSError as exc:
             # 领域边界：send/recv 的裸 OSError 不得逃逸，否则调用方的
             # `except LocalTransportError` 形同虚设（同 bind 的历史缺陷）
@@ -586,6 +589,7 @@ class _PipeServer(_ServerImpl):
         self.address = "\\\\.\\pipe\\" + name
         self._closed = False
         self._lock = threading.Lock()
+        self._accept_lock = threading.Lock()
         # 立即建实例：端点存在即「在线」，执行器靠枚举管道名发现宿主
         self._pending: tuple[Any, Any, bool] | None = self._begin_connect()
 
@@ -667,12 +671,13 @@ class _PipeServer(_ServerImpl):
         import win32event
         import win32file
 
-        if self._closed:
-            raise LocalTransportError("endpoint server closed")
-        with self._lock:
-            if self._pending is None:
-                self._pending = self._begin_connect()
-            handle, overlapped, connected = self._pending
+        with self._accept_lock:
+            with self._lock:
+                if self._closed:
+                    raise LocalTransportError("endpoint server closed")
+                if self._pending is None:
+                    self._pending = self._begin_connect()
+                handle, overlapped, connected = self._pending
             _dbg(f"accept: handle={int(handle)} connected={connected}")
             if not connected:
                 wait_ms = (
@@ -680,6 +685,8 @@ class _PipeServer(_ServerImpl):
                 )
                 rc = win32event.WaitForSingleObject(overlapped.hEvent, wait_ms)
                 _dbg(f"accept: wait rc={rc}")
+                if self._closed:
+                    raise LocalTransportError("endpoint server closed")
                 if rc == win32event.WAIT_TIMEOUT:
                     # 再兜一层：竞态下 connect 可能已建立但 overlapped 不完成
                     if not _pipe_has_client(handle):
@@ -693,14 +700,18 @@ class _PipeServer(_ServerImpl):
                         _dbg(f"accept: overlapped err={code}")
                         if code == _ERROR_IO_INCOMPLETE:
                             return None  # 竞态：连接尚未落定，保持 pending 下次再试
-                        self._pending = None
-                        _close_handle(handle)
-                        if self._closed:
-                            raise LocalTransportError("endpoint server closed") from None
+                        with self._lock:
+                            if self._closed:
+                                raise LocalTransportError("endpoint server closed") from None
+                            if self._pending is not None and self._pending[0] is handle:
+                                self._pending = None
+                            _close_handle(handle)
                         raise LocalTransportError(f"connect failed: {exc}") from None
-            self._pending = None
-            # 交接后立刻补建下一个实例，保证存活期间端点名始终可发现
-            if not self._closed:
+            with self._lock:
+                if self._closed:
+                    raise LocalTransportError("endpoint server closed")
+                self._pending = None
+                # 交接后立刻补建下一个实例，保证存活期间端点名始终可发现
                 try:
                     self._pending = self._begin_connect()
                 except LocalTransportError:  # pragma: no cover - 极端资源耗尽
@@ -726,15 +737,17 @@ class _PipeChannel(Channel):
 
     def __init__(self, handle: Any):
         self._handle = handle
+        self._send_lock = threading.Lock()
 
     def send(self, payload: dict[str, Any]) -> None:
         data = encode_message(payload)
         offset = 0
-        while offset < len(data):
-            written = self._write_once(data[offset:])
-            if not written:
-                raise LocalTransportError("pipe write returned 0 bytes")
-            offset += written
+        with self._send_lock:
+            while offset < len(data):
+                written = self._write_once(data[offset:])
+                if not written:
+                    raise LocalTransportError("pipe write returned 0 bytes")
+                offset += written
 
     def recv(self) -> dict[str, Any] | None:
         header = self._read_exact(4)
@@ -807,6 +820,7 @@ class _PipeChannel(Channel):
         return bytes(buffer[:count]) if count else b""
 
     def close(self) -> None:
+        _cancel_io(self._handle)
         _close_handle(self._handle)
 
 

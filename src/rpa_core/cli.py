@@ -17,11 +17,25 @@ from rpa_core.catalog import load_catalog
 from rpa_core.catalog.agent_view import build_agent_view
 from rpa_core.compiler import WorkflowCompiler
 from rpa_core.compiler.compiler import WorkflowCompileError
-from rpa_core.control_channel import request_pause, reset_control, watch_control_file
+from rpa_core.control_channel import (
+    pause_requested,
+    request_pause,
+    reset_control,
+    watch_control_file,
+)
+from rpa_core.crash_guard import install_crash_guard
 from rpa_core.model.runtime import RunResult
 from rpa_core.model.workflow import Workflow
+from rpa_core.run_log import RunLogger
 from rpa_core.runtime import Orchestrator, RunHandle
 from rpa_core.runtime.checkpoint import CheckpointError
+from rpa_core.runtime.events import RunPersistenceError
+from rpa_core.runtime_float import (
+    count_action_nodes,
+    float_session,
+    make_float_driver,
+)
+from rpa_core.stuck_check import StuckWatcher
 
 
 def _load_workflow(path: Path) -> Workflow:
@@ -54,7 +68,6 @@ def _commands_root() -> Path:
 
 
 def _compile(path: Path):
-    root = Path(__file__).resolve().parents[2]
     catalog = load_catalog(_commands_root())
     workflow = _load_workflow(path)
     plan = WorkflowCompiler(catalog).compile(
@@ -67,7 +80,7 @@ def _compile(path: Path):
             "workspace.write",
         },
     )
-    return root, catalog, plan
+    return catalog, plan
 
 
 def _browser_capture_factory(**kwargs):
@@ -91,10 +104,10 @@ def _desktop_capture_factory(**kwargs):
 
 
 def _cmd_catalog(args) -> int:
-    """能力层 catalog 摘要（ADR 0006 §6 通道对齐：CLI 与 devserver 同权）。
+    """能力层 catalog 摘要（ADR 0006 §6 通道对齐：CLI 与编辑端同权）。
 
-    `--view agent` 是 AI 语义投影（tool card）：89 条 manifest 按 (域, 动作名)
-    合并成 72 个语义能力，后端选择内建，供 LLM 生成 workflow.json 消费。
+    `--view agent` 是 AI 语义投影（tool card）：将全部 manifest 按 (域, 动作名)
+    聚类合并，后端选择内建，供 LLM 生成 workflow.json 消费。
     """
     catalog = load_catalog(_commands_root())
     if getattr(args, "view", "raw") == "agent":
@@ -159,6 +172,7 @@ def _cmd_unauth() -> int:
 
 def _save_flow_element(workflows_root: Path, flow: str, name: str, descriptor: dict) -> dict:
     """描述符存入流程元素资产（与 devserver `_save_element` 同一能力，store 层复用）。"""
+    from rpa_core.capture_kit.element_editing import is_valid_name
     from rpa_core.flowstore import WorkflowDirStore, WorkflowStore
     from rpa_core.model.capture import ElementDescriptor
 
@@ -169,7 +183,7 @@ def _save_flow_element(workflows_root: Path, flow: str, name: str, descriptor: d
         verifyCount=descriptor.get("verifyCount", 0),
         metadata=descriptor.get("metadata", {}),
     )
-    WorkflowStore(folder / "elements").write(name, element.document())
+    WorkflowStore(folder / "elements", name_validator=is_valid_name).write(name, element.document())
     return {"savedAs": name, "flow": flow}
 
 
@@ -232,8 +246,10 @@ def _cmd_capture(args) -> int:
 def _parse_point(raw: str | None) -> dict | None:
     if not raw:
         return None
-    x, y = raw.split(",")
-    return {"x": int(x), "y": int(y)}
+    parts = [part.strip() for part in raw.split(",")]
+    if len(parts) != 2:
+        raise ValueError(f"坐标格式应为 x,y，实际为 {raw!r}")
+    return {"x": int(parts[0]), "y": int(parts[1])}
 
 
 def _cmd_install_extension(args) -> int:
@@ -536,6 +552,7 @@ async def _await_with_control(run_dir: Path, handle: RunHandle) -> RunResult:
 
 
 def _cmd_elements(args) -> int:
+    from rpa_core.capture_kit.element_editing import is_valid_name
     from rpa_core.flowstore import (
         WorkflowDirStore,
         WorkflowNameError,
@@ -554,7 +571,7 @@ def _cmd_elements(args) -> int:
     except WorkflowNameError as exc:
         print(json.dumps({"error": "FORBIDDEN", "message": str(exc)}))
         return 3
-    store = WorkflowStore(folder / "elements", create=False)
+    store = WorkflowStore(folder / "elements", create=False, name_validator=is_valid_name)
     try:
         if args.elements_action == "list":
             print(json.dumps({"elements": store.list()}, indent=2))
@@ -723,6 +740,10 @@ def main() -> int:
                 "--breakpoints", type=str, default=None,
                 help="逗号分隔的节点 id：执行到这些节点**之前**暂停（M24 断点）",
             )
+            sub.add_argument(
+                "--float", action="store_true",
+                help="运行时显示桌面置顶进度浮窗（M112；默认关，页面内调试不传）",
+            )
         if action == "resume":
             sub.add_argument("--run-id", required=True)
             sub.add_argument("--allow-indeterminate", action="store_true")
@@ -752,7 +773,7 @@ def main() -> int:
     if args.action == "runs":
         return _cmd_runs(args)
     try:
-        _root, catalog, plan = _compile(args.workflow)
+        catalog, plan = _compile(args.workflow)
     except FileNotFoundError as exc:
         _cli_fail("WORKFLOW_NOT_FOUND", f"工作流文件不存在：{exc}")
         return 2
@@ -802,7 +823,14 @@ def main() -> int:
             orchestrator = Orchestrator(catalog, registry, args.artifacts, flow_dir=flow_dir)
             inputs = None
             if getattr(args, "inputs", None):
-                inputs = json.loads(args.inputs)
+                try:
+                    inputs = json.loads(args.inputs)
+                except json.JSONDecodeError as exc:
+                    _cli_fail("INVALID_INPUT", f"--inputs 不是合法 JSON：{exc}")
+                    return 2
+                if not isinstance(inputs, dict):
+                    _cli_fail("INVALID_INPUT", "--inputs 必须是 JSON 对象")
+                    return 2
             if args.action == "resume":
                 run_dir = args.artifacts / args.run_id
                 # 跨进程控制通道：先重置控制文件，否则上一次暂停留下的 pause:true
@@ -810,15 +838,18 @@ def main() -> int:
                 reset_control(run_dir)
                 # 与 run 同款早期 run_id 标记行（resume 的 run_id 来自参数）
                 print(json.dumps({"run_id": args.run_id}), flush=True)
-                result = await _await_with_control(
-                    run_dir,
-                    orchestrator.resume(
-                        plan,
-                        args.run_id,
-                        allow_indeterminate=args.allow_indeterminate,
-                        step=bool(getattr(args, "step", False)),
-                    ),
-                )
+                install_crash_guard(run_dir / "crash.log")
+                with RunLogger(run_dir) as log, StuckWatcher(run_dir):
+                    result = await _await_with_control(
+                        run_dir,
+                        orchestrator.resume(
+                            plan,
+                            args.run_id,
+                            allow_indeterminate=args.allow_indeterminate,
+                            step=bool(getattr(args, "step", False)),
+                        ),
+                    )
+                    log.status(result.status.value, result.error)
             else:
                 # start() 同步返回 RunHandle：先打早期 run_id 标记行，宿主
                 # （devserver RunManager / GUI）据此在运行中即可读 events.jsonl，
@@ -829,11 +860,29 @@ def main() -> int:
                     breakpoints=_parse_breakpoints(getattr(args, "breakpoints", None)),
                 )
                 print(json.dumps({"run_id": handle.run_id}), flush=True)
-                result = await _await_with_control(args.artifacts / handle.run_id, handle)
+                run_dir = args.artifacts / handle.run_id
+                install_crash_guard(run_dir / "crash.log")
+                # M112-S3：--float 才起运行时浮窗；GUI 页面内调试不传 ⇒ 无浮窗。
+                # 浮窗随 run 进程生死，只读进度，不碰控制通道写侧。
+                float_driver = None
+                if getattr(args, "float", False):
+                    float_driver = make_float_driver(
+                        run_dir=run_dir,
+                        workflowName=plan.workflow.name,
+                        total=count_action_nodes(plan.workflow.root),
+                        is_paused=lambda: pause_requested(run_dir),
+                    )
+                with RunLogger(run_dir) as log, StuckWatcher(run_dir):
+                    with float_session(float_driver):
+                        result = await _await_with_control(run_dir, handle)
+                    log.status(result.status.value, result.error)
             print(result.model_dump_json(indent=2))
             return 0 if result.status.value == "succeeded" else 1
         except CheckpointError as exc:
             print(json.dumps({"error": "CHECKPOINT_FAILED", "message": str(exc)}, indent=2))
+            return 2
+        except RunPersistenceError as exc:
+            print(json.dumps({"error": "PERSISTENCE_FAILED", "message": str(exc)}, indent=2))
             return 2
         finally:
             await registry.close()

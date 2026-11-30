@@ -490,7 +490,7 @@ check("C1 silent 时跳过 flashElements（只回 count、绝不画框）",
 check("C1 闪烁自动清理（定时器兜底，不留黄框赖在页面）",
   /setTimeout\(clearVerifyFlash, 1600\)/.test(content), true);
 check("C2 闪烁定时器由 persist 短路（preview 驻留 = 不排程自动清理）",
-  /if \(!persist\) setTimeout\(clearVerifyFlash, 1600\);/.test(content), true);
+  /if \(!persist\) (?:verifyFlashTimer = )?setTimeout\(clearVerifyFlash, 1600\);/.test(content), true);
 check("C2 runVerify 收 mode 参数并归一（语义收口在 content）",
   /runVerify = \(css, mode, silent, keepFlash\) => \{\s*\n\s*mode = normalizeVerifyMode\(mode\);/.test(content), true);
 check("C2 preview 恒先清场（count=0 也要清——旧框冒充命中是预览最危险的误导）",

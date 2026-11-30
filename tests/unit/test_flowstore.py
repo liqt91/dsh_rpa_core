@@ -93,3 +93,22 @@ def test_store_without_create_does_not_mkdir(tmp_path):
         store.read("anything")
     store.write("made", DOC)
     assert (tmp_path / "missing" / "made.json").is_file()
+
+
+def test_store_with_custom_name_validator_accepts_chinese_element_names(tmp_path):
+    from rpa_core.capture_kit.element_editing import is_valid_name
+
+    store = WorkflowStore(tmp_path / "elements", name_validator=is_valid_name)
+    store.write("搜索按钮", DOC)
+    assert store.read("搜索按钮") == DOC
+    with pytest.raises(WorkflowNameError):
+        store.write("../escape", DOC)
+
+
+def test_table_to_csv_shares_workers_rows_to_csv():
+    from rpa_core.flowstore import table_to_csv
+    from rpa_core.workers.data_table import rows_to_csv
+
+    columns = [{"key": "title", "label": "标题"}, {"key": "meta", "label": "属性"}]
+    rows = [{"title": "笔记A", "meta": {"likes": 12}}]
+    assert table_to_csv({"columns": columns, "rows": rows}) == rows_to_csv(columns, rows)

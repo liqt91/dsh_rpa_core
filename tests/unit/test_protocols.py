@@ -490,3 +490,21 @@ def test_compile_accepts_element_ref_covering_required_parameter():
         ),
         {"browser.read", "browser.control", "process.start"},
     )
+
+
+def test_model_capture_has_no_capture_layer_imports():
+    """model 层只能向上提供纯净语义（不变量 #3），禁止反向依赖 capture/runtime/executors。"""
+    import ast
+
+    capture_py = ROOT / "src" / "rpa_core" / "model" / "capture.py"
+    tree = ast.parse(capture_py.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith(
+                ("rpa_core.capture", "rpa_core.runtime", "rpa_core.executors")
+            ), f"model/capture.py 不应依赖 {node.module}"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith(
+                    ("rpa_core.capture", "rpa_core.runtime", "rpa_core.executors")
+                ), f"model/capture.py 不应依赖 {alias.name}"

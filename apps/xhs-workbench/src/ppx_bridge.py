@@ -83,6 +83,7 @@ def _install_fake_ppx_py() -> None:
 # --------------------------------------------------------------------------- #
 
 _api = None
+_api_methods: dict[str, Any] | None = None
 _api_lock = threading.Lock()
 # 编辑器 run 的落点。原型默认是 ``<WORKSPACE>/_sandbox``；工作台把它收到 data root 下，
 # 保证「读侧（流程页列 run）」和「写侧（编辑器起 run）」用的是同一个根。
@@ -135,12 +136,18 @@ def _load_api():
 
 
 def _registry() -> dict[str, Any]:
+    global _api_methods
     api = _load_api()
-    out: dict[str, Any] = {}
-    for _, member in inspect.getmembers(api, predicate=callable):
-        name = getattr(member, "__ppx_api_method__", None)
-        if name:
-            out[name] = member
+    if _api_methods is None:
+        with _api_lock:
+            if _api_methods is None:
+                methods: dict[str, Any] = {}
+                for _, member in inspect.getmembers(api, predicate=callable):
+                    name = getattr(member, "__ppx_api_method__", None)
+                    if name:
+                        methods[name] = member
+                _api_methods = methods
+    out = dict(_api_methods)
     out.update(_xhs_methods())
     if _recorder is not None and "rpa.runPoll" in out:
         out["rpa.runPoll"] = _wrap_poll(out["rpa.runPoll"])
@@ -250,6 +257,7 @@ def _xhs_methods() -> dict[str, Any]:
     return {
         "xhs.createFlow": _create_flow,
         "xhs.activeRun": _active_run,
+        "xhs.resumableRun": _resumable_run,
         "xhs.pauseRun": _pause_run,
         "xhs.resumeRun": _resume_run,
         # studio.* 是「Agent 把流程推给窗口」的可选会话通道，由桌面宿主的 launcher
@@ -332,6 +340,49 @@ def _active_run() -> dict[str, Any] | None:
                 "realRunId": entry.get("realRunId"),
                 "path": entry.get("path"),
                 "startedAt": entry.get("startedAt"),
+            }
+    return None
+
+
+def _is_paused_entry(entry: dict[str, Any]) -> bool:
+    real = entry.get("realRunId")
+    artifacts = entry.get("artifacts")
+    if not real or not artifacts:
+        return False
+    run_dir = Path(artifacts) / real
+    if not (run_dir / "checkpoint.json").is_file():
+        return False
+    result_file = run_dir / "result.json"
+    if not result_file.is_file():
+        return True
+    try:
+        data = json.loads(result_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return data.get("status") == "paused"
+
+
+def _resumable_run() -> dict[str, Any] | None:
+    """返回最近一个运行中或已暂停待续跑的任务，供工作台暂停/继续控件消费。"""
+    entries = list(_runs().items())
+    for run_id, entry in reversed(entries):
+        proc = entry.get("proc")
+        if proc is not None and proc.poll() is None:
+            return {
+                "runId": run_id,
+                "realRunId": entry.get("realRunId"),
+                "path": entry.get("path"),
+                "startedAt": entry.get("startedAt"),
+                "state": "running",
+            }
+    for run_id, entry in reversed(entries):
+        if _is_paused_entry(entry):
+            return {
+                "runId": run_id,
+                "realRunId": entry.get("realRunId"),
+                "path": entry.get("path"),
+                "startedAt": entry.get("startedAt"),
+                "state": "paused",
             }
     return None
 

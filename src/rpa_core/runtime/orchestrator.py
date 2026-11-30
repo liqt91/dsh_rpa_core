@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,11 +31,15 @@ from rpa_core.model.errors import ErrorCode, RpaError
 from rpa_core.model.runtime import RunResult, RunStatus
 from rpa_core.model.workflow import (
     ActionNode,
+    BreakNode,
+    ContinueNode,
     ForEachNode,
+    ForRangeNode,
     IfNode,
     ReturnNode,
     SequenceNode,
     TryNode,
+    WhileNode,
     WorkflowNode,
 )
 from rpa_core.runtime.element_refs import make_element_reader, resolve_element_refs
@@ -45,17 +50,46 @@ from .checkpoint import (
     RecoveryRequiredError,
     checkpoint_payload,
 )
-from .events import EventWriter, RunPersistenceError
+from .events import EventWriter, RunPersistenceError, summarize_inputs
 from .resolver import ReferenceError as ResolverReferenceError
-from .resolver import evaluate, resolve, resolve_with_modes
+from .resolver import _tag_to_text, evaluate, resolve, resolve_with_modes
 
 # python 模式表达式求值在 worker 子进程执行，给一个独立于命令超时的上限
 PYTHON_EVAL_TIMEOUT_SECONDS = 30.0
+_SCOPE_METADATA_KEYS = frozenset({"variables", "workflowId", "catalogDigest"})
+
+
+def _coerce_string_fields(
+    values: dict[str, Any],
+    input_schema: dict[str, Any] | None,
+    *,
+    keys: Iterable[str] | None = None,
+    to_text: Callable[[Any], str] | None = None,
+) -> None:
+    """string 字段收到表达式求值结果时收敛为文本，其余字段保留 Python 原类型。"""
+    properties = (input_schema or {}).get("properties", {})
+    converter = to_text or (lambda v: "" if v is None else str(v))
+    for key in (values if keys is None else keys):
+        if key not in values:
+            continue
+        schema = properties.get(key)
+        if isinstance(schema, dict) and schema.get("type") == "string":
+            value = values[key]
+            if not isinstance(value, str):
+                values[key] = converter(value)
 
 
 class WorkflowReturn(Exception):
     def __init__(self, value: Any):
         self.value = value
+
+
+class _LoopBreak(Exception):
+    pass
+
+
+class _LoopContinue(Exception):
+    pass
 
 
 class PauseSignal(Exception):
@@ -365,6 +399,8 @@ class Orchestrator:
         status = RunStatus.SUCCEEDED
         error: dict[str, Any] | None = None
         paused_at: str | None = None
+        terminal_event: tuple[str, dict[str, Any]] | None = None
+        pause_events: list[tuple[str, dict[str, Any]]] = []
         try:
             execution = self._execute_node(
                 plan.workflow.root,
@@ -381,31 +417,36 @@ class Orchestrator:
                 await execution
         except WorkflowReturn as returned:
             return_value = returned.value
+        except (_LoopBreak, _LoopContinue) as exc:
+            kind_name = "break" if isinstance(exc, _LoopBreak) else "continue"
+            raise RpaError(
+                ErrorCode.INVALID_INPUT,
+                f"{kind_name} must execute inside a loop",
+            ) from exc
         except RunPersistenceError:
             cancellation.set()
             raise
         except PauseSignal as exc:
             status = RunStatus.PAUSED
             paused_at = exc.node_id
-            await events.append(
-                "pauseRequested",
-                payload={"nodeId": exc.node_id, "reason": exc.reason},
-            )
-            await events.append(
-                "runPaused",
-                payload={
-                    "nodeId": exc.node_id,
-                    "reason": exc.reason,
-                    "completedSteps": sorted(completed),
-                },
-            )
+            pause_events = [
+                ("pauseRequested", {"nodeId": exc.node_id, "reason": exc.reason}),
+                (
+                    "runPaused",
+                    {
+                        "nodeId": exc.node_id,
+                        "reason": exc.reason,
+                        "completedSteps": sorted(completed),
+                    },
+                ),
+            ]
         except IndeterminateOutcome as exc:
             cancellation.set()
             status = RunStatus.INDETERMINATE
             error = self._error_payload(
                 exc.code, exc.message, retryable=exc.retryable, details=exc.details
             )
-            await events.append("runIndeterminate", payload=error)
+            terminal_event = ("runIndeterminate", error)
         except CheckpointError as exc:
             cancellation.set()
             status = RunStatus.RECOVERY_REQUIRED
@@ -414,12 +455,12 @@ class Orchestrator:
                 "Failed to persist checkpoint at node boundary",
                 details={"cause": str(exc)},
             )
-            await events.append("runRecoveryRequired", payload=error)
+            terminal_event = ("runRecoveryRequired", error)
         except TimeoutError:
             cancellation.set()
             status = RunStatus.FAILED
             error = self._error_payload(ErrorCode.TIMEOUT, "Workflow timed out")
-            await events.append("runTimedOut", payload=error)
+            terminal_event = ("runTimedOut", error)
         except asyncio.CancelledError:
             cancellation.set()
             status = RunStatus.CANCELLED
@@ -436,39 +477,65 @@ class Orchestrator:
             status = RunStatus.FAILED
             error = self._error_payload(ErrorCode.INTERNAL_ERROR, str(exc))
 
-        result = RunResult(
-            run_id=run_id,
-            workflow_id=plan.workflow.id,
-            status=status,
-            started_at=started,
-            ended_at=datetime.now(UTC),
-            outputs=scopes["steps"],
-            return_value=return_value,
-            error=error,
-            catalog_digest=plan.catalog_digest,
-        )
         try:
+            for ev_type, ev_payload in pause_events:
+                await events.append(ev_type, payload=ev_payload)
+            if terminal_event is not None:
+                await events.append(terminal_event[0], payload=terminal_event[1])
+            if status == RunStatus.PAUSED:
+                try:
+                    await self._write_final_checkpoint(
+                        run_dir, plan, scopes, completed, return_value, control, paused_at
+                    )
+                except CheckpointError as exc:
+                    status = RunStatus.RECOVERY_REQUIRED
+                    paused_at = None
+                    error = self._error_payload(
+                        ErrorCode.PERSISTENCE_FAILED,
+                        "Failed to persist paused checkpoint",
+                        details={"cause": str(exc)},
+                    )
+                    await events.append("runRecoveryRequired", payload=error)
+            result = RunResult(
+                run_id=run_id,
+                workflow_id=plan.workflow.id,
+                status=status,
+                started_at=started,
+                ended_at=datetime.now(UTC),
+                outputs=scopes["steps"],
+                return_value=return_value,
+                error=error,
+                catalog_digest=plan.catalog_digest,
+            )
             await events.append("runFinished", payload={"status": status, "error": error})
             await self._write_result(run_dir, result)
         except (OSError, RunPersistenceError) as exc:
             cause = exc.cause if isinstance(exc, RunPersistenceError) else exc
-            failed = result.model_copy(
-                update={
-                    "status": RunStatus.FAILED,
-                    "ended_at": datetime.now(UTC),
-                    "error": self._error_payload(
-                        ErrorCode.PERSISTENCE_FAILED,
-                        "Failed to persist terminal run evidence",
-                        details={"cause": str(cause or exc)},
-                    ),
-                }
+            failed = RunResult(
+                run_id=run_id,
+                workflow_id=plan.workflow.id,
+                status=RunStatus.FAILED,
+                started_at=started,
+                ended_at=datetime.now(UTC),
+                outputs=scopes["steps"],
+                return_value=return_value,
+                error=self._error_payload(
+                    ErrorCode.PERSISTENCE_FAILED,
+                    "Failed to persist terminal run evidence",
+                    details={"cause": str(cause or exc)},
+                ),
+                catalog_digest=plan.catalog_digest,
             )
             raise RunPersistenceError(
                 "Failed to persist terminal run evidence", result=failed, cause=cause
             ) from exc
-        await self._write_final_checkpoint(
-            run_dir, plan, scopes, completed, return_value, control, paused_at
-        )
+        if status != RunStatus.PAUSED:
+            try:
+                await self._write_final_checkpoint(
+                    run_dir, plan, scopes, completed, return_value, control, paused_at
+                )
+            except CheckpointError:
+                pass
         return result
 
     async def _write_final_checkpoint(
@@ -481,32 +548,32 @@ class Orchestrator:
         control: RunControl,
         paused_at: str | None = None,
     ) -> None:
-        try:
-            await asyncio.to_thread(
-                CheckpointStore(run_dir / "checkpoint.json").write,
-                checkpoint_payload(
-                    workflow_id=plan.workflow.id,
-                    catalog_digest=plan.catalog_digest,
-                    completed_steps=sorted(completed),
-                    scopes=scopes,
-                    return_value=return_value,
-                    # 断点与「已消费断点」随检查点落盘：resume 是新进程，靠它恢复
-                    breakpoints=sorted(control.breakpoints),
-                    consumed_breakpoints=sorted(control.consumed),
-                    pause_reason=control.pause_reason if paused_at else None,
-                    paused_at_node=paused_at,
-                ),
-            )
-        except CheckpointError:
-            return
+        await asyncio.to_thread(
+            CheckpointStore(run_dir / "checkpoint.json").write,
+            checkpoint_payload(
+                workflow_id=plan.workflow.id,
+                catalog_digest=plan.catalog_digest,
+                completed_steps=sorted(completed),
+                scopes=scopes,
+                return_value=return_value,
+                # 断点与「已消费断点」随检查点落盘：resume 是新进程，靠它恢复
+                breakpoints=sorted(control.breakpoints),
+                consumed_breakpoints=sorted(control.consumed),
+                pause_reason=control.pause_reason if paused_at else None,
+                paused_at_node=paused_at,
+            ),
+        )
 
     async def _write_result(self, run_dir: Path, result: RunResult) -> None:
         result_json = result.model_dump_json(indent=2)
-        await asyncio.to_thread(
-            (run_dir / "result.json").write_text,
-            result_json,
-            encoding="utf-8",
-        )
+        target = run_dir / "result.json"
+
+        def _atomic_write() -> None:
+            tmp = run_dir / f"result.json.{os.getpid()}.tmp"
+            tmp.write_text(result_json, encoding="utf-8")
+            os.replace(tmp, target)
+
+        await asyncio.to_thread(_atomic_write)
 
     @staticmethod
     def _error_payload(
@@ -599,27 +666,10 @@ class Orchestrator:
             try:
                 for index, item in enumerate(items):
                     scopes["loop"].update({node.item_var: item, "index": index})
-                    for child in node.children:
-                        await self._execute_node(
-                            child,
-                            [*path, f"#{index}", child.id],
-                            run_id,
-                            scopes,
-                            events,
-                            cancellation,
-                            control,
-                            workflow_deadline,
-                            completed,
-                        )
-            finally:
-                scopes["loop"] = previous
-            return
-        if isinstance(node, TryNode):
-            try:
-                for child in node.children:
-                    await self._execute_node(
-                        child,
-                        [*path, child.id],
+                    await self._run_loop_iteration(
+                        node.children,
+                        path,
+                        index,
                         run_id,
                         scopes,
                         events,
@@ -628,18 +678,84 @@ class Orchestrator:
                         workflow_deadline,
                         completed,
                     )
-            except RpaError as exc:
-                if exc.code == ErrorCode.CANCELLED:
-                    raise
-                sentinel = object()
-                previous_error = scopes.get(node.error_var, sentinel)
-                scopes[node.error_var] = {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": exc.details,
-                }
+            except _LoopBreak:
+                pass
+            finally:
+                scopes["loop"] = previous
+            return
+        if isinstance(node, ForRangeNode):
+            start = self._resolve_loop_int(node.start, "start", node.id, scopes)
+            end = self._resolve_loop_int(node.end, "end", node.id, scopes)
+            step = self._resolve_loop_int(node.step, "step", node.id, scopes)
+            if step == 0:
+                raise RpaError(ErrorCode.INVALID_INPUT, f"forRange {node.id} step cannot be 0")
+            previous = dict(scopes["loop"])
+            try:
+                for index, value in enumerate(range(start, end, step)):
+                    scopes["loop"].update({node.item_var: value, "index": index})
+                    await self._run_loop_iteration(
+                        node.children,
+                        path,
+                        index,
+                        run_id,
+                        scopes,
+                        events,
+                        cancellation,
+                        control,
+                        workflow_deadline,
+                        completed,
+                    )
+            except _LoopBreak:
+                pass
+            finally:
+                scopes["loop"] = previous
+            return
+        if isinstance(node, WhileNode):
+            previous = dict(scopes["loop"])
+            try:
+                index = 0
+                while True:
+                    scopes["loop"]["index"] = index
+                    try:
+                        keep_going = evaluate(node.condition, scopes)
+                    except ResolverReferenceError as exc:
+                        raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc)) from exc
+                    if not keep_going:
+                        break
+                    if index >= node.max_iterations:
+                        raise RpaError(
+                            ErrorCode.TIMEOUT,
+                            f"while loop {node.id} exceeded max_iterations ({node.max_iterations})",
+                        )
+                    await self._run_loop_iteration(
+                        node.children,
+                        path,
+                        index,
+                        run_id,
+                        scopes,
+                        events,
+                        cancellation,
+                        control,
+                        workflow_deadline,
+                        completed,
+                    )
+                    index += 1
+            except _LoopBreak:
+                pass
+            finally:
+                scopes["loop"] = previous
+            return
+        if isinstance(node, BreakNode):
+            raise _LoopBreak()
+        if isinstance(node, ContinueNode):
+            raise _LoopContinue()
+        if isinstance(node, TryNode):
+            try_key = _node_path_key(path)
+            catch_state = scopes.get("_tryCatch")
+            saved_error = catch_state.get(try_key) if isinstance(catch_state, dict) else None
+            if saved_error is None:
                 try:
-                    for child in node.catch:
+                    for child in node.children:
                         await self._execute_node(
                             child,
                             [*path, child.id],
@@ -651,11 +767,44 @@ class Orchestrator:
                             workflow_deadline,
                             completed,
                         )
-                finally:
-                    if previous_error is sentinel:
-                        scopes.pop(node.error_var, None)
-                    else:
-                        scopes[node.error_var] = previous_error
+                    return
+                except RpaError as exc:
+                    if exc.code == ErrorCode.CANCELLED:
+                        raise
+                    saved_error = {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                    }
+                    scopes.setdefault("_tryCatch", {})[try_key] = saved_error
+
+            sentinel = object()
+            previous_error = scopes.get(node.error_var, sentinel)
+            scopes[node.error_var] = saved_error
+            catch_completed = False
+            try:
+                for child in node.catch:
+                    await self._execute_node(
+                        child,
+                        [*path, child.id],
+                        run_id,
+                        scopes,
+                        events,
+                        cancellation,
+                        control,
+                        workflow_deadline,
+                        completed,
+                    )
+                catch_completed = True
+            finally:
+                if previous_error is sentinel:
+                    scopes.pop(node.error_var, None)
+                else:
+                    scopes[node.error_var] = previous_error
+                if catch_completed and isinstance(scopes.get("_tryCatch"), dict):
+                    scopes["_tryCatch"].pop(try_key, None)
+                    if not scopes["_tryCatch"]:
+                        scopes.pop("_tryCatch", None)
             return
         if isinstance(node, ReturnNode):
             try:
@@ -663,6 +812,48 @@ class Orchestrator:
             except ResolverReferenceError as exc:
                 raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc)) from exc
             raise WorkflowReturn(value)
+
+    def _resolve_loop_int(self, raw: Any, field: str, node_id: str, scopes: dict[str, Any]) -> int:
+        try:
+            value = resolve(raw, scopes)
+        except ResolverReferenceError as exc:
+            raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc)) from exc
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise RpaError(
+                ErrorCode.INVALID_INPUT,
+                f"forRange {node_id} {field} requires an integer, got {type(value).__name__}",
+            )
+        return value
+
+    async def _run_loop_iteration(
+        self,
+        children: list[WorkflowNode],
+        path: list[str],
+        index: int,
+        run_id: str,
+        scopes: dict[str, Any],
+        events: EventWriter,
+        cancellation: asyncio.Event,
+        control: RunControl,
+        workflow_deadline: float,
+        completed: set[str],
+    ) -> None:
+        """执行循环体单轮步骤；捕获 continue 跳转下一轮，break 留给外层循环捕获。"""
+        try:
+            for child in children:
+                await self._execute_node(
+                    child,
+                    [*path, f"#{index}", child.id],
+                    run_id,
+                    scopes,
+                    events,
+                    cancellation,
+                    control,
+                    workflow_deadline,
+                    completed,
+                )
+        except _LoopContinue:
+            return
 
     def _element_reader(self):
         """元素文档读取器（惰性建、整个 run 复用）；flow_dir 为空时恒 None。"""
@@ -691,6 +882,11 @@ class Orchestrator:
                 details={"nodeId": node_id},
             )
         variables = scopes.setdefault("variables", {})
+        builtins = {
+            key: value
+            for key, value in scopes.items()
+            if not key.startswith("_") and key not in _SCOPE_METADATA_KEYS
+        }
         invocation = CommandInvocation(
             command_id="python.evalExpression",
             command_version="1.0.0",
@@ -700,28 +896,34 @@ class Orchestrator:
             inputs={
                 "expressions": fields,
                 "variables": {key: value for key, value in variables.items()},
+                "builtins": builtins,
             },
             deadline_monotonic=time.monotonic() + PYTHON_EVAL_TIMEOUT_SECONDS,
         )
-        result = await executor.execute(invocation, cancellation)
-        if result.status != "success":
+        result = await self._execute_attempt(
+            executor, invocation, cancellation, PYTHON_EVAL_TIMEOUT_SECONDS
+        )
+        if result.status == "cancelled":
             raise RpaError(
-                ErrorCode.SCRIPT_FAILED,
+                ErrorCode.CANCELLED,
+                "Python evaluation cancelled",
+                details={"nodeId": node_id, "commandId": "python.evalExpression"},
+            )
+        if result.status != "success":
+            err_code = (
+                ErrorCode.TIMEOUT
+                if result.error and result.error.code == ErrorCode.TIMEOUT
+                else ErrorCode.SCRIPT_FAILED
+            )
+            raise RpaError(
+                err_code,
                 result.error.message if result.error else "Python evaluation failed",
                 details={"nodeId": node_id, "commandId": "python.evalExpression"},
             )
         assigned = result.outputs.get("assignedVariables") or {}
         variables.update(assigned)
         values = result.outputs.get("values") or {}
-        # string 字段：求值结果收敛为文本（对齐 fx 模式行为），其余字段保留 Python 原类型
-        properties = (input_schema or {}).get("properties", {})
-        for key, value in values.items():
-            schema = properties.get(key)
-            if isinstance(schema, dict) and schema.get("type") == "string":
-                if value is None:
-                    values[key] = ""
-                elif not isinstance(value, str):
-                    values[key] = str(value)
+        _coerce_string_fields(values, input_schema)
         return values
 
     async def _execute_action(
@@ -762,6 +964,14 @@ class Orchestrator:
             command_inputs = resolve_with_modes(plain_inputs, modes, scopes)
         except ResolverReferenceError as exc:
             raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc), details=context) from exc
+        fx_keys = [key for key in plain_inputs if modes.get(key) == "fx"]
+        if fx_keys:
+            _coerce_string_fields(
+                command_inputs,
+                manifest.input_schema,
+                keys=fx_keys,
+                to_text=_tag_to_text,
+            )
         if python_fields:
             evaluated = await self._evaluate_python_fields(
                 python_fields, scopes, run_id, node.id, cancellation, manifest.input_schema
@@ -806,7 +1016,15 @@ class Orchestrator:
                 details={**context, "path": list(errors[0].path)},
             )
 
-        await events.append("stepStarted", node_id=node.id, payload={"command": node.command})
+        step_started_at = time.monotonic()
+        await events.append(
+            "stepStarted",
+            node_id=node.id,
+            payload={
+                "command": node.command,
+                "inputs": summarize_inputs(command_inputs),
+            },
+        )
         executor = self.executors.get(manifest.executor)
         attempts = node.retry_count + 1
         result: CommandResult | None = None
@@ -844,15 +1062,42 @@ class Orchestrator:
             if result.status == "success":
                 break
             attempt_context = {**context, "attempt": attempt}
-            if result.status == "cancelled":
-                raise RpaError(ErrorCode.CANCELLED, "Step was cancelled", details=attempt_context)
             unknown_outcome = any(
                 effect.status == EffectStatus.UNKNOWN for effect in result.effects
             )
-            retryable = (
-                bool(result.error and result.error.retryable and manifest.retryable)
-                and not unknown_outcome
-            )
+            if unknown_outcome:
+                failure_effects = [
+                    effect.model_dump(mode="json", by_alias=True) for effect in result.effects
+                ]
+                err_code = result.error.code if result.error else ErrorCode.CANCELLED
+                err_msg = result.error.message if result.error else "Step outcome unknown"
+                err_details = result.error.details if result.error else {}
+                await events.append(
+                    "stepFailed",
+                    node_id=node.id,
+                    payload={
+                        "attempt": attempt,
+                        "error": {
+                            "code": err_code,
+                            "message": err_msg,
+                            "retryable": False,
+                            "details": err_details,
+                        },
+                        "effects": failure_effects,
+                    },
+                )
+                raise IndeterminateOutcome(
+                    err_code,
+                    err_msg,
+                    details={
+                        **err_details,
+                        **attempt_context,
+                        "effects": failure_effects,
+                    },
+                )
+            if result.status == "cancelled":
+                raise RpaError(ErrorCode.CANCELLED, "Step was cancelled", details=attempt_context)
+            retryable = bool(result.error and result.error.retryable and manifest.retryable)
             if attempt < attempts and retryable:
                 delay = min(
                     node.retry_backoff_seconds * (2 ** (attempt - 1)),
@@ -1005,6 +1250,7 @@ class Orchestrator:
                 "attempt": final_attempt,
                 "outputs": result.outputs,
                 "effects": effect_records,
+                "durationMs": max(0, int((time.monotonic() - step_started_at) * 1000)),
             },
         )
 

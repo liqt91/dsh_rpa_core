@@ -273,3 +273,25 @@ def test_capture_with_retry_single_attempt_in_image_mode(monkeypatch) -> None:
     desktop_agent.capture_with_retry(10, 20, 7)
     assert len(calls) == 4
     assert all(kw.get("prefer_image") is False for _, _, _, kw in calls)
+
+
+def test_make_image_proposal_uses_raw_screen_shot_without_base64_roundtrip(monkeypatch) -> None:
+    """默认抓图路径经 grab_window_raw 直拿 PNG 字节，不做 dataUrl 编解码往返。"""
+    import io
+    from PIL import Image
+    from rpa_core.capture import image_proposal, screen_shot
+
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 60), (20, 40, 60)).save(buf, format="PNG")
+    raw_png = buf.getvalue()
+
+    monkeypatch.setattr(
+        screen_shot,
+        "grab_window_raw",
+        lambda _hwnd: ((0, 0, 60, 60), {"dpi": 96, "scale": 1.0}, (60, 60), raw_png),
+    )
+    locator = image_proposal.make_image_proposal(7, (30, 30), radius=8)
+    assert locator is not None
+    assert locator["driver"] == "image"
+    assert locator["templateSize"] == [16, 16]
+    assert locator["sourceRect"] == [22, 22, 16, 16]

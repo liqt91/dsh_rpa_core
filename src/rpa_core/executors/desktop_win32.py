@@ -12,7 +12,6 @@ from pywinauto import Desktop
 from pywinauto.keyboard import send_keys
 
 from rpa_core.model.command import (
-    WAIT_BUDGET_SLACK_SECONDS,
     CommandInvocation,
     CommandResult,
     EffectKind,
@@ -25,10 +24,14 @@ from .base import (
     WIN32_SESSION_RESOURCE_PREFIX,
     CommandExecutor,
     click_with_modifiers,
+    compute_operation_timeout,
+    desktop_input_text,
+    desktop_mouse_drag,
     desktop_sessions_from_scopes,
     desktop_window_alive,
     plan_click_for_element,
     resolve_session_id,
+    terminate_process,
     wait_for_element,
 )
 
@@ -67,7 +70,7 @@ class Win32DesktopExecutor(CommandExecutor):
             return CommandResult(status="cancelled")
         _no_session_commands = (
             "desktop.win32.attachWindow",
-            # getWindowList 声明对齐实现（同 uia 侧说明，M38 任务单 §1.7）。
+            "desktop.win32.getWindowList",
         )
         if invocation.command_id not in _no_session_commands:
             # sessionId 可省略：默认作用于最近激活（或唯一）的桌面会话
@@ -88,24 +91,19 @@ class Win32DesktopExecutor(CommandExecutor):
                         max_workers=1, thread_name_prefix="rpa-desktop-win32"
                     )
                 op_timeout_ms = invocation.inputs.get("operationTimeoutMs")
-                operation_timeout = (
-                    float(op_timeout_ms) / 1000.0
-                    if op_timeout_ms
-                    else self.operation_timeout_seconds
-                )
-                # 命令声明的元素等待预算必须等得到：操作超时是防挂死的兜底，不能反过来把
-                # 用户显式给出的等待预算掐断（否则 30s 的等待会在 15s 报 TIMEOUT，而用户看到的
-                # 原因不是「元素没出现」）。字面量元组是为参数消费门禁留的切片锚点。
-                if invocation.command_id in (
+                # 命令声明的元素等待预算必须等得到：字面量元组保留作参数消费门禁切片锚点。
+                honor_wait = invocation.command_id in (
                     "desktop.win32.click",
                     "desktop.win32.getText",
                     "desktop.win32.input",
-                ):
-                    operation_timeout = max(
-                        operation_timeout,
-                        int(invocation.inputs.get("timeoutMs") or 0) / 1000.0
-                        + WAIT_BUDGET_SLACK_SECONDS,
-                    )
+                )
+                wait_budget_ms = int(invocation.inputs.get("timeoutMs") or 0) if honor_wait else 0
+                operation_timeout = compute_operation_timeout(
+                    op_timeout_ms,
+                    wait_budget_ms,
+                    self.operation_timeout_seconds,
+                    honor_wait_budget=honor_wait,
+                )
                 operation = asyncio.get_running_loop().run_in_executor(
                     self._thread_pool, self._execute_sync, invocation
                 )
@@ -206,41 +204,6 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-
-        session_id = resolve_session_id(
-            inputs.get("sessionId"), self._sessions, self._last_session_id
-        )
-        if session_id:
-            self._last_session_id = session_id
-        session = self._sessions.get(session_id)
-        if session is None:
-            return CommandResult.failure(
-                ErrorCode.SESSION_NOT_FOUND, "Desktop session not found"
-            )
-        if command == "desktop.win32.closeSession":
-            force_kill = inputs.get("forceKill", False)
-            if force_kill:
-                try:
-                    import ctypes
-                    ctypes.windll.kernel32.TerminateProcess(
-                        ctypes.windll.kernel32.OpenProcess(
-                            0x0400, False, session.process_id
-                        ), 1
-                    )
-                except Exception:
-                    pass
-            self._sessions.pop(session_id, None)
-            return CommandResult.success(
-                effects=[
-                    EffectRecord.committed(
-                        invocation,
-                        kind=EffectKind.SESSION,
-                        resource=f"desktop.win32.session:{session_id}:window:{session.window_handle}",
-                        details={"operation": "closeSession"},
-                    )
-                    ]
-                )
-
         if command == "desktop.win32.getWindowList":
             import ctypes
             title_pattern = inputs.get("titlePattern")
@@ -289,6 +252,32 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
+
+        session_id = resolve_session_id(
+            inputs.get("sessionId"), self._sessions, self._last_session_id
+        )
+        if session_id:
+            self._last_session_id = session_id
+        session = self._sessions.get(session_id)
+        if session is None:
+            return CommandResult.failure(
+                ErrorCode.SESSION_NOT_FOUND, "Desktop session not found"
+            )
+        if command == "desktop.win32.closeSession":
+            force_kill = inputs.get("forceKill", False)
+            if force_kill:
+                terminate_process(session.process_id)
+            self._sessions.pop(session_id, None)
+            return CommandResult.success(
+                effects=[
+                    EffectRecord.committed(
+                        invocation,
+                        kind=EffectKind.SESSION,
+                        resource=f"desktop.win32.session:{session_id}:window:{session.window_handle}",
+                        details={"operation": "closeSession"},
+                    )
+                    ]
+                )
 
         if command == "desktop.win32.activateWindow":
             import ctypes
@@ -560,7 +549,8 @@ class Win32DesktopExecutor(CommandExecutor):
                 "Desktop element not found",
                 details=found.details(),
             )
-        element = self._pick(found.matches, locator.found_index)
+        # _find_in 已按 locator.found_index 选出目标项，这里不再二次索引
+        element = found.matches[0]
         if element is None:
             return CommandResult.failure(ErrorCode.ELEMENT_NOT_FOUND, "Desktop element not found")
 
@@ -569,9 +559,11 @@ class Win32DesktopExecutor(CommandExecutor):
             mode = inputs.get("mode", "simulateHuman")
             text_val = str(inputs["text"])
             append = inputs.get("append", False)
-            key_interval = inputs.get("keyIntervalMs", 50)
+            raw_interval = inputs.get("keyIntervalMs")
+            key_interval = 50 if raw_interval is None else raw_interval
             click_first = inputs.get("clickBeforeInput", False)
-            post_delay = inputs.get("postDelayMs", 0)
+            raw_post_delay = inputs.get("postDelayMs")
+            post_delay = 0 if raw_post_delay is None else raw_post_delay
 
             if click_first:
                 if hasattr(element, "click_input"):
@@ -580,41 +572,13 @@ class Win32DesktopExecutor(CommandExecutor):
                     element.invoke()
                 time.sleep(0.05)
 
-            if mode == "clipboard":
-                if hasattr(element, "set_focus"):
-                    element.set_focus()
-                import win32clipboard
-                import win32con
-                win32clipboard.OpenClipboard()
-                try:
-                    win32clipboard.EmptyClipboard()
-                    win32clipboard.SetClipboardText(
-                        text_val, win32con.CF_UNICODETEXT
-                    )
-                finally:
-                    win32clipboard.CloseClipboard()
-                import pywinauto
-                pywinauto.keyboard.send_keys("^v")
-            elif mode == "simulateHuman":
-                if hasattr(element, "set_focus"):
-                    element.set_focus()
-                if append and hasattr(element, "get_value"):
-                    current = element.get_value()
-                    text_val = current + text_val
-                if hasattr(element, "type_keys"):
-                    element.type_keys(
-                        text_val, with_spaces=True,
-                        pause=key_interval / 1000.0,
-                    )
-                else:
-                    element.set_edit_text(text_val)
-            else:
-                if hasattr(element, "set_edit_text"):
-                    if append:
-                        current = element.get_edit_text() or ""
-                        element.set_edit_text(current + text_val)
-                    else:
-                        element.set_edit_text(text_val)
+            desktop_input_text(
+                element,
+                mode=mode,
+                text_val=text_val,
+                append=bool(append),
+                key_interval=key_interval,
+            )
 
             if post_delay > 0:
                 time.sleep(post_delay / 1000)
@@ -823,17 +787,13 @@ class Win32DesktopExecutor(CommandExecutor):
                 rect = element.rectangle()
                 start_x = rect.left + (rect.right - rect.left) // 2
                 start_y = rect.top + (rect.bottom - rect.top) // 2
-            except Exception:
-                start_x, start_y = 0, 0
-            from rpa_core.executors import human_input
-
-            human_input.move_to(start_x, start_y, duration_ms=0)
-            human_input.send_button(human_input.MOUSEEVENTF_LEFTDOWN)
-            try:
-                human_input.move_smooth((start_x, start_y), (target_x, target_y))
-            finally:
-                # 抬起写在 finally：拖拽中途异常也不能把左键按住不放
-                human_input.send_button(human_input.MOUSEEVENTF_LEFTUP)
+            except Exception as exc:
+                return CommandResult.failure(
+                    ErrorCode.EXECUTOR_FAILED,
+                    f"Failed to resolve element rectangle for drag: {exc}",
+                    details={"operation": "drag"},
+                )
+            desktop_mouse_drag(start_x, start_y, target_x, target_y)
             return CommandResult.success(
                 effects=[
                     EffectRecord.committed(

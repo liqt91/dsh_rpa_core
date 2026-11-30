@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "b2512510afd440359cd00bf6ed293ccd7887bac1300bc00c0168cb1f571aae51",
+  "completedSteps": [
+    "root/n1",
+    "root/n3",
+    "root/n6/n5",
+    "root/n7"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "dc873c21-082c-4213-abb5-63b1f404d383",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+          "browserType": "chrome",
+          "tabId": "2039106164"
+        },
+        "effects": [
+          {
+            "effectId": "88d431a52d7e173af2feceba86e8e7527daf3306d7f8cb0064b00788457c7987",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:dc873c21-082c-4213-abb5-63b1f404d383",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039106164",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 9538,
+          "extension": {
+            "roundTrips": 16,
+            "ops": 1,
+            "statusProbes": 15,
+            "retries": 0,
+            "channelMs": 4609.9,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 9539.7,
+            "channelShare": 0.483
+          }
+        }
+      },
+      "n3": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "dc873c21-082c-4213-abb5-63b1f404d383"
+        },
+        "effects": [
+          {
+            "effectId": "627014807349ae763b87c575840ba02b03ae2e905817d801ba53e2066be6a483",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:dc873c21-082c-4213-abb5-63b1f404d383:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 313.3,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1531.7,
+            "channelShare": 0.205
+          }
+        }
+      },
+      "n5": {
+        "value": "\u672a\u627e\u5230AI\u5f39\u7a97[error]",
+        "outputs": {
+          "message": "\u672a\u627e\u5230AI\u5f39\u7a97[error]",
+          "level": "info"
+        },
+        "effects": [],
+        "diagnostics": {}
+      },
+      "n7": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "dc873c21-082c-4213-abb5-63b1f404d383"
+        },
+        "effects": [
+          {
+            "effectId": "8365b9d9c8384f61f6074127ac48c12fb8eccd19812b49c857c127eb001062b3",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:dc873c21-082c-4213-abb5-63b1f404d383:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "hover",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 72.9,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 75.8,
+            "channelShare": 0.963
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "b2512510afd440359cd00bf6ed293ccd7887bac1300bc00c0168cb1f571aae51"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

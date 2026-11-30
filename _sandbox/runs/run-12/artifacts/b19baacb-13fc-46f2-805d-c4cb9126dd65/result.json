@@ -1,0 +1,167 @@
+{
+  "run_id": "b19baacb-13fc-46f2-805d-c4cb9126dd65",
+  "workflow_id": "xiaohongshu",
+  "status": "failed",
+  "started_at": "2026-11-19T09:53:56.765264Z",
+  "ended_at": "2026-11-19T09:54:14.037640Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "b147a060-0f67-4821-a59c-51568355b82f",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+        "browserType": "chrome",
+        "tabId": "2039102141"
+      },
+      "effects": [
+        {
+          "effectId": "57480874720948117cd2a7f1383f47282296c09c87ddbc56104a91562f5af521",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:b147a060-0f67-4821-a59c-51568355b82f",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039102141",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 13449,
+        "extension": {
+          "roundTrips": 22,
+          "ops": 1,
+          "statusProbes": 21,
+          "retries": 0,
+          "channelMs": 6068.2,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 13449.7,
+          "channelShare": 0.451
+        }
+      }
+    },
+    "n3": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "b147a060-0f67-4821-a59c-51568355b82f"
+      },
+      "effects": [
+        {
+          "effectId": "6c8962c13e13f872203ec78a17c7f62a7600b4599b312272a56dbb79b1cfd540",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:b147a060-0f67-4821-a59c-51568355b82f:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 395.2,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1604.7,
+          "channelShare": 0.246
+        }
+      }
+    },
+    "n2": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1
+      },
+      "effects": [
+        {
+          "effectId": "d6b9e8dcb59cae5fb58e7f4631698791e7880ff45513c8a5935e72a442895029",
+          "kind": "read",
+          "status": "committed",
+          "resource": "browser.session:b147a060-0f67-4821-a59c-51568355b82f:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "waitFor",
+            "state": "visible",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 9.3,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 11.7,
+          "channelShare": 0.796
+        }
+      }
+    },
+    "n4": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "b147a060-0f67-4821-a59c-51568355b82f"
+      },
+      "effects": [
+        {
+          "effectId": "c773f0d6fb6916891f81f84f65c5f0206c09485dff4c97d7dfd86a9a708e1877",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:b147a060-0f67-4821-a59c-51568355b82f:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "click",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 43.6,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 2051.1,
+          "channelShare": 0.021
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": {
+    "code": "EXECUTOR_FAILED",
+    "message": "extension channel: EXECUTOR_FAILED: unsupported op: cdp.click",
+    "retryable": false,
+    "details": {
+      "channel": "extension",
+      "code": "EXECUTOR_FAILED",
+      "nodeId": "n5",
+      "commandId": "browser.click",
+      "attempt": 1,
+      "effects": []
+    }
+  },
+  "catalog_digest": "62067711569aeb739d85a8a5cb3972e8669543328ed9db01661cf2ff81908d12"
+}

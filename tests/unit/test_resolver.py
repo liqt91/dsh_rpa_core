@@ -128,5 +128,21 @@ def test_resolve_with_modes_dispatches_per_field():
     }
 
 
+def test_tag_whole_variable_preserves_native_type():
+    """纯单个 [tag] 保留原 Python 类型（供 integer/boolean/array/object 参数使用），混排再转文本。"""
+    scopes = {
+        "inputs": {"count": 5, "flag": False},
+        "variables": {"items": [1, 2], "webpage1": {"sessionId": "s-1", "url": "https://a.b"}},
+    }
+    assert resolve_tags("[inputs.count]", scopes) == 5
+    assert isinstance(resolve_tags(" [inputs.count] ", scopes), int)
+    assert resolve_tags("[inputs.flag]", scopes) is False
+    assert resolve_tags("[items]", scopes) == [1, 2]
+    assert resolve_tags("[webpage1]", scopes) == {"sessionId": "s-1", "url": "https://a.b"}
+    # 混排或连写多标签仍是文本拼接
+    assert resolve_tags("计数=[inputs.count]", scopes) == "计数=5"
+    assert resolve_tags("[inputs.count][inputs.flag]", scopes) == "5false"
+
+
 def test_resolve_with_modes_without_modes_keeps_legacy_behaviour():
     assert resolve_with_modes({"a": "${inputs.keyword}"}, None, TAG_SCOPES) == {"a": "新闻"}

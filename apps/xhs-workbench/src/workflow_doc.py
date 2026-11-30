@@ -34,6 +34,8 @@ COMMAND_LABELS = {
 CONTAINER_BRANCHES: dict[str, tuple[str, ...]] = {
     "sequence": ("children",),
     "forEach": ("children",),
+    "forRange": ("children",),
+    "while": ("children",),
     "if": ("then", "else"),
     "try": ("children", "catch"),
 }

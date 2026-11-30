@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # STATE.md 是开机入口（M62）。
 SCANNED = (
     ROOT / "AGENTS.md",
+    ROOT / "README.md",
     ROOT / ".harness" / "STATE.md",
     ROOT / ".harness" / "README.md",
     ROOT / ".harness" / "architecture.md",
@@ -36,6 +37,7 @@ SCANNED = (
 # 会误红），后者路径里带 `YYYY-MM-DD.md` 这类示意写法（恒假）。
 _PREFIXES = (
     ".harness/",
+    "apps/",
     "docs/",
     "tests/",
     "src/",

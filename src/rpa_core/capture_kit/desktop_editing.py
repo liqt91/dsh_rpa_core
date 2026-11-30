@@ -28,6 +28,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from rpa_core.model.capture import is_explicit_image
+
 # 属性行字段 → 展示名。白名单：compose 只把这些键写回 locator / step，
 # 其余字段（driver / sourceRect / handle / foundIndex …）原样保留但不提供编辑入口。
 FIELD_LABELS: dict[str, str] = {
@@ -105,6 +107,32 @@ def nodes_from_descriptor(descriptor: dict[str, Any]) -> list[dict[str, Any]]:
             "attributes": window_attrs,
         })
 
+    if is_explicit_image(locator):
+        image_attrs = [{
+            "field": "driver", "label": "定位驱动", "value": "image",
+            "operator": "精确", "required": True, "readonly": True,
+        }]
+        for key, label in (
+            ("imageKeyword", "识别文字"),
+            ("imagePath", "模板图片"),
+            ("minConfidence", "最小置信度"),
+            ("confidence", "置信度"),
+        ):
+            val = locator.get(key)
+            if val not in (None, ""):
+                image_attrs.append({
+                    "field": key, "label": label, "value": str(val),
+                    "operator": "精确", "required": True, "readonly": True,
+                })
+        nodes.append({
+            "type": "image",
+            "name": str(locator.get("name") or locator.get("imageKeyword") or "图像"),
+            "selected": True,
+            "readonly": True,
+            "attributes": image_attrs,
+        })
+        return nodes
+
     for step in locator.get("path") or []:
         if not isinstance(step, dict):
             continue
@@ -164,6 +192,11 @@ def compose_selector(descriptor: dict[str, Any], nodes: list[dict[str, Any]]) ->
     original = selector.get("locator") or {}
     if not isinstance(original, dict):
         raise ValueError("桌面定位数据不对")
+    if is_explicit_image(original):
+        # 图像定位没有 UIA 层级/属性可勾选，保留原 locator（及 candidates 等字段）。
+        result = dict(selector)
+        result["locator"] = dict(original)
+        return result
     locator = {key: value for key, value in original.items() if key not in _OWNED_KEYS}
 
     target = nodes[-1]

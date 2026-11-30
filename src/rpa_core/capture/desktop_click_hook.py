@@ -216,18 +216,24 @@ def main() -> int:
     hook = user32.SetWindowsHookExW(WH_MOUSE_LL, callback, None, 0)
     _trace("hook", "installed", handle_ok=bool(hook), event_ok=bool(event))
     if not hook:
+        if event:
+            kernel32.CloseHandle(event)
         return 1
 
     # 守护线程：等「父进程死亡」或「超时」，谁先到都退（同一个等待两类保险）
     def _watch():
         parent = kernel32.OpenProcess(PROCESS_SYNCHRONIZE, False, args.parent_pid)
         _trace("hook", "watch_started", parent_handle_ok=bool(parent))
-        if parent:
-            kernel32.WaitForSingleObject(
-                parent, min(int(args.timeout * 1000), INFINITE - 1)
-            )
-        else:
-            time.sleep(args.timeout)
+        try:
+            if parent:
+                kernel32.WaitForSingleObject(
+                    parent, min(int(args.timeout * 1000), INFINITE - 1)
+                )
+            else:
+                time.sleep(args.timeout)
+        finally:
+            if parent:
+                kernel32.CloseHandle(parent)
         main_tid = state["main_tid"]
         user32.PostThreadMessageW(main_tid, WM_QUIT, 0, 0)
 
@@ -249,12 +255,15 @@ def main() -> int:
 
     # 阻塞 GetMessageW 泵：低级钩子回调只在安装线程泵消息时被系统调用，
     # 本进程除睡眠的守护线程外无任何 Python 活，回调永远及时
-    msg = wintypes.MSG()
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        user32.TranslateMessage(ctypes.byref(msg))
-        user32.DispatchMessageW(ctypes.byref(msg))
-
-    user32.UnhookWindowsHookEx(hook)
+    try:
+        msg = wintypes.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+    finally:
+        user32.UnhookWindowsHookEx(hook)
+        if event:
+            kernel32.CloseHandle(event)
     _trace("hook", "uninstalled")
     return 0
 

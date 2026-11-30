@@ -1,0 +1,33 @@
+{
+  "id": "browser.stopMonitorNetwork",
+  "x-palette-order": 49,
+  "version": "1.0.0",
+  "executor": "browser.playwright",
+  "kind": "action",
+  "risk": "browser-control",
+  "capabilities": ["browser.control"],
+  "resources": ["browser.session"],
+  "stability": "stable",
+  "effect": {"kind": "session", "replay": "unsafe", "idempotency": "none"},
+  "input_schema": {
+    "type": "object",
+    "required": [],
+    "properties": {
+      "sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "required": ["sessionId"],
+    "properties": {"sessionId": {"type": "string"}},
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "sessionId": {"label": "浏览器实例"}
+  },
+  "errors": ["SESSION_NOT_FOUND", "CANCELLED", "EXECUTOR_FAILED"],
+  "implementation": {"handler": "browser.playwright:stopMonitorNetwork"},
+  "default_timeout_seconds": 15,
+  "retryable": false
+}

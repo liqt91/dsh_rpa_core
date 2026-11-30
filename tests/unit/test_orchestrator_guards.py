@@ -132,3 +132,43 @@ def test_for_each_accepts_tuple_but_not_string(tmp_path):
 
     result = asyncio.run(run())
     assert result.status.value == "succeeded"
+
+
+def test_python_eval_fields_enforces_timeout(tmp_path, monkeypatch):
+    """python 模式字段求值应通过 _execute_attempt 强制超时。"""
+    from rpa_core.runtime import orchestrator as orch
+
+    monkeypatch.setattr(orch, "PYTHON_EVAL_TIMEOUT_SECONDS", 0.05)
+
+    class SlowPythonExecutor(CommandExecutor):
+        async def execute(self, invocation, cancellation):
+            await asyncio.sleep(1.0)
+            return CommandResult.success()
+
+    catalog = make_catalog(tmp_path, [manifest("test.echo")])
+    workflow = Workflow.model_validate(
+        {
+            "id": "python-timeout",
+            "name": "python-timeout",
+            "root": {
+                "type": "action",
+                "id": "echo",
+                "command": "test.echo",
+                "with": {"value": "1 + 1"},
+                "_exprModes": {"value": "python"},
+            },
+        }
+    )
+    plan = WorkflowCompiler(catalog).compile(workflow, set())
+
+    async def run():
+        runner = Orchestrator(
+            catalog,
+            ExecutorRegistry({"guard": GuardExecutor(), "python.worker": SlowPythonExecutor()}),
+            tmp_path / "runs",
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "failed"
+    assert result.error["code"] == "TIMEOUT"

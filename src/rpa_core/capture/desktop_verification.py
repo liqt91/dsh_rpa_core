@@ -148,7 +148,10 @@ class DesktopElementVerifier:
             if not accessibility.looks_dormant(window.class_name, 1):
                 continue
             try:
-                if self._tree_count(window) > 1:
+                wrapper = self._window_factory(window.hwnd)
+                if wrapper is None:
+                    continue
+                if self._tree_count(wrapper) > 1:
                     continue  # 树是活的，只是选择器没匹配上
             except Exception:  # noqa: BLE001 - 数不出来就不下这个结论
                 continue

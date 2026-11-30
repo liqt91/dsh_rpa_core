@@ -259,7 +259,7 @@ def test_variable_menu_uses_compiler_visible_scope(editor):
     }
     assert refs["流程参数"] == ["inputs.who"]
     assert refs["变量"] == ["alpha"]
-    assert refs["循环变量"] == ["loop.row"]
+    assert refs["循环变量"] == ["loop.row", "loop.index"]
     assert "错误变量" not in refs  # 循环体内不在 catch 里，error 不可见
 
     in_catch = editor.variable_scopes(rel, "logCatch")
@@ -339,7 +339,7 @@ def test_groups_come_from_manifest_and_auto_group_absorbs_the_rest(editor):
     # auto 组 = 常规：没被「拟人化」认领的字段都在这里，一个不漏
     assert grouped["常规"] == {
         "sessionId", "selector", "timeoutMs", "clickType", "button",
-        "modifiers", "clickPosition", "postDelayMs",
+        "modifiers", "clickPosition", "postDelayMs", "offsetX", "offsetY",
     }
     assert grouped["拟人化"] == {
         "injection", "simulateHuman", "hoverMode", "pressDelayMs", "detachAfter",
@@ -365,3 +365,125 @@ def test_depends_marks_the_cdp_only_fields(editor):
     assert depends["hoverMode"] == [{"key": "injection", "value": "cdp"}]
     assert depends["simulateHuman"] == [{"key": "injection", "value": "dom"}]
     assert depends["selector"] == []
+
+
+def test_save_accepts_fx_and_python_on_non_string_typed_fields(editor):
+    """integer / object 等非字符串字段启用 fx / python 时保存阶段跳过字面 JSON 强转。"""
+    rel = _make_flow(
+        editor,
+        [
+            {"type": "action", "id": "get1", "command": "data.table.getCell",
+             "with": {"table": "default", "row": 1, "column": "姓名", "varName": "cellVal"}},
+            {"type": "action", "id": "add1", "command": "data.table.appendRow",
+             "with": {"table": "default", "row": {"姓名": "张三"}}},
+        ],
+        inputs={"who": "李四", "rowNum": 2},
+    )
+
+    res_fx = editor.save_node_params(
+        rel,
+        "get1",
+        {"table": "default", "row": "[inputs.rowNum]", "column": "姓名"},
+        expr_modes={"row": "fx", "column": ""},
+    )
+    assert res_fx["ok"] is True, res_fx
+    assert res_fx["compile"]["ok"] is True, res_fx["compile"]
+    root_children = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))["root"][
+        "children"
+    ]
+    saved_nodes = {n["id"]: n for n in root_children}
+    assert saved_nodes["get1"]["with"]["row"] == "[inputs.rowNum]"
+    assert saved_nodes["get1"]["_exprModes"] == {"row": "fx"}
+
+    # 把 fx 标签删光且给了非法整数字面量时仍必须拦截，不能绕开字面量类型校验
+    bad_fx = editor.save_node_params(
+        rel,
+        "get1",
+        {"table": "default", "row": "not_int", "column": "姓名"},
+        expr_modes={"row": "fx", "column": ""},
+    )
+    assert bad_fx["ok"] is False and bad_fx["code"] == "INVALID_VALUE"
+
+    res_py = editor.save_node_params(
+        rel,
+        "add1",
+        {"table": "default", "row": '{"姓名": inputs.who}'},
+        expr_modes={"row": "python"},
+    )
+    assert res_py["ok"] is True, res_py
+    assert res_py["compile"]["ok"] is True, res_py["compile"]
+    root_children2 = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))["root"][
+        "children"
+    ]
+    saved_nodes2 = {n["id"]: n for n in root_children2}
+    assert saved_nodes2["add1"]["with"]["row"] == '{"姓名": inputs.who}'
+    assert saved_nodes2["add1"]["_exprModes"] == {"row": "python"}
+
+
+def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):
+    """forEach.items 支持不带引号的 ${...}，详情回显不包多余引号，且带 fx 变量入口。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "forEach", "id": "loop1", "items": [], "item_var": "row", "children": []}],
+        inputs={"rows": ["a", "b"]},
+    )
+    detail_before = editor.structural_detail(rel, "loop1")
+    fields_before = {f["key"]: f for f in detail_before["fields"]}
+    assert fields_before["items"]["fx"] is True
+
+    saved = editor.save_structured_params(
+        rel,
+        "loop1",
+        {"items": "${inputs.rows}", "item_var": "row"},
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+
+    detail_after = editor.structural_detail(rel, "loop1")
+    fields_after = {f["key"]: f for f in detail_after["fields"]}
+    assert fields_after["items"]["valueText"] == "${inputs.rows}"
+
+    bad = editor.save_structured_params(
+        rel,
+        "loop1",
+        {"items": "not_json_and_not_ref", "item_var": "row"},
+    )
+    assert bad["ok"] is False and bad["code"] == "INVALID_VALUE"
+
+
+def test_for_range_while_break_continue_editor_lifecycle(editor):
+    """次数循环 / 条件循环 / break / continue 的插入、编辑保存、校验与 loop.index 菜单完整闭环。"""
+    rel = _make_flow(editor, [])
+    fr = editor.insert_control_node(rel, "forRange")
+    assert fr["ok"] is True, fr
+    fr_id = fr["newNodeId"]
+    editor.insert_control_node(rel, "while", anchor_id=fr_id, branch="children")
+    wh_id = next(c["id"] for c in fr["flow"]["cards"] if c["kind"] == "forRange")
+    assert wh_id == fr_id
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    while_id = doc["root"]["children"][0]["children"][0]["id"]
+    br = editor.insert_control_node(rel, "break", anchor_id=while_id, branch="children")
+    assert br["ok"] is True, br
+    br_id = br["newNodeId"]
+
+    scopes_in_while = editor.variable_scopes(rel, br_id)
+    loop_refs = {
+        g["label"]: [it["ref"] for it in g["items"]] for g in scopes_in_while["groups"]
+    }
+    assert "loop.i" in loop_refs["循环变量"] and "loop.index" in loop_refs["循环变量"]
+
+    bad_range = editor.save_structured_params(
+        rel, fr_id, {"start": "0", "end": "5", "step": "0", "item_var": "i"}
+    )
+    assert bad_range["ok"] is False and bad_range["code"] == "INVALID_VALUE"
+
+    good_range = editor.save_structured_params(
+        rel, fr_id, {"start": "1", "end": "${inputs.who}", "step": "2", "item_var": "idx"}
+    )
+    assert good_range["ok"] is True, good_range
+
+    good_while = editor.save_structured_params(
+        rel, while_id, {"op": "eq", "left": "${inputs.who}", "right": "世界", "max_iterations": "50"}
+    )
+    assert good_while["ok"] is True, good_while
+    assert editor.structural_detail(rel, br_id)["editable"] is False

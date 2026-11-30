@@ -1,0 +1,87 @@
+{
+  "run_id": "52aba5ff-1ce3-46db-8e1b-d6d028015de5",
+  "workflow_id": "xiaohongshu",
+  "status": "succeeded",
+  "started_at": "2026-11-19T05:41:25.794697Z",
+  "ended_at": "2026-11-19T05:41:35.482830Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "cc73aec1-7d4b-4845-a5d0-b744adcc5cd0",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+        "browserType": "chrome",
+        "tabId": "2039101289"
+      },
+      "effects": [
+        {
+          "effectId": "b2cc3091cc73fdca8cfdc42d1c60b3b50bdd12cc1500c916c2d74c5971cf04ed",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:cc73aec1-7d4b-4845-a5d0-b744adcc5cd0",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039101289",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 9113,
+        "extension": {
+          "roundTrips": 13,
+          "ops": 1,
+          "statusProbes": 12,
+          "retries": 0,
+          "channelMs": 5400.2,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 9114.5,
+          "channelShare": 0.592
+        }
+      }
+    },
+    "n3": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "cc73aec1-7d4b-4845-a5d0-b744adcc5cd0"
+      },
+      "effects": [
+        {
+          "effectId": "cd03e550b14c70642b6d577571468e9d48ec3c2a5c6e94b80b52d4ff88796c1b",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:cc73aec1-7d4b-4845-a5d0-b744adcc5cd0:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 268.2,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 277.9,
+          "channelShare": 0.965
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": null,
+  "catalog_digest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+}

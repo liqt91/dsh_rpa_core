@@ -299,9 +299,16 @@ _OP_VALUES: dict[str, dict] = {
     "tabs.history": {"url": "https://a.test/"},
     "tabs.waitLoad": {"url": "https://a.test/"},
     "tabs.stopLoading": {"url": "https://a.test/"},
+    "tabs.details": {"value": "https://a.test/"},
     "tabs.closeMany": {"closedTabIds": [7], "failedTabIds": []},
     "tabs.listWindows": {"windows": [{"windowId": 1, "focused": True, "tabCount": 1}]},
     "screenshot": {"dataUrl": "data:image/png;base64,QUJD"},
+    "cdp.upload": {"matchedCount": 1, "result": {"fileCount": 1}},
+    "cdp.handleDialog": {"handled": True, "message": "ok", "dialogType": "alert"},
+    "downloads.save": {"matchedCount": 1, "filename": "report.pdf", "url": "https://a.test/report.pdf"},
+    "network.start": {"monitoring": True},
+    "network.getResponses": {"responses": [], "count": 0},
+    "network.stop": {"stopped": True},
     "cookies.get": {"value": "v"},
     "cookies.getAll": {"cookies": [{"name": "n", "value": "v"}]},
     "cookies.set": {"count": 1},
@@ -334,6 +341,14 @@ _BASELINE_CASES = [
     ("browser.executeScript", {"script": "1+1"}, {"page.eval": 1}),
     ("browser.waitLoad", {}, {"tabs.waitLoad": 1}),
     ("browser.stopLoading", {}, {"tabs.stopLoading": 1}),
+    ("browser.getDetails", {"infoType": "url"}, {"tabs.details": 1}),
+    ("browser.dataScraping", {"selector": "table"}, {"page.call": 1}),
+    ("browser.upload", {"selector": "input[type=file]", "files": ["commands/browser/upload.json"]}, {"cdp.upload": 1}),
+    ("browser.download", {"url": "https://a.test/f.txt", "saveDir": "{tmp}/dl"}, {"downloads.save": 1}),
+    ("browser.handleDialog", {"action": "accept"}, {"cdp.handleDialog": 1}),
+    ("browser.startMonitorNetwork", {}, {"network.start": 1}),
+    ("browser.getResponses", {}, {"network.getResponses": 1}),
+    ("browser.stopMonitorNetwork", {}, {"network.stop": 1}),
     ("browser.screenshot", {"savePath": "{tmp}/shot.png"}, {"screenshot": 1}),
     ("browser.navigate", {"action": "back"}, {"tabs.history": 1}),
     ("browser.cookieGetAll", {}, {"cookies.getAll": 1}),
@@ -396,17 +411,17 @@ def test_no_session_commands_and_detach_baseline():
     assert close_client.envelopes == []
 
 
-@pytest.mark.parametrize("command", ["browser.upload", "browser.download", "browser.handleDialog"])
-def test_unimplemented_commands_spend_no_command_round_trip(command):
-    """未实现命令（upload/download/handleDialog）只花一次在线探测，不假装有往返。"""
-    client = _FakeEndpointClient(_matrix_handler)
-    result = _run(_executor(client), _invocation(command, sessionId="s"))
-
-    assert result.status == "error"
-    assert result.error.code == "COMMAND_NOT_FOUND"
-    metrics = _metrics(result)
-    assert metrics["byOp"] == {}
-    assert metrics["ops"] == 0
+def test_all_browser_commands_implemented_no_unimplemented_stubs():
+    """browser.upload/download/handleDialog 已全部落地扩展通道实现，不再有 COMMAND_NOT_FOUND 占位。"""
+    for cmd in ("browser.upload", "browser.download", "browser.handleDialog"):
+        client = _FakeEndpointClient(_matrix_handler)
+        extra = (
+            {"selector": "input[type=file]", "files": ["commands/browser/upload.json"]}
+            if cmd == "browser.upload"
+            else ({"url": "https://a.test/f", "saveDir": "."} if cmd == "browser.download" else {"action": "accept"})
+        )
+        result = _run(_executor(client), _invocation(cmd, sessionId="s", **extra))
+        assert result.status == "success", result.error
 
 
 def test_polling_command_round_trips_scale_with_wait_time():

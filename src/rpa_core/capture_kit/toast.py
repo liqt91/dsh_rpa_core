@@ -182,6 +182,15 @@ class CheckToast:
             if self._timer:
                 _win32.kill_timer(hwnd, self._timer)
                 self._timer = 0
+            _win32._INSTANCES.pop(int(hwnd), None)
+            if self._hwnd == hwnd:
+                self._hwnd = None
+            if self._hfont:
+                try:
+                    win32gui.DeleteObject(self._hfont)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._hfont = 0
             return 0
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
@@ -194,17 +203,20 @@ class CheckToast:
         left, top, right, bottom = win32gui.GetClientRect(hwnd)
         win32gui.FillRect(hdc, (left, top, right, bottom), brush)
         win32gui.DeleteObject(brush)
-        if self._hfont:
-            win32gui.SelectObject(hdc, self._hfont)
-        win32gui.SetBkMode(hdc, win32con.TRANSPARENT)
-        win32gui.SetTextColor(hdc, win32api.RGB(*_FG))
-        # 文字 + 三个点的节拍：`正在校验元素` / `.` / `..` / `...`
-        text = self._text + "." * self._tick
-        rect = (left + 8, top, right - 8, bottom)
-        win32gui.DrawText(
-            hdc, text, -1, rect,
-            win32con.DT_CENTER | win32con.DT_VCENTER | win32con.DT_SINGLELINE,
-        )
+        old_font = win32gui.SelectObject(hdc, self._hfont) if self._hfont else None
+        try:
+            win32gui.SetBkMode(hdc, win32con.TRANSPARENT)
+            win32gui.SetTextColor(hdc, win32api.RGB(*_FG))
+            # 文字 + 三个点的节拍：`正在校验元素` / `.` / `..` / `...`
+            text = self._text + "." * self._tick
+            rect = (left + 8, top, right - 8, bottom)
+            win32gui.DrawText(
+                hdc, text, -1, rect,
+                win32con.DT_CENTER | win32con.DT_VCENTER | win32con.DT_SINGLELINE,
+            )
+        finally:
+            if old_font:
+                win32gui.SelectObject(hdc, old_font)
 
 
 __all__ = ["CheckToast"]

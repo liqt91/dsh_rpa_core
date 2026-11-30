@@ -9,7 +9,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from rpa_core.model.command import CommandInvocation, CommandResult
+from rpa_core.model.command import (
+    WAIT_BUDGET_SLACK_SECONDS,
+    CommandInvocation,
+    CommandResult,
+)
 
 # 「点击位置」随机落点的中心带：15%~85%。
 # 留出边距，避免落在元素边缘的圆角/内边距上；同时与「中心」的差异对用户可感知
@@ -470,3 +474,90 @@ class CommandExecutor(ABC):
 
     async def close(self) -> None:
         return None
+
+
+def terminate_process(process_id: int) -> None:
+    """Windows 下强制结束桌面会话绑定进程（closeSession(forceKill=True) 共用）。"""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x0001, False, int(process_id))
+        if handle:
+            try:
+                kernel32.TerminateProcess(handle, 1)
+            finally:
+                kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+
+
+def compute_operation_timeout(
+    op_timeout_ms: Any,
+    wait_budget_ms: int,
+    default_timeout: float,
+    *,
+    honor_wait_budget: bool,
+) -> float:
+    """桌面操作超时：在默认值与显式 operationTimeoutMs 间收敛，并守住等待预算下限。"""
+    timeout = float(op_timeout_ms) / 1000.0 if op_timeout_ms else default_timeout
+    if honor_wait_budget:
+        timeout = max(timeout, int(wait_budget_ms or 0) / 1000.0 + WAIT_BUDGET_SLACK_SECONDS)
+    return timeout
+
+
+def desktop_input_text(
+    element: Any,
+    *,
+    mode: str,
+    text_val: str,
+    append: bool,
+    key_interval: int | float,
+) -> None:
+    """UIA / Win32 共用的元素文本输入路径（调用方先在命令分支内读取全部参数）。"""
+    if mode == "clipboard":
+        if hasattr(element, "set_focus"):
+            element.set_focus()
+        import pywinauto
+        import win32clipboard
+        import win32con
+
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(text_val, win32con.CF_UNICODETEXT)
+        finally:
+            win32clipboard.CloseClipboard()
+        pywinauto.keyboard.send_keys("^v")
+        return
+    if mode == "simulateHuman":
+        if hasattr(element, "set_focus"):
+            element.set_focus()
+        if hasattr(element, "type_keys"):
+            element.type_keys(
+                text_val,
+                with_spaces=True,
+                pause=key_interval / 1000.0,
+            )
+        else:
+            if append and hasattr(element, "get_value"):
+                text_val = (element.get_value() or "") + text_val
+            element.set_edit_text(text_val)
+        return
+    if hasattr(element, "set_edit_text"):
+        if append:
+            current = element.get_edit_text() or ""
+            element.set_edit_text(current + text_val)
+        else:
+            element.set_edit_text(text_val)
+
+
+def desktop_mouse_drag(start_x: int, start_y: int, target_x: int, target_y: int) -> None:
+    """桌面元素左键按下 → 平滑拖至目标 → finally 抬起左键。"""
+    from rpa_core.executors import human_input
+
+    human_input.move_to(start_x, start_y, duration_ms=0)
+    human_input.send_button(human_input.MOUSEEVENTF_LEFTDOWN)
+    try:
+        human_input.move_smooth((start_x, start_y), (target_x, target_y))
+    finally:
+        # 抬起写在 finally：拖拽中途异常也不能把左键按住不放
+        human_input.send_button(human_input.MOUSEEVENTF_LEFTUP)

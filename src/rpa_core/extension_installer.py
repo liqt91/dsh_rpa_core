@@ -62,7 +62,12 @@ class PackedExtension:
 
 
 def extension_root() -> Path:
-    """扩展源码目录：pip 安装后读包内打包的 extension/，开发态读仓库根。"""
+    """扩展源码目录：优先读 RPA_EXTENSION_DIR，其次包内 extension/ 或仓库根。"""
+    env_dir = os.environ.get("RPA_EXTENSION_DIR")
+    if env_dir:
+        candidate = Path(env_dir)
+        if candidate.is_dir():
+            return candidate
     packaged = Path(__file__).resolve().parent / "extension"
     if packaged.is_dir():
         return packaged
@@ -995,18 +1000,61 @@ def extension_status(
             "version": packed.version,
             "crxPath": str(packed.crx_path),
         }
+    effective_id = extension_id or (packed.extension_id if packed is not None else "")
     browsers: dict[str, dict] = {}
     for browser in ("chrome", "edge"):
-        registry = _read_external_registry_entry_status(browser, extension_id)
+        registry = _read_external_registry_entry_status(browser, effective_id)
         profiles: list[dict] = []
-        for user_data in browser_user_data_dirs(browser):
-            profiles.extend(read_profile_extension_state(user_data, extension_id))
         unpacked_profiles: list[dict] = []
+        target_unpacked = str(extension_dir.resolve()).lower() if extension_dir is not None else None
         for user_data in browser_user_data_dirs(browser):
-            if extension_dir is not None:
-                unpacked_profiles.extend(
-                    read_unpacked_extension_state(user_data, extension_dir)
-                )
+            if not user_data.is_dir():
+                continue
+            for child in sorted(user_data.iterdir()):
+                if not child.is_dir() or not (child / "Secure Preferences").is_file():
+                    continue
+                secure = _profile_prefs_json(child, "Secure Preferences")
+                all_settings = (secure.get("extensions") or {}).get("settings") or {}
+                if effective_id:
+                    settings = all_settings.get(effective_id)
+                    regular = _profile_prefs_json(child, "Preferences")
+                    uninstalled = (regular.get("extensions") or {}).get(
+                        "external_uninstalls"
+                    ) or []
+                    blocked = effective_id in uninstalled
+                    if settings is not None or blocked:
+                        disable = (settings or {}).get("disable_reasons") or []
+                        profiles.append(
+                            {
+                                "profile": child.name,
+                                "installed": settings is not None,
+                                "enabled": settings is not None
+                                and not disable
+                                and bool(
+                                    settings.get("ack_external") or settings.get("state") == 1
+                                ),
+                                "disable_reasons": disable,
+                                "uninstall_blocked": blocked,
+                            }
+                        )
+                if target_unpacked is not None and extension_dir is not None and extension_dir.is_dir():
+                    matched = [
+                        record
+                        for record in all_settings.values()
+                        if record.get("location") == 4
+                        and str(record.get("path") or "").lower() == target_unpacked
+                    ]
+                    if matched:
+                        record = matched[0]
+                        disable = record.get("disable_reasons") or []
+                        unpacked_profiles.append(
+                            {
+                                "profile": child.name,
+                                "installed": True,
+                                "enabled": not disable,
+                                "location": record.get("location"),
+                            }
+                        )
         browsers[browser] = {
             "binary": any(
                 path.is_file() for path in _browser_binary_candidates(browser)
@@ -1206,11 +1254,11 @@ def classify_offline_reason(browsers: dict) -> str:
     usable = [info for info in browsers.values() if info["binary"]]
     if not usable:
         return OFFLINE_BROWSER_NOT_INSTALLED
+    if not any(i["bridgeRegistered"] for i in usable):
+        return OFFLINE_BRIDGE_NOT_REGISTERED
     if any(i["running"] and i["extensionLoaded"] for i in usable):
         # 扩展加载着却没端点：问题在 host 侧（注册/host 入口/端点路径），不在插件
         return OFFLINE_HOST_NOT_REACHABLE
-    if not any(i["bridgeRegistered"] for i in usable):
-        return OFFLINE_BRIDGE_NOT_REGISTERED
     if not any(i["extensionInstalled"] for i in usable):
         return OFFLINE_EXTENSION_NOT_INSTALLED
     if any(i["running"] and i["extensionLoaded"] is False for i in usable):

@@ -24,15 +24,18 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "要读取页面位置与宽高尺寸的网页元素"
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或读取超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false

@@ -134,6 +134,11 @@ def _desktop_structure(selector: Any) -> str | None:
         return '桌面定位缺少 "locator" 字段'
     if not locator:
         return "桌面定位是空的，至少保留目标节点的一个特征"
+    from rpa_core.model.capture import image_locator_errors, is_explicit_image
+
+    if is_explicit_image(locator):
+        errs = image_locator_errors(locator)
+        return "；".join(errs) if errs else None
     try:
         from rpa_core.model.desktop import DesktopLocator
     except Exception:  # noqa: BLE001 - 模型取不到就别假装校验过

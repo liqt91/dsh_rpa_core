@@ -6,13 +6,13 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+
+from rpa_core.model.table import rows_to_csv  # noqa: F401 - 对外导出唯一实现
 
 SCHEMA_VERSION = 1
 # 表格名白名单：仅允许字母/数字/下划线/连字符，防路径穿越（表名→文件名）
@@ -59,6 +59,8 @@ def load_table(flow_dir: str | Path, table: str = "default") -> dict:
     except (OSError, json.JSONDecodeError):
         # 损坏表文件按空表处理，避免单条脏数据拖垮流程
         return empty_table()
+    if not isinstance(raw, dict):
+        return empty_table()
     return {
         "schema_version": int(raw.get("schema_version", SCHEMA_VERSION)),
         "columns": list(raw.get("columns") or []),
@@ -87,38 +89,10 @@ def _atomic_write_json(path: Path, obj: dict) -> None:
             os.unlink(tmp)
 
 
-def column_key_by_label(columns: list, label: str) -> str | None:
-    """按列 label 找到列 key；找不到返回 None（列可增删，引用可能失效）。"""
+def column_key_by_label(columns: list, label: str) -> str:
+    """按列 label 找到列 key；未在 columns 中声明或缺少 key 时回退为 label 字符串。"""
     for column in columns:
         if column.get("label") == label:
             key = column.get("key")
-            if key is None:
-                # 兼容仅提供 label 的列（编辑器自动生成 key）
-                key = str(label)
-                column["key"] = key
-            return str(key)
-    # 宽容：即使列未在 columns 中共声明，也允许按 label 当作 key 读写
+            return str(key) if key is not None else str(label)
     return str(label)
-
-
-def rows_to_csv(columns: list, rows: list) -> bytes:
-    """按 columns 顺序导出 CSV（utf-8-sig 带 BOM，便于 Excel 打开中文）。
-
-    columns 的键决定列顺序；行数据是 ``{key: value}`` 的 dict。
-    """
-    keys = [str(c.get("key", c.get("label", ""))) for c in columns]
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    if keys:
-        writer.writerow([str(c.get("label", key)) for key, c in zip(keys, columns, strict=True)])
-    for row in rows:
-        writer.writerow([_csv_cell(row.get(key)) for key in keys])
-    return buffer.getvalue().encode("utf-8-sig")
-
-
-def _csv_cell(value) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=False)
-    return str(value)

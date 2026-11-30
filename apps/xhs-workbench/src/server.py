@@ -179,7 +179,16 @@ def _flow_keyword(ctx: AppContext, flow_path: str) -> str:
     编辑器执行时不传 ``--inputs``，跑的就是流程声明的默认值，所以这里读同一份默认值，
     记账口径与批量采集一致（同一关键词的历史快照才能连起来做前后比对）。
     """
-    fp = ctx.workflow.parent / Path(flow_path).name if flow_path else ctx.workflow
+    if flow_path:
+        candidate = Path(flow_path)
+        if candidate.is_file():
+            fp = candidate
+        elif (APP_ROOT / candidate).is_file():
+            fp = APP_ROOT / candidate
+        else:
+            fp = ctx.workflow.parent / candidate.name
+    else:
+        fp = ctx.workflow
     try:
         doc = json.loads(fp.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):

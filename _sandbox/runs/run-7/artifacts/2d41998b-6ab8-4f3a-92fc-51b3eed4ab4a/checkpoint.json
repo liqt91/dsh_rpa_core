@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d",
+  "completedSteps": [
+    "root/n1",
+    "root/n2",
+    "root/n3",
+    "root/n4"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "6fc60599-a1fe-4048-8d73-2b0d42fa5b6c",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+          "browserType": "chrome",
+          "tabId": "2039101845"
+        },
+        "effects": [
+          {
+            "effectId": "a93d01f3d7b6d02a2caebb0b6d7f89ccbeb5148d6f38a7f1d886c18457e4de09",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:6fc60599-a1fe-4048-8d73-2b0d42fa5b6c",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039101845",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 3462,
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 3459.8,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 3462.5,
+            "channelShare": 0.999
+          }
+        }
+      },
+      "n3": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "6fc60599-a1fe-4048-8d73-2b0d42fa5b6c"
+        },
+        "effects": [
+          {
+            "effectId": "9c92a7871b7b2e27d92a5903781f761e0b3b1c8f4a414af48131b2bd541c9b6a",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:6fc60599-a1fe-4048-8d73-2b0d42fa5b6c:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 229.2,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1448.6,
+            "channelShare": 0.158
+          }
+        }
+      },
+      "n2": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1
+        },
+        "effects": [
+          {
+            "effectId": "61b26e86624ffdd6cb5961f1718b23f46ae3bbae47c30aaba14f15e5e1af3dcc",
+            "kind": "read",
+            "status": "committed",
+            "resource": "browser.session:6fc60599-a1fe-4048-8d73-2b0d42fa5b6c:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "waitFor",
+              "state": "visible",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 7.4,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 8.9,
+            "channelShare": 0.837
+          }
+        }
+      },
+      "n4": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "6fc60599-a1fe-4048-8d73-2b0d42fa5b6c"
+        },
+        "effects": [
+          {
+            "effectId": "4a1ed66bd72f76b61bea69fcc365a83be198dca989145e637824236b556f8544",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:6fc60599-a1fe-4048-8d73-2b0d42fa5b6c:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "click",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 31.4,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 33.4,
+            "channelShare": 0.939
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

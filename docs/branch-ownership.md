@@ -16,7 +16,7 @@
 
 | 分支 | 职责 | 独占域（只有它能改） | 不许碰 |
 |---|---|---|---|
-| `ppx-only` | PPX 桌面客户端：窗口、画布、会话、构建分发 | `app/ppx.toml` 与 `app/package.json` / `pnpm-*` / `ppx.lock` 等客户端打包配置 | `workbuddy-suite/`、`apps/xhs-workbench/` 等 |
+| `ppx-only` | PPX 桌面客户端：窗口、画布、会话、构建分发 | `apps/editor/ppx.toml` 与 `apps/editor/package.json` / `pnpm-*` / `apps/editor/build/` 等客户端打包配置 | `workbuddy-suite/`、`apps/xhs-workbench/` 等 |
 | `plugin-only` | WorkBuddy 插件套件：connector / skill / extension / 上架资产 | `workbuddy-suite/`、`tests/contract/test_workbuddy_connector.py` | `apps/xhs-workbench/`、PPX 客户端打包配置 |
 | `xhs-workbench` | 小红书专用工作台：调度 / 快照 / 告警 / 本地 Web 台 | `apps/xhs-workbench/` | `workbuddy-suite/`、PPX 客户端打包配置 |
 

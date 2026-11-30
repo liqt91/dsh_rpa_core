@@ -21,13 +21,30 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 API = ROOT / "apps" / "editor" / "api" / "api.py"
 MAIN = ROOT / "apps" / "editor" / "gui" / "src" / "main.js"
+XHS_BRIDGE = ROOT / "apps" / "xhs-workbench" / "src" / "ppx_bridge.py"
+XHS_INDEX = ROOT / "apps" / "xhs-workbench" / "static" / "index.html"
 
-# 这些方法不在原型 api.py 注册（宿主/桥层提供，失败被前端显式容忍），不纳入校验
-_HOST_METHODS = {"window.restore", "window.minimize"}
+
+def _func_signature(node: ast.FunctionDef) -> dict:
+    args = node.args
+    names = [a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
+    with_default: set[str] = set()
+    if args.defaults:  # ★ args.args[-0:] 是全表不是空表，必须先判空
+        with_default = {a.arg for a in args.args[-len(args.defaults):]}
+    with_default |= {
+        a.arg
+        for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True)
+        if d is not None
+    }
+    return {
+        "params": set(names),
+        "required": set(names) - with_default,
+        "varkw": args.kwarg is not None,
+    }
 
 
 def _api_signatures() -> dict[str, dict]:
-    """@api_method("rpa.X") → {参数名集合, 必填集合, 有 **kwargs}。"""
+    """@api_method("rpa.X") / @api_method("studio.X") → {参数名集合, 必填集合, 有 **kwargs}。"""
     tree = ast.parse(API.read_text(encoding="utf-8"))
     table: dict[str, dict] = {}
     for node in tree.body:
@@ -43,21 +60,30 @@ def _api_signatures() -> dict[str, dict]:
                 and isinstance(deco.args[0].value, str)
             ):
                 continue
-            args = node.args
-            names = [a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
-            with_default: set[str] = set()
-            if args.defaults:  # ★ args.args[-0:] 是全表不是空表，必须先判空
-                with_default = {a.arg for a in args.args[-len(args.defaults):]}
-            with_default |= {
-                a.arg
-                for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True)
-                if d is not None
-            }
-            table[deco.args[0].value] = {
-                "params": set(names),
-                "required": set(names) - with_default,
-                "varkw": args.kwarg is not None,
-            }
+            table[deco.args[0].value] = _func_signature(node)
+    return table
+
+
+def _xhs_signatures() -> dict[str, dict]:
+    """从 apps/xhs-workbench/src/ppx_bridge.py 解析 xhs.* / studio.* 适配签名。"""
+    if not XHS_BRIDGE.is_file():
+        return {}
+    tree = ast.parse(XHS_BRIDGE.read_text(encoding="utf-8"))
+    funcs = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    xhs_fn = funcs.get("_xhs_methods")
+    if xhs_fn is None:
+        return {}
+    table: dict[str, dict] = {}
+    for node in ast.walk(xhs_fn):
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values, strict=True):
+                if (
+                    isinstance(k, ast.Constant)
+                    and isinstance(k.value, str)
+                    and isinstance(v, ast.Name)
+                    and v.id in funcs
+                ):
+                    table[k.value] = _func_signature(funcs[v.id])
     return table
 
 
@@ -187,28 +213,57 @@ def _top_keys(body: str) -> list[str] | None:
         return keys
 
 
-def _js_calls(text: str) -> list[tuple[int, str | None, list[str] | None]]:
+def _js_calls(text: str, callee: str = "ppx.call(") -> list[tuple[int, str | None, list[str] | None]]:
     """(行号, 字面量方法|None, 字面量顶层键|None)。动态方法/参数为 None。"""
     out: list[tuple[int, str | None, list[str] | None]] = []
     i = 0
     while True:
-        j = text.find("ppx.call(", i)
+        j = text.find(callee, i)
         if j == -1:
             return out
         line = text.count("\n", 0, j) + 1
-        k = _skip_ws(text, j + len("ppx.call("))
+        k = _skip_ws(text, j + len(callee))
         method: str | None = None
         if k < len(text) and text[k] in "'\"":
             method, k = _read_string(text, k)
         keys: list[str] | None = None
         k = _skip_ws(text, k)
-        if k < len(text) and text[k] == ",":
+        if k < len(text) and text[k] == ")":
+            keys = []
+        elif k < len(text) and text[k] == ",":
             k = _skip_ws(text, k + 1)
             if k < len(text) and text[k] == "{":
                 body, k = _read_object(text, k)
                 keys = _top_keys(body)
         out.append((line, method, keys))
         i = max(k, j + 1)
+
+
+def _check_call_site(
+    label: str,
+    line: int,
+    method: str,
+    keys: list[str],
+    signatures: dict[str, dict],
+    errors: list[str],
+) -> None:
+    signature = signatures.get(method)
+    if signature is None:
+        errors.append(f"{label}:{line} {method} 未注册（调用必 METHOD_NOT_FOUND）")
+        return
+    key_set = set(keys)
+    unknown = key_set - signature["params"]
+    if unknown and not signature["varkw"]:
+        errors.append(
+            f"{label}:{line} {method} 的参数键 {sorted(unknown)} 不在签名"
+            f" {sorted(signature['params'])} 里——桥层严格绑定，键名必须与参数名"
+            "逐字一致（仓内约定 snake_case）"
+        )
+    missing = signature["required"] - key_set
+    if missing and not signature["varkw"]:
+        errors.append(
+            f"{label}:{line} {method} 少了必填参数 {sorted(missing)}（桥层 INVALID_PARAMS）"
+        )
 
 
 def main() -> int:
@@ -225,27 +280,24 @@ def main() -> int:
         if method is None or keys is None:
             skipped_dynamic.append(line)
             continue
-        if not method.startswith("rpa."):
+        if not method.startswith(("rpa.", "studio.")):
             host_only += 1
             continue
         checked += 1
-        signature = signatures.get(method)
-        if signature is None:
-            errors.append(f"main.js:{line} {method} 未在 api.py 注册（调用必 METHOD_NOT_FOUND）")
-            continue
-        key_set = set(keys)
-        unknown = key_set - signature["params"]
-        if unknown and not signature["varkw"]:
-            errors.append(
-                f"main.js:{line} {method} 的参数键 {sorted(unknown)} 不在签名"
-                f" {sorted(signature['params'])} 里——桥层严格绑定，键名必须与参数名"
-                "逐字一致（仓内约定 snake_case）"
-            )
-        missing = signature["required"] - key_set
-        if missing and not signature["varkw"]:
-            errors.append(
-                f"main.js:{line} {method} 少了必填参数 {sorted(missing)}（桥层 INVALID_PARAMS）"
-            )
+        _check_call_site("main.js", line, method, keys, signatures, errors)
+
+    xhs_checked = 0
+    xhs_signatures = _xhs_signatures()
+    if XHS_INDEX.is_file() and xhs_signatures:
+        merged_xhs = {**signatures, **xhs_signatures}
+        xhs_text = XHS_INDEX.read_text(encoding="utf-8")
+        for line, method, keys in _js_calls(xhs_text, "ppxRpc("):
+            if method is None or keys is None:
+                continue
+            if not method.startswith(("rpa.", "studio.", "xhs.")):
+                continue
+            xhs_checked += 1
+            _check_call_site("xhs/index.html", line, method, keys, merged_xhs, errors)
     if errors:
         print("RPC WIRE CHECK FAILED")
         for item in errors:
@@ -254,7 +306,7 @@ def main() -> int:
     print(
         f"RPC WIRE CHECK PASSED（api.py 注册 {len(signatures)} 个方法；"
         f"main.js 字面量调用校验 {checked} 处、宿主方法 {host_only} 处、"
-        f"动态方法/参数跳过 {len(skipped_dynamic)} 处：行 {skipped_dynamic}）"
+        f"xhs 校验 {xhs_checked} 处、动态方法/参数跳过 {len(skipped_dynamic)} 处：行 {skipped_dynamic}）"
     )
     return 0
 

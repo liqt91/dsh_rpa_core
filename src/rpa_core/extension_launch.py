@@ -67,13 +67,17 @@ def _expand_env(path: str) -> Path:
     return Path(os.path.expanduser(os.path.expandvars(path)))
 
 
+def _canonical_browser_key(browser: str) -> str:
+    return {"edge": "msedge"}.get(browser, browser)
+
+
 def browser_binary_candidates(browser: str) -> list[Path]:
     """返回 browser（msedge/chrome，或 edge/chrome 别名）已知安装路径的候选。
 
     只列路径、不校验存在性；可供 find_browser_exe 与 extension_installer 共用，
     保证「检测安装」与「自启定位」看到同一份**当前平台**的路径表。
     """
-    key = {"edge": "msedge"}.get(browser, browser)
+    key = _canonical_browser_key(browser)
     if sys.platform == "win32":
         templates = _WIN_INSTALL_PATHS.get(key, ())
     elif sys.platform == "darwin":
@@ -85,17 +89,18 @@ def browser_binary_candidates(browser: str) -> list[Path]:
 
 def find_browser_exe(browser: str) -> Path | None:
     """定位指定浏览器（msedge/chrome）的可执行文件；找不到返回 None。"""
-    env_key = _ENV_KEY.get(browser)
+    key = _canonical_browser_key(browser)
+    env_key = _ENV_KEY.get(key)
     if env_key and os.environ.get(env_key):
         exe = _expand_env(os.environ[env_key])
         if exe.is_file():
             return exe
     # 先探测当前平台的已知安装路径，再兜底 PATH
-    for exe in browser_binary_candidates(browser):
+    for exe in browser_binary_candidates(key):
         if exe.is_file():
             return exe
     # PATH 探测（跨平台兜底）
-    for name in _EXE_NAMES[browser]:
+    for name in _EXE_NAMES[key]:
         exe = shutil.which(name)
         if exe:
             return Path(exe)
@@ -105,14 +110,17 @@ def find_browser_exe(browser: str) -> Path | None:
 def find_extension_dir() -> Path | None:
     """定位自研扩展目录（含 background.js 与 manifest.json）；找不到返回 None。
 
-    优先读环境变量 RPA_EXTENSION_DIR，其次沿包所在目录向上查找 `extension/`。
-    不在默认布局部署（site-packages 安装）时，请用环境变量显式指定。
+    优先读环境变量 RPA_EXTENSION_DIR，其次复用 ``extension_installer.extension_root``。
     """
-    if os.environ.get("RPA_EXTENSION_DIR"):
-        d = Path(os.environ["RPA_EXTENSION_DIR"])
-        if (d / "background.js").is_file():
-            return d
-        return None
+    env_dir = os.environ.get("RPA_EXTENSION_DIR")
+    if env_dir:
+        d = Path(env_dir)
+        return d if (d / "background.js").is_file() else None
+    from rpa_core.extension_installer import extension_root
+
+    candidate = extension_root()
+    if (candidate / "background.js").is_file() and (candidate / "manifest.json").is_file():
+        return candidate
     here = Path(__file__).resolve()
     for parent in (here, *here.parents):
         ext = parent / "extension"
@@ -135,12 +143,13 @@ def launch_browser(
     返回可执行文件路径；找不到 exe 或启动失败抛 BrowserLaunchError。
     扩展注入与自定义命令行参数均为可选。
     """
-    exe = find_browser_exe(browser)
+    key = _canonical_browser_key(browser)
+    exe = find_browser_exe(key)
     if exe is None:
         raise BrowserLaunchError(
             f"找不到 {browser} 浏览器可执行文件，无法自动拉起。"
             "请先手动打开浏览器让自研插件上线，或用环境变量 "
-            f"{_ENV_KEY[browser]} 指定可执行文件路径。"
+            f"{_ENV_KEY[key]} 指定可执行文件路径。"
         )
     argv = [str(exe)]
     if url:

@@ -276,3 +276,98 @@ def test_m3_gates_apply_to_paused_run_checkpoint(tmp_path):
 
     with pytest.raises(CheckpointError):
         asyncio.run(resume())
+
+
+def test_event_writer_resume_keeps_monotonic_seq(tmp_path):
+    """暂停续跑后 events.jsonl 的 seq 必须严格递增，不从 1 重复归零。"""
+    executor = PauseOnFirstCallExecutor(
+        results=[CommandResult.success(), CommandResult.success()]
+    )
+    runner, plan = build(tmp_path, two_step_workflow(), executor)
+
+    async def start_and_pause():
+        executor.holder["handle"] = runner.start(plan)
+        return await executor.holder["handle"].wait()
+
+    paused = asyncio.run(start_and_pause())
+    assert paused.status.value == "paused"
+
+    resumed_runner = Orchestrator(
+        runner.catalog,
+        ExecutorRegistry({"scripted": ScriptedExecutor([CommandResult.success()])}),
+        tmp_path / "runs",
+    )
+
+    async def resume():
+        return await resumed_runner.resume(plan, paused.run_id).wait()
+
+    resumed = asyncio.run(resume())
+    assert resumed.status.value == "succeeded"
+
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "runs" / paused.run_id / "events.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+    seqs = [event["seq"] for event in events]
+    assert seqs == sorted(seqs)
+    assert len(seqs) == len(set(seqs))
+
+
+def test_try_catch_pause_and_resume_stays_in_catch_branch(tmp_path):
+    """在 try-catch 的 catch 分支中暂停并续跑时，应从 catch 断点继续，不重跑 try。"""
+    from rpa_core.model.errors import ErrorCode
+
+    holder: dict = {}
+
+    class TryCatchExecutor(CommandExecutor):
+        def __init__(self):
+            self.steps: list[str] = []
+
+        async def execute(self, invocation, cancellation):
+            self.steps.append(invocation.step_id)
+            if invocation.step_id == "in_try":
+                return CommandResult.failure(ErrorCode.EXECUTOR_FAILED, "boom")
+            if invocation.step_id == "catch_1":
+                holder["handle"].pause()
+            return CommandResult.success()
+
+    workflow = {
+        "id": "try-catch-pause",
+        "name": "try-catch-pause",
+        "root": {
+            "type": "try",
+            "id": "guard",
+            "children": [{"type": "action", "id": "in_try", "command": "test.action", "with": {}}],
+            "catch": [
+                {"type": "action", "id": "catch_1", "command": "test.action", "with": {}},
+                {"type": "action", "id": "catch_2", "command": "test.action", "with": {}},
+            ],
+        },
+    }
+    first = TryCatchExecutor()
+    runner, plan = build(tmp_path, workflow, first)
+
+    async def run_and_pause():
+        holder["handle"] = runner.start(plan)
+        return await holder["handle"].wait()
+
+    paused = asyncio.run(run_and_pause())
+    assert paused.status.value == "paused"
+    assert first.steps == ["in_try", "catch_1"]
+
+    second = TryCatchExecutor()
+    resumed_runner = Orchestrator(
+        runner.catalog,
+        ExecutorRegistry({"scripted": second}),
+        tmp_path / "runs",
+    )
+
+    async def resume():
+        return await resumed_runner.resume(plan, paused.run_id).wait()
+
+    resumed = asyncio.run(resume())
+    assert resumed.status.value == "succeeded"
+    assert second.steps == ["catch_2"]

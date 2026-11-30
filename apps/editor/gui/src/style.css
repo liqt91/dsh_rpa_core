@@ -952,7 +952,10 @@ select {
   padding: 5px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
-.libMenu { left: 0; top: 0; }
+.libMenu { position: fixed; left: 0; top: 0; }
+/* M114：菜单改成 fixed —— 它挂在 .elemLibLayer（面板底部、零高）里，用 absolute
+   就等于把 clientX/clientY 当作「层的坐标」，整体被底栏高度顶出窗口。
+   .libPrompt 不走鼠标坐标（贴面板左下角），继续留在层里用 absolute。 */
 .libMenuItem {
   display: block; width: 100%; text-align: left; cursor: pointer;
   min-height: 28px; padding: 4px 10px; font: inherit; font-size: 13px;

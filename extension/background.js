@@ -15,7 +15,7 @@ const HOST_NAME = "com.rpa_core.ext_bridge";
 // 快照（2026-09-29 真机排障：仓库已修好「已开网页无红框」，但浏览器还跑着旧 background，
 // 表现成「修复无效」）。把标识随 ack/进度/结果回传，host 侧对账即可判「扩展过期」，
 // 不用再靠症状猜。
-const EXT_BUILD = "0.11.0";
+const EXT_BUILD = "0.13.0";
 const RECONNECT_MS = 3000;      // 断开后的重连退避
 const ALARM_NAME = "rpa-bridge-reconnect";  // SW 被回收时的兜底拉起（MV3 alarm 最小 30s）
 const PERMISSION_KEY = "rpaExecPermission";
@@ -188,7 +188,9 @@ function onHostMessage(msg) {
       // **先落盘捕获态再广播**：补注入的脚本启动时会查 storage.session 拿当前态，
       // 先广播后落盘会让它在窗口期内读到 false——arm 在这一页丢失，用户侧又是
       // 「已经打开的网页上不生效」。
-      setCaptureArmed(true).then(() => broadcast(true));
+      setCaptureArmed(true).then(() => {
+        if (captureSessionId !== null) broadcast(true);
+      });
       // ack：让发起方确认 arm 已到达扩展（诊断用，host 会广播给客户端）；
       // extBuild 供 host 对账「浏览器里跑的扩展是不是当前构建」
       post({ type: "capture_armed", sessionId: captureSessionId, extBuild: EXT_BUILD });
@@ -286,7 +288,9 @@ async function broadcast(armed) {
 // 「落盘」供新页面/补注入脚本查态，「广播」是已打开页面的出路——两者都要做。
 function disarmCapture() {
   captureSessionId = null;
-  setCaptureArmed(false).then(() => broadcast(false));
+  setCaptureArmed(false).then(() => {
+    if (captureSessionId === null) broadcast(false);
+  });
 }
 
 function sendCapture(descriptor) {
@@ -497,9 +501,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
 const SHOT_JPEG_QUALITY = 0.9;
 
 async function shrinkToJpeg(dataUrl) {
+  let bitmap = null;
   try {
     const blob = await (await fetch(dataUrl)).blob();
-    const bitmap = await createImageBitmap(blob);
+    bitmap = await createImageBitmap(blob);
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     canvas.getContext("2d").drawImage(bitmap, 0, 0);
     const out = await canvas.convertToBlob({ type: "image/jpeg", quality: SHOT_JPEG_QUALITY });
@@ -512,6 +517,8 @@ async function shrinkToJpeg(dataUrl) {
     return encoded.startsWith("data:image/jpeg") ? encoded : null;
   } catch {
     return null;   // 压缩失败就用原 PNG：宁可大一点，也别没图
+  } finally {
+    if (bitmap && typeof bitmap.close === "function") bitmap.close();
   }
 }
 
@@ -551,12 +558,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       viewportShot: msg.viewportShot,
     });
     sendResponse({ ok: true });
-    return true;
+    return false;
   }
   if (msg && msg.type === "rpa-capture-cancelled") {
     sendCapture({ cancelled: true });
     sendResponse({ ok: true });
-    return true;
+    return false;
   }
   return false;
 });
@@ -573,6 +580,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 // （`detachAfter !== false`）；连续点击可显式传 false 复用同一条调试会话，减少横幅闪烁。
 const CDP_VERSION = "1.3";
 const CDP_ATTACHED = new Map(); // tabId -> attach 时间戳（ms）
+const CDP_HOLDERS = new Map();  // tabId -> Set<holder>（允许网络监听/弹窗/上传共存，互不误 detach）
+const CDP_PENDING_DIALOG = new Map(); // tabId -> { url, message, type, defaultPrompt, ts }
+const CDP_DIALOG_WAITERS = new Map(); // tabId -> Array<(info) => void>
+const NET_MONITORS = new Map(); // tabId -> { url, useWildcard, resourceType, maxEntries, requests: Map, entries: Array }
 // Input.dispatchMouseEvent 的 modifiers 是位掩码，与 DOM 的 altKey/ctrlKey 不是一回事
 const CDP_MODIFIER_BITS = [
   [["alt"], 1],
@@ -598,11 +609,18 @@ function cdpButton(raw) {
   return name === "right" || name === "middle" ? name : "left";
 }
 
-async function cdpAttach(tabId) {
+async function cdpAttach(tabId, holder = "default") {
+  let holders = CDP_HOLDERS.get(tabId);
+  if (!holders) {
+    holders = new Set();
+    CDP_HOLDERS.set(tabId, holders);
+  }
+  holders.add(holder);
   if (CDP_ATTACHED.has(tabId)) return { attached: false, reused: true };
   // manifest 加了 debugger 权限但扩展没重载时，chrome.debugger 是 undefined——
   // 报成 TypeError 会被 errorCode 兜成 EXECUTOR_FAILED，看不出「只是没重载」。
   if (!chrome.debugger) {
+    holders.delete(holder);
     const error = new Error("扩展没有 debugger 权限：manifest 已改但扩展未重载");
     error.code = "CDP_ATTACH_FAILED";
     throw error;
@@ -610,6 +628,7 @@ async function cdpAttach(tabId) {
   try {
     await chrome.debugger.attach({ tabId }, CDP_VERSION);
   } catch (err) {
+    holders.delete(holder);
     const message = String((err && err.message) || err);
     const error = new Error(message);
     // 「已有调试器挂着」与「attach 被拒」必须分开：前者关掉 DevTools 即可，后者是权限/版本问题
@@ -622,7 +641,13 @@ async function cdpAttach(tabId) {
   return { attached: true, reused: false };
 }
 
-async function cdpDetach(tabId) {
+async function cdpDetach(tabId, holder = "default") {
+  const holders = CDP_HOLDERS.get(tabId);
+  if (holders) {
+    holders.delete(holder);
+    if (holders.size > 0) return false;
+    CDP_HOLDERS.delete(tabId);
+  }
   if (!CDP_ATTACHED.has(tabId)) return false;
   CDP_ATTACHED.delete(tabId);
   try {
@@ -709,7 +734,11 @@ async function cdpClick(args) {
       tabId,
       selector: args.selector,
       method: "actionPoint",
-      args: { clickPosition: args.clickPosition },
+      args: {
+        clickPosition: args.clickPosition,
+        offsetX: args.offsetX,
+        offsetY: args.offsetY,
+      },
     });
     if (probe && probe.precheck && probe.precheck.code) {
       return { matchedCount: 0, precheck: probe.precheck };
@@ -748,7 +777,11 @@ async function cdpHover(args) {
       tabId,
       selector: args.selector,
       method: "actionPoint",
-      args: { clickPosition: args.clickPosition },
+      args: {
+        clickPosition: args.clickPosition,
+        offsetX: args.offsetX,
+        offsetY: args.offsetY,
+      },
     });
     if (probe && probe.precheck && probe.precheck.code) {
       return { matchedCount: 0, precheck: probe.precheck };
@@ -777,6 +810,294 @@ async function cdpHover(args) {
   }
 }
 
+// CDP 上传文件（browser.upload）：DOM.setFileInputFiles 直接注入本地路径，无需弹出系统文件框
+async function cdpUpload(args) {
+  const tabId = Number(args.tabId);
+  if (!args.tabId || !Number.isFinite(tabId)) throw new Error("cdp.upload 需要 tabId");
+  const selector = String(args.selector || "");
+  if (!selector) throw new Error("cdp.upload 需要 selector");
+  const files = Array.isArray(args.files) ? args.files.map((f) => String(f)) : [];
+  if (!files.length) throw new Error("cdp.upload 需要非空 files");
+  await cdpAttach(tabId);
+  try {
+    await cdpSend(tabId, "DOM.enable");
+    const expr = `((s) => {
+      if (!s) return null;
+      if (s.startsWith("xpath:")) {
+        try {
+          const snap = document.evaluate(s.slice(6), document, null, 5, null);
+          return snap.snapshotLength > 0 ? snap.snapshotItem(0) : null;
+        } catch { return null; }
+      }
+      if (s.startsWith("shadow:")) {
+        const parts = s.slice(7).split("::shadow").map((p) => p.trim()).filter(Boolean);
+        let roots = [document];
+        for (let i = 0; i < parts.length; i += 1) {
+          const found = [];
+          for (const scope of roots) {
+            for (const node of scope.querySelectorAll(parts[i])) {
+              if (i === parts.length - 1 || node.shadowRoot) {
+                found.push(i === parts.length - 1 ? node : node.shadowRoot);
+              }
+            }
+          }
+          roots = found;
+          if (!roots.length) return null;
+        }
+        return roots[0] || null;
+      }
+      return document.querySelector(s);
+    })(${JSON.stringify(selector)})`;
+    const evalRes = await cdpSend(tabId, "Runtime.evaluate", {
+      expression: expr,
+      returnByValue: false,
+      objectGroup: "rpa_upload",
+    });
+    const remote = evalRes && evalRes.result;
+    if (!remote || !remote.objectId || remote.subtype === "null") {
+      return { matchedCount: 0, result: null };
+    }
+    const kindRes = await cdpSend(tabId, "Runtime.callFunctionOn", {
+      objectId: remote.objectId,
+      functionDeclaration:
+        'function() { return this && this.tagName === "INPUT" && String(this.type || "").toLowerCase() === "file"; }',
+      returnByValue: true,
+    });
+    const isFileInput = !!(kindRes && kindRes.result && kindRes.result.value);
+    if (!isFileInput) {
+      return {
+        matchedCount: 1,
+        result: null,
+        inputRejected: true,
+        message: '目标元素不是 <input type="file"> 文件上传控件',
+      };
+    }
+    await cdpSend(tabId, "DOM.setFileInputFiles", {
+      files,
+      objectId: remote.objectId,
+    });
+    return { matchedCount: 1, result: { fileCount: files.length } };
+  } finally {
+    await cdpSend(tabId, "Runtime.releaseObjectGroup", { objectGroup: "rpa_upload" }).catch(() => {});
+    await cdpDetach(tabId);
+  }
+}
+
+// 扩展下载等待（browser.download）：支持直接 URL、点击触发或等待当前在途下载完成
+async function downloadsSave(args) {
+  if (!chrome.downloads) {
+    throw new Error("扩展未开启 downloads 权限：manifest 已声明但扩展未重载");
+  }
+  const tabId = Number(args.tabId);
+  const timeoutMs = Math.max(1000, Number(args.timeoutMs) || 60000);
+  const url = args.url ? String(args.url) : "";
+  const selector = args.selector ? String(args.selector) : "";
+
+  let createdHandler = null;
+  let changedHandler = null;
+  let timer = null;
+  try {
+    let targetId = null;
+    const waitForComplete = (idPromise) => new Promise((resolve, reject) => {
+      const done = (ok, val) => {
+        if (timer) clearTimeout(timer);
+        if (createdHandler) chrome.downloads.onCreated.removeListener(createdHandler);
+        if (changedHandler) chrome.downloads.onChanged.removeListener(changedHandler);
+        if (ok) resolve(val);
+        else reject(val);
+      };
+      timer = setTimeout(() => done(false, new Error(`等待下载完成超时（timeoutMs=${timeoutMs}）`)), timeoutMs);
+      changedHandler = (delta) => {
+        if (targetId == null || delta.id !== targetId) return;
+        if (delta.state && delta.state.current === "complete") {
+          chrome.downloads.search({ id: targetId }).then((items) => {
+            const item = (items && items[0]) || {};
+            done(true, {
+              matchedCount: 1,
+              filename: item.filename || "",
+              mime: item.mime || "",
+              totalBytes: Number(item.totalBytes || 0),
+              url: item.finalUrl || item.url || url,
+            });
+          }).catch((err) => done(false, err));
+        } else if (delta.state && delta.state.current === "interrupted") {
+          const reason = (delta.error && delta.error.current) || "interrupted";
+          done(false, new Error(`下载中断：${reason}`));
+        }
+      };
+      chrome.downloads.onChanged.addListener(changedHandler);
+      Promise.resolve(idPromise).then(async (id) => {
+        targetId = id;
+        const items = await chrome.downloads.search({ id });
+        const item = items && items[0];
+        if (item && item.state === "complete") {
+          done(true, {
+            matchedCount: 1,
+            filename: item.filename || "",
+            mime: item.mime || "",
+            totalBytes: Number(item.totalBytes || 0),
+            url: item.finalUrl || item.url || url,
+          });
+        } else if (item && item.state === "interrupted") {
+          done(false, new Error(`下载中断：${item.error || "interrupted"}`));
+        }
+      }).catch((err) => done(false, err));
+    });
+
+    if (url) {
+      const dlId = await chrome.downloads.download({ url });
+      return await waitForComplete(dlId);
+    }
+
+    let resolveId = null;
+    const nextIdPromise = new Promise((res) => { resolveId = res; });
+    createdHandler = (item) => {
+      if (targetId == null && resolveId) {
+        const fn = resolveId;
+        resolveId = null;
+        fn(item.id);
+      }
+    };
+    chrome.downloads.onCreated.addListener(createdHandler);
+
+    if (selector) {
+      const clicked = await pageCall({ tabId, selector, method: "click", args: {} });
+      if (clicked && clicked.precheck && clicked.precheck.code) {
+        return { matchedCount: 0, precheck: clicked.precheck };
+      }
+      if (!clicked || !clicked.matchedCount) {
+        return { matchedCount: 0 };
+      }
+    } else {
+      const activeItems = await chrome.downloads.search({ state: "in_progress", orderBy: ["-startTime"] });
+      if (activeItems && activeItems.length > 0 && resolveId) {
+        const fn = resolveId;
+        resolveId = null;
+        fn(activeItems[0].id);
+      }
+    }
+    return await waitForComplete(nextIdPromise);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (createdHandler) chrome.downloads.onCreated.removeListener(createdHandler);
+    if (changedHandler) chrome.downloads.onChanged.removeListener(changedHandler);
+  }
+}
+
+function matchNetworkEntry(urlVal, resourceVal, filterUrl, useWildcard, filterType) {
+  if (filterType && filterType !== "All") {
+    const norm = String(resourceVal || "Other").toLowerCase();
+    if (norm !== String(filterType).toLowerCase()) return false;
+  }
+  const needle = String(filterUrl || "");
+  if (!needle) return true;
+  const target = String(urlVal || "");
+  if (useWildcard) {
+    const esc = needle.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    try {
+      return new RegExp(`^${esc}$`, "i").test(target) || new RegExp(esc, "i").test(target);
+    } catch {
+      return target.includes(needle);
+    }
+  }
+  return target.includes(needle);
+}
+
+async function cdpHandleDialog(args) {
+  const tabId = Number(args.tabId);
+  if (!args.tabId || !Number.isFinite(tabId)) throw new Error("cdp.handleDialog 需要 tabId");
+  const action = String(args.action || "accept").toLowerCase();
+  const accept = action !== "dismiss";
+  const timeoutMs = Math.max(500, Math.min(Number(args.timeoutMs) || 10000, 30000));
+  await cdpAttach(tabId, "dialog");
+  try {
+    await cdpSend(tabId, "Page.enable");
+    let info = CDP_PENDING_DIALOG.get(tabId) || null;
+    if (!info) {
+      info = await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          const list = CDP_DIALOG_WAITERS.get(tabId) || [];
+          const idx = list.indexOf(onDialog);
+          if (idx >= 0) list.splice(idx, 1);
+          resolve(null);
+        }, timeoutMs);
+        const onDialog = (evtInfo) => {
+          clearTimeout(timer);
+          resolve(evtInfo);
+        };
+        const list = CDP_DIALOG_WAITERS.get(tabId) || [];
+        list.push(onDialog);
+        CDP_DIALOG_WAITERS.set(tabId, list);
+      });
+    }
+    if (!info) {
+      throw new Error(`等待网页弹窗超时（timeoutMs=${timeoutMs}ms）：未检测到原生 alert/confirm/prompt 对话框`);
+    }
+    const params = { accept };
+    if (accept && args.promptText != null) params.promptText = String(args.promptText);
+    await cdpSend(tabId, "Page.handleJavaScriptDialog", params);
+    CDP_PENDING_DIALOG.delete(tabId);
+    return {
+      handled: true,
+      message: String(info.message || ""),
+      dialogType: String(info.type || ""),
+    };
+  } finally {
+    await cdpDetach(tabId, "dialog");
+  }
+}
+
+async function networkStart(args) {
+  const tabId = Number(args.tabId);
+  if (!args.tabId || !Number.isFinite(tabId)) throw new Error("network.start 需要 tabId");
+  const maxEntries = Math.max(1, Math.min(Number(args.maxEntries) || 200, 1000));
+  NET_MONITORS.set(tabId, {
+    url: String(args.url || ""),
+    useWildcard: !!args.useWildcard,
+    resourceType: String(args.resourceType || "All"),
+    maxEntries,
+    requests: new Map(),
+    entries: [],
+  });
+  await cdpAttach(tabId, "network");
+  await cdpSend(tabId, "Network.enable");
+  return { monitoring: true };
+}
+
+async function networkGetResponses(args) {
+  const tabId = Number(args.tabId);
+  const mon = NET_MONITORS.get(tabId);
+  if (!mon) return { responses: [], count: 0 };
+  const fUrl = String(args.url || "");
+  const fWild = !!args.useWildcard;
+  const fType = String(args.resourceType || "All");
+  const matched = mon.entries.filter((item) =>
+    matchNetworkEntry(item.url, item.resourceType, fUrl, fWild, fType),
+  );
+  if (args.clearAfterRead) {
+    mon.entries = mon.entries.filter((item) => !matched.includes(item));
+  }
+  return { responses: matched, count: matched.length };
+}
+
+async function networkStop(args) {
+  const tabId = Number(args.tabId);
+  NET_MONITORS.delete(tabId);
+  if (CDP_ATTACHED.has(tabId)) {
+    try { await cdpSend(tabId, "Network.disable"); } catch (_) { /* ignore */ }
+    await cdpDetach(tabId, "network");
+  }
+  return { stopped: true };
+}
+
+function clearTabCdpState(tabId) {
+  CDP_ATTACHED.delete(tabId);
+  CDP_HOLDERS.delete(tabId);
+  CDP_PENDING_DIALOG.delete(tabId);
+  CDP_DIALOG_WAITERS.delete(tabId);
+  NET_MONITORS.delete(tabId);
+}
+
 // 标签页关闭 / 调试器被外部 detach 时清状态，避免下次 attach 被「已经挂着」挡住。
 // ★ 必须容错注册：没有 debugger 权限时 `chrome.debugger` 就是 undefined，
 // 顶层无条件 addListener 会让整个 background.js 在加载时抛异常（扩展直接不可用，
@@ -784,11 +1105,87 @@ async function cdpHover(args) {
 function registerCdpCleanup() {
   try {
     if (chrome.tabs && chrome.tabs.onRemoved) {
-      chrome.tabs.onRemoved.addListener((tabId) => { CDP_ATTACHED.delete(tabId); });
+      chrome.tabs.onRemoved.addListener((tabId) => { clearTabCdpState(Number(tabId)); });
     }
     if (chrome.debugger && chrome.debugger.onDetach) {
       chrome.debugger.onDetach.addListener((source) => {
-        if (source && source.tabId != null) CDP_ATTACHED.delete(Number(source.tabId));
+        if (source && source.tabId != null) clearTabCdpState(Number(source.tabId));
+      });
+    }
+    if (chrome.debugger && chrome.debugger.onEvent) {
+      chrome.debugger.onEvent.addListener((source, method, params) => {
+        if (!source || source.tabId == null) return;
+        const tabId = Number(source.tabId);
+        if (method === "Page.javascriptDialogOpening" && params) {
+          const info = {
+            url: params.url || "",
+            message: params.message || "",
+            type: params.type || "",
+            defaultPrompt: params.defaultPrompt || "",
+            ts: Date.now(),
+          };
+          CDP_PENDING_DIALOG.set(tabId, info);
+          const waiters = CDP_DIALOG_WAITERS.get(tabId) || [];
+          CDP_DIALOG_WAITERS.delete(tabId);
+          for (const fn of waiters) {
+            try { fn(info); } catch (_) { /* ignore */ }
+          }
+          return;
+        }
+        const mon = NET_MONITORS.get(tabId);
+        if (!mon || !params) return;
+        if (method === "Network.requestWillBeSent" && params.request) {
+          mon.requests.set(params.requestId, {
+            requestId: params.requestId,
+            url: params.request.url || "",
+            method: params.request.method || "GET",
+            resourceType: params.type || "Other",
+            requestHeaders: params.request.headers || {},
+            timestamp: Date.now(),
+          });
+        } else if (method === "Network.responseReceived" && params.response) {
+          const req = mon.requests.get(params.requestId) || {
+            requestId: params.requestId,
+            url: params.response.url || "",
+            method: "GET",
+            resourceType: params.type || "Other",
+            timestamp: Date.now(),
+          };
+          if (!matchNetworkEntry(req.url, req.resourceType, mon.url, mon.useWildcard, mon.resourceType)) {
+            mon.requests.delete(params.requestId);
+            return;
+          }
+          const entry = {
+            requestId: params.requestId,
+            url: req.url,
+            method: req.method,
+            resourceType: req.resourceType,
+            status: Number(params.response.status || 0),
+            statusText: params.response.statusText || "",
+            mimeType: params.response.mimeType || "",
+            headers: params.response.headers || {},
+            body: "",
+            timestamp: req.timestamp,
+          };
+          mon.entries.push(entry);
+          if (mon.entries.length > mon.maxEntries) {
+            mon.entries.splice(0, mon.entries.length - mon.maxEntries);
+          }
+        } else if (method === "Network.loadingFinished") {
+          const entry = mon.entries.find((e) => e.requestId === params.requestId);
+          if (entry && chrome.debugger && chrome.debugger.sendCommand) {
+            chrome.debugger.sendCommand(
+              { tabId },
+              "Network.getResponseBody",
+              { requestId: params.requestId },
+            ).then((res) => {
+              if (res && typeof res.body === "string") {
+                entry.body = res.base64Encoded ? `[base64:${res.body.length}]` : res.body.slice(0, 262144);
+              }
+            }).catch(() => {});
+          }
+          mon.requests.delete(params.requestId);
+        }
       });
     }
   } catch (_) {
@@ -888,11 +1285,16 @@ async function executeCommand(cmd) {
         permissions: await getPermission(),
       };
     case "tabs.list": {
-      const tabs = await chrome.tabs.query({});
+      const [tabs, focusedWin] = await Promise.all([
+        chrome.tabs.query({}),
+        chrome.windows.getLastFocused().catch(() => null),
+      ]);
+      const focusedId = focusedWin && focusedWin.id;
       return {
         tabs: tabs.map((tab) => ({
           id: tab.id, index: tab.index, url: tab.url || "", title: tab.title || "",
           active: !!tab.active, windowId: tab.windowId,
+          focusedWindow: focusedId != null && tab.windowId === focusedId,
         })),
       };
     }
@@ -1035,13 +1437,162 @@ async function executeCommand(cmd) {
       // completed/timedOut 供执行器按 onTimeout 策略处理（旧版缺省视为已完成）
       return { url: done.url || "", completed: done.completed, timedOut: done.timedOut };
     }
+    case "tabs.details": {
+      const tabId = Number(args.tabId);
+      const infoType = String(args.infoType || "url");
+      const tab = await chrome.tabs.get(tabId);
+      if (infoType === "url") return { value: tab.url || "" };
+      if (infoType === "title") return { value: tab.title || "" };
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: (kind) => {
+          if (kind === "html") {
+            return document.documentElement ? document.documentElement.outerHTML : "";
+          }
+          return document.body ? (document.body.innerText || document.body.textContent || "") : "";
+        },
+        args: [infoType],
+      });
+      return { value: String((results && results[0] && results[0].result) || "") };
+    }
     case "screenshot": {
       const tabId = Number(args.tabId);
       const tab = await chrome.tabs.get(tabId);
       if (!tab.windowId) throw new Error("no window for screenshot");
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-        format: args.format || "png",
-      });
+      const area = String(args.area || "viewport");
+      const format = args.format || "png";
+      if (area === "element" && args.selector) {
+        const probeRes = await chrome.scripting.executeScript({
+          target: { tabId },
+          world: "MAIN",
+          func: async (sel) => {
+            const findEl = (s) => {
+              if (!s) return null;
+              if (s.startsWith("xpath:")) {
+                try {
+                  const snap = document.evaluate(s.replace(/^xpath:/, ""), document, null, 5, null);
+                  return snap.snapshotLength > 0 ? snap.snapshotItem(0) : null;
+                } catch { return null; }
+              }
+              if (s.startsWith("shadow:")) {
+                const parts = s.replace(/^shadow:/, "").split("::shadow").map((p) => p.trim()).filter(Boolean);
+                let roots = [document];
+                for (let i = 0; i < parts.length; i += 1) {
+                  const found = [];
+                  for (const scope of roots) {
+                    for (const node of scope.querySelectorAll(parts[i])) {
+                      if (i === parts.length - 1 || node.shadowRoot) {
+                        found.push(i === parts.length - 1 ? node : node.shadowRoot);
+                      }
+                    }
+                  }
+                  roots = found;
+                  if (!roots.length) return null;
+                }
+                return roots[0] || null;
+              }
+              return document.querySelector(s);
+            };
+            const el = findEl(String(sel || ""));
+            if (!el) return { matchedCount: 0 };
+            el.scrollIntoView({ block: "center", inline: "nearest" });
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const rect = el.getBoundingClientRect();
+            return {
+              matchedCount: 1,
+              rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+              viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },
+            };
+          },
+          args: [String(args.selector)],
+        });
+        const info = probeRes && probeRes[0] ? probeRes[0].result : null;
+        if (!info || !info.matchedCount) {
+          return { dataUrl: "", matchedCount: 0 };
+        }
+        if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format });
+        return {
+          dataUrl: dataUrl || "",
+          crop: info.rect,
+          viewport: info.viewport,
+          matchedCount: info.matchedCount,
+        };
+      }
+      if (area === "fullPage") {
+        // 优先走 CDP captureBeyondViewport：单帧完整整页，避免滚动抖动和吸顶导航重复；
+        // 若 DevTools 已占用调试器等原因失败，则退回滚动分页 captureVisibleTab 由宿主端拼接。
+        try {
+          await cdpAttach(tabId);
+          try {
+            const cdpRes = await cdpSend(tabId, "Page.captureScreenshot", {
+              format,
+              captureBeyondViewport: true,
+            });
+            if (cdpRes && cdpRes.data) {
+              return { dataUrl: `data:image/${format};base64,${cdpRes.data}` };
+            }
+          } finally {
+            await cdpDetach(tabId);
+          }
+        } catch { /* 调试器不可用或被占用，落回滚动拼接 */ }
+        if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+        const metricsRes = await chrome.scripting.executeScript({
+          target: { tabId },
+          world: "MAIN",
+          func: () => {
+            const docEl = document.documentElement || {};
+            const bodyEl = document.body || {};
+            return {
+              origX: window.scrollX,
+              origY: window.scrollY,
+              totalHeight: Math.min(30000, Math.max(docEl.scrollHeight || 0, bodyEl.scrollHeight || 0)),
+              viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
+            };
+          },
+        });
+        const m = (metricsRes && metricsRes[0] && metricsRes[0].result) || {};
+        const totalH = Number(m.totalHeight || 0);
+        const vpH = Math.max(1, Number(m.viewportHeight || 800));
+        const tiles = [];
+        try {
+          let targetY = 0;
+          for (let step = 0; step < 25; step += 1) {
+            const scrolledRes = await chrome.scripting.executeScript({
+              target: { tabId },
+              world: "MAIN",
+              func: async (y) => {
+                window.scrollTo(0, y);
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                return window.scrollY;
+              },
+              args: [targetY],
+            });
+            const actualY = Number((scrolledRes && scrolledRes[0] && scrolledRes[0].result) ?? targetY);
+            if (step > 0) await new Promise((r) => setTimeout(r, 520));
+            const sliceUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format });
+            tiles.push({ y: actualY, dataUrl: sliceUrl || "" });
+            if (actualY + vpH >= totalH || targetY + vpH >= totalH) break;
+            targetY = actualY + vpH;
+          }
+        } finally {
+          await chrome.scripting.executeScript({
+            target: { tabId },
+            world: "MAIN",
+            func: (x, y) => window.scrollTo(x, y),
+            args: [Number(m.origX || 0), Number(m.origY || 0)],
+          }).catch(() => {});
+        }
+        return {
+          tiles,
+          totalHeight: totalH,
+          viewportWidth: Number(m.viewportWidth || 0),
+          viewportHeight: vpH,
+        };
+      }
+      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format });
       return { dataUrl: dataUrl || "" };
     }
     case "page.call":
@@ -1055,6 +1606,18 @@ async function executeCommand(cmd) {
     case "cdp.hover":
       // 真事件悬停：只派发 mouseMoved，触发 CSS :hover / mouseover（isTrusted=true）。
       return await cdpHover(args);
+    case "cdp.upload":
+      return await cdpUpload(args);
+    case "cdp.handleDialog":
+      return await cdpHandleDialog(args);
+    case "network.start":
+      return await networkStart(args);
+    case "network.getResponses":
+      return await networkGetResponses(args);
+    case "network.stop":
+      return await networkStop(args);
+    case "downloads.save":
+      return await downloadsSave(args);
     case "cookies.getAll": {
       const filter = {};
       for (const key of ["url", "name", "domain", "path"]) {
@@ -1080,6 +1643,15 @@ async function executeCommand(cmd) {
     }
     case "cookies.remove": {
       const url = args.url || await tabUrl(args.tabId);
+      if (!args.name) {
+        const all = await chrome.cookies.getAll({ url });
+        let count = 0;
+        for (const cookie of all) {
+          const removed = await chrome.cookies.remove({ url, name: cookie.name });
+          if (removed) count += 1;
+        }
+        return { count };
+      }
       const removed = await chrome.cookies.remove({ url, name: args.name });
       return { count: removed ? 1 : 0 };
     }
@@ -1348,6 +1920,17 @@ async function domOp(payload) {
     String(button == null ? "left" : button).trim().toLowerCase() === "left" &&
     (Array.isArray(modifiers) ? modifiers.length === 0 : true) &&
     String(clickType == null ? "single" : clickType).trim().toLowerCase() === "single";
+  const applyPointOffset = (point, offsetX, offsetY) => {
+    if (!point) return null;
+    const ox = Number(offsetX);
+    const oy = Number(offsetY);
+    return {
+      x: Math.round(point.x + (Number.isFinite(ox) ? ox : 0)),
+      y: Math.round(point.y + (Number.isFinite(oy) ? oy : 0)),
+    };
+  };
+  const hasPointOffset = (offsetX, offsetY) =>
+    (Number(offsetX) || 0) !== 0 || (Number(offsetY) || 0) !== 0;
   // [click-helpers:end]
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const pressEnter = (el) => {
@@ -1539,6 +2122,9 @@ async function domOp(payload) {
         },
       };
     }
+    if ((method === "click" || method === "actionPoint") && hasPointOffset(args.offsetX, args.offsetY)) {
+      actionPoint = applyPointOffset(actionPoint, args.offsetX, args.offsetY);
+    }
   }
 
   switch (method) {
@@ -1578,26 +2164,40 @@ async function domOp(payload) {
       return { matchedCount, result: true };
     }
     case "drag": {
-      const target = document.querySelector(String(args.targetSelector || ""));
-      if (!target) return { matchedCount: 0, result: null };
       const srcRect = el.getBoundingClientRect();
-      const dstRect = target.getBoundingClientRect();
-      const steps = 8;
-      const dx = (dstRect.x + dstRect.width / 2 - srcRect.x - srcRect.width / 2) / steps;
-      const dy = (dstRect.y + dstRect.height / 2 - srcRect.y - srcRect.height / 2) / steps;
-      const base = { bubbles: true, cancelable: true, view: window };
-      fire(el, "pointerdown", base);
-      fire(el, "mousedown", { ...base, button: 0 });
       const sx = srcRect.x + srcRect.width / 2;
       const sy = srcRect.y + srcRect.height / 2;
-      for (let i = 1; i <= steps; i += 1) {
-        const evt = new MouseEvent("mousemove", { ...base, clientX: sx + dx * i, clientY: sy + dy * i, button: 0 });
-        fire(el, "pointermove", { ...base, clientX: sx + dx * i, clientY: sy + dy * i });
-        (document.elementFromPoint(sx + dx * i, sy + dy * i) || el).dispatchEvent(evt);
+      const ox = Number(args.offsetX) || 0;
+      const oy = Number(args.offsetY) || 0;
+      const targetSel = String(args.targetSelector || "");
+      let target = null;
+      let endX = sx + ox;
+      let endY = sy + oy;
+      if (targetSel) {
+        target = query(targetSel)[0] || null;
+        if (!target) return { matchedCount: 0, targetMissing: true, result: null };
+        const dstRect = target.getBoundingClientRect();
+        endX = dstRect.x + dstRect.width / 2 + ox;
+        endY = dstRect.y + dstRect.height / 2 + oy;
+      } else {
+        target = document.elementFromPoint(endX, endY) || el;
       }
-      fire(target, "pointerup", base);
-      fire(target, "mouseup", { ...base, button: 0 });
-      fire(target, "drop", { ...base, clientX: dstRect.x + dstRect.width / 2, clientY: dstRect.y + dstRect.height / 2 });
+      const steps = 8;
+      const dx = (endX - sx) / steps;
+      const dy = (endY - sy) / steps;
+      const base = { bubbles: true, cancelable: true, view: window };
+      fire(el, "pointerdown", { ...base, clientX: sx, clientY: sy });
+      fire(el, "mousedown", { ...base, button: 0, clientX: sx, clientY: sy });
+      for (let i = 1; i <= steps; i += 1) {
+        const cx = sx + dx * i;
+        const cy = sy + dy * i;
+        const evt = new MouseEvent("mousemove", { ...base, clientX: cx, clientY: cy, button: 0 });
+        fire(el, "pointermove", { ...base, clientX: cx, clientY: cy });
+        (document.elementFromPoint(cx, cy) || el).dispatchEvent(evt);
+      }
+      fire(target, "pointerup", { ...base, clientX: endX, clientY: endY });
+      fire(target, "mouseup", { ...base, button: 0, clientX: endX, clientY: endY });
+      fire(target, "drop", { ...base, clientX: endX, clientY: endY });
       return { matchedCount, result: true };
     }
     case "click": {
@@ -1607,8 +2207,11 @@ async function domOp(payload) {
       // 坐标与遮挡判定用同一个点（actionPoint 在预检块里算好）；
       // 此前事件完全没有坐标（clientX/clientY 恒为 0），按坐标做区域判断的页面会读到假数据。
       const point = actionPoint || { x: 0, y: 0 };
-      if (useProgrammaticClick(args.simulateHuman, args.button, modifiers, args.clickType)) {
-        // 最短路径（simulateHuman=false 且是普通左键单击）：直接触发激活行为，不派发 mousedown/mouseup
+      if (
+        !hasPointOffset(args.offsetX, args.offsetY) &&
+        useProgrammaticClick(args.simulateHuman, args.button, modifiers, args.clickType)
+      ) {
+        // 最短路径（simulateHuman=false 且是普通左键单击、无偏移）：直接触发激活行为，不派发 mousedown/mouseup
         el.click();
         return { matchedCount, result: true };
       }
@@ -1644,50 +2247,71 @@ async function domOp(payload) {
       el.scrollIntoView({ block: "center", inline: "nearest" });
       const text = args.text == null ? "" : String(args.text);
       const mode = inputMode(args.mode);
+      const readVal = () => String(el.value == null ? (el.innerText || "") : el.value);
+      const initialBefore = readVal();
+      const expected = args.append ? initialBefore + text : text;
+      const verifyEnabled = !!args.verifyInput;
+      const maxRetries = verifyEnabled ? Math.max(0, Math.min(10, Number(args.retryCount ?? 3) || 0)) : 0;
+      const setNativeValue = (targetEl, val) => {
+        const proto = Object.getPrototypeOf(targetEl);
+        const desc = proto ? Object.getOwnPropertyDescriptor(proto, "value") : null;
+        if (desc && typeof desc.set === "function") {
+          desc.set.call(targetEl, val);
+        } else {
+          targetEl.value = val;
+        }
+      };
       if (args.clickBeforeInput) clickElement(el);
       if (el.focus) el.focus();
-      if (mode === "clipboard") {
-        // 粘贴语义（不写系统剪贴板；面向只接受 paste 的富文本/受控编辑器）：
-        // 构造 DataTransfer 走 beforeinput/paste，失败再退回 execCommand('insertText')，
-        // 两者都没改变内容就**显式失败**——绝不静默退化成逐字输入。
-        if (!args.append) selectAll(el);
-        const accepted = injectPaste(el, text);
-        if (!accepted) {
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        if (mode === "clipboard") {
+          if (!args.append) selectAll(el);
+          const accepted = injectPaste(el, text);
+          if (!accepted) {
+            return {
+              matchedCount,
+              result: null,
+              inputRejected: true,
+              message:
+                "该元素未接受剪贴板粘贴注入（可能只接受真实粘贴或按键输入）；"
+                + "请改用「直接填写」或「逐字模拟人工输入」模式",
+            };
+          }
+        } else if (mode === "fill") {
+          const base = args.append ? initialBefore : "";
+          setNativeValue(el, base + text);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        } else {
+          if (el.value != null) {
+            setNativeValue(el, args.append ? initialBefore : "");
+          }
+          const gap = inputGapMs(args.keyIntervalMs);
+          const chars = Array.from(text);
+          for (let index = 0; index < chars.length; index += 1) {
+            const ch = chars[index];
+            fire(el, "keydown", { key: ch, bubbles: true });
+            setNativeValue(el, (el.value || "") + ch);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            fire(el, "keyup", { key: ch, bubbles: true });
+            if (gap > 0 && index < chars.length - 1) await delay(gap);
+          }
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        if (!verifyEnabled || readVal() === expected) break;
+        if (attempt === maxRetries) {
           return {
             matchedCount,
-            result: null,
+            result: readVal(),
             inputRejected: true,
-            message:
-              "该元素未接受剪贴板粘贴注入（可能只接受真实粘贴或按键输入）；"
-              + "请改用「直接填写」或「逐字模拟人工输入」模式",
+            inputVerifyFailed: true,
+            message: `输入后回读验证失败（重试 ${maxRetries} 次后内容仍与预期不一致）`,
           };
         }
-        if (args.pressEnter) pressEnter(el);
-        return { matchedCount, result: el.value == null ? el.innerText : el.value };
-      }
-      const previous = args.append ? String(el.value == null ? el.innerText : el.value) : "";
-      if (mode === "fill") {
-        // 直接填写：赋值 + input/change（最快、最稳，但部分受控组件可能忽略赋值）
-        el.value = previous + text;
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      } else {
-        // 逐字模拟人工输入：按键事件 + 逐字间隔（keyIntervalMs 必须真正生效——
-        // 这是风控敏感场景的核心参数；此前被静默忽略）
-        const gap = inputGapMs(args.keyIntervalMs);
-        const chars = (previous + text).split("");
-        for (let index = 0; index < chars.length; index += 1) {
-          const ch = chars[index];
-          fire(el, "keydown", { key: ch, bubbles: true });
-          el.value = (el.value || "") + ch;
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          fire(el, "keyup", { key: ch, bubbles: true });
-          if (gap > 0 && index < chars.length - 1) await delay(gap);
-        }
-        el.dispatchEvent(new Event("change", { bubbles: true }));
+        await delay(80);
       }
       if (args.pressEnter) pressEnter(el);
-      return { matchedCount, result: el.value == null ? null : el.value };
+      return { matchedCount, result: mode === "clipboard" ? (el.value == null ? el.innerText : el.value) : (el.value == null ? null : el.value) };
     }
     case "getText": {
       const info = args.infoType || "text";
@@ -1736,25 +2360,92 @@ async function domOp(payload) {
       // input+change 是框架监听状态变更的标准事件面，足够了。
       return { matchedCount, result: !!el.checked };
     }
+    case "dataScraping": {
+      const rowSel = args.rowSelector ? String(args.rowSelector) : "";
+      const colSels = Array.isArray(args.colSelectors) ? args.colSelectors.map((s) => String(s || "").trim()).filter(Boolean) : [];
+      const maxRows = Math.max(0, Number(args.maxRows) || 0);
+      let rowEls = [];
+      if (rowSel) {
+        rowEls = Array.from(el.querySelectorAll(rowSel));
+      } else if (el.tagName === "TABLE") {
+        rowEls = Array.from(el.querySelectorAll("tr"));
+      } else {
+        rowEls = Array.from(el.children || []);
+      }
+      if (maxRows > 0) rowEls = rowEls.slice(0, maxRows);
+      const cleanText = (node) => (node ? String(node.innerText != null ? node.innerText : (node.textContent || "")).trim() : "");
+      const rows = rowEls.map((row) => {
+        if (colSels.length > 0) {
+          return colSels.map((cs) => cleanText(row.querySelector(cs)));
+        }
+        if (row.tagName === "TR") {
+          return Array.from(row.querySelectorAll("th, td")).map(cleanText);
+        }
+        const cells = Array.from(row.children || []);
+        if (cells.length > 1) return cells.map(cleanText);
+        return [cleanText(row)];
+      });
+      return { matchedCount, result: rows };
+    }
     default:
       throw new Error(`unsupported page method: ${method}`);
   }
 }
 
-// 任意 JS（browser.executeScript）：主 world eval；页面 CSP 禁 eval 时明确报错
+// 任意 JS（browser.executeScript）：支持 MAIN / ISOLATED 执行环境与可选元素选择器
 async function pageEval(args) {
   const tabId = Number(args.tabId);
+  const world = String(args.world || "MAIN").trim().toUpperCase() === "ISOLATED" ? "ISOLATED" : "MAIN";
+  const sel = String(args.selector || "");
   const results = await chrome.scripting.executeScript({
     target: { tabId },
-    world: "MAIN",
-    func: (code, argv) => {
+    world,
+    func: (code, argv, selector) => {
+      const findEl = (s) => {
+        if (!s) return null;
+        if (s.startsWith("xpath:")) {
+          try {
+            const snap = document.evaluate(s.replace(/^xpath:/, ""), document, null, 5, null);
+            return snap.snapshotLength > 0 ? snap.snapshotItem(0) : null;
+          } catch {
+            return null;
+          }
+        }
+        if (s.startsWith("shadow:")) {
+          const parts = s.replace(/^shadow:/, "").split("::shadow").map((p) => p.trim()).filter(Boolean);
+          let roots = [document];
+          for (let i = 0; i < parts.length; i += 1) {
+            const found = [];
+            for (const scope of roots) {
+              for (const node of scope.querySelectorAll(parts[i])) {
+                if (i === parts.length - 1 || node.shadowRoot) {
+                  found.push(i === parts.length - 1 ? node : node.shadowRoot);
+                }
+              }
+            }
+            roots = found;
+            if (!roots.length) return null;
+          }
+          return roots[0] || null;
+        }
+        return document.querySelector(s);
+      };
+      let targetEl = null;
+      if (selector) {
+        targetEl = findEl(selector);
+        if (!targetEl) return { __notFound: true, matchedCount: 0 };
+      }
       // eslint-disable-next-line no-new-func
-      const fn = new Function("__RPA_ARGS__", `"use strict";\n${code}`);
-      return fn(argv);
+      const fn = new Function("__RPA_ARGS__", "__RPA_EL__", `"use strict";\n${code}`);
+      return { __ok: true, value: fn.call(targetEl, argv, targetEl) };
     },
-    args: [String(args.script || ""), args.args || []],
+    args: [String(args.script || ""), args.args || [], sel],
   });
-  return { result: results && results[0] ? results[0].result : null };
+  const out = results && results[0] ? results[0].result : null;
+  if (out && out.__notFound) {
+    return { result: null, matchedCount: 0, elementNotFound: true };
+  }
+  return { result: out && out.__ok ? out.value : null };
 }
 
 function waitComplete(tabId, timeoutMs) {

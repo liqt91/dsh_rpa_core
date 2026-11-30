@@ -36,6 +36,7 @@ PAGE_CALL_METHODS = (
     "setValue",
     "setAttribute",
     "drag",
+    "dataScraping",
 )
 
 
@@ -227,12 +228,19 @@ class ExtensionExecSession:
         script: str,
         *,
         args: list[Any] | None = None,
+        world: str | None = None,
+        selector: str | None = None,
         timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
         target_host: str | None = None,
     ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"tabId": tab_id, "script": script, "args": args or []}
+        if world and str(world).strip().upper() != "MAIN":
+            payload["world"] = str(world).strip().upper()
+        if selector:
+            payload["selector"] = selector
         return self._client.submit(
             "page.eval",
-            {"tabId": tab_id, "script": script, "args": args or []},
+            payload,
             timeout_seconds=timeout_seconds,
             target_host=target_host,
         )
@@ -375,15 +383,21 @@ class ExtensionExecSession:
         tab_id: str,
         *,
         quality: int | None = None,
+        area: str | None = None,
+        selector: str | None = None,
         timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
         target_host: str | None = None,
     ) -> dict[str, Any]:
-        """整页/可见区截图（background 经 chrome.tabs.captureVisibleTab）：
-        返回 `{"dataUrl": "data:image/png;base64,..."}`，由执行器落盘。
+        """整页/可见区/元素截图（background 经 captureVisibleTab / CDP）：
+        返回 `{"dataUrl": "data:image/png;base64,..."}`（或分片 `tiles`），由执行器落盘。
         """
         args: dict[str, Any] = {"tabId": tab_id}
         if quality is not None:
             args["quality"] = quality
+        if area and area != "viewport":
+            args["area"] = area
+        if selector:
+            args["selector"] = selector
         return self._client.submit(
             "screenshot", args, timeout_seconds=timeout_seconds, target_host=target_host,
         )
@@ -412,5 +426,143 @@ class ExtensionExecSession:
         """等待页面加载完成（background 复用 waitComplete），返回当前 url。"""
         return self._client.submit(
             "tabs.waitLoad", {"tabId": tab_id, "timeoutMs": timeout_ms},
+            timeout_seconds=timeout_seconds, target_host=target_host,
+        )
+
+    def tabs_details(
+        self,
+        tab_id: str,
+        *,
+        info_type: str = "url",
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """获取网页基本信息或全文（url / title / html / text）。"""
+        return self._client.submit(
+            "tabs.details", {"tabId": tab_id, "infoType": info_type},
+            timeout_seconds=timeout_seconds, target_host=target_host,
+        )
+
+    def cdp_upload(
+        self,
+        tab_id: str,
+        selector: str,
+        files: list[str],
+        *,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """通过 CDP DOM.setFileInputFiles 向 `<input type="file">` 注入本地文件路径。"""
+        return self._client.submit(
+            "cdp.upload",
+            {"tabId": tab_id, "selector": selector, "files": list(files)},
+            timeout_seconds=timeout_seconds,
+            target_host=target_host,
+        )
+
+    def downloads_save(
+        self,
+        tab_id: str,
+        *,
+        url: str | None = None,
+        selector: str | None = None,
+        timeout_ms: int = 60_000,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """发起或等待浏览器下载完成，返回磁盘临时落盘路径与元数据。"""
+        payload: dict[str, Any] = {"tabId": tab_id, "timeoutMs": timeout_ms}
+        if url:
+            payload["url"] = url
+        if selector:
+            payload["selector"] = selector
+        return self._client.submit(
+            "downloads.save", payload,
+            timeout_seconds=timeout_seconds, target_host=target_host,
+        )
+
+    def cdp_handle_dialog(
+        self,
+        tab_id: str,
+        *,
+        action: str = "accept",
+        prompt_text: str | None = None,
+        timeout_ms: int = 10_000,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """通过 CDP Page.handleJavaScriptDialog 处理原生网页弹窗（alert/confirm/prompt）。"""
+        payload: dict[str, Any] = {
+            "tabId": tab_id,
+            "action": action,
+            "timeoutMs": timeout_ms,
+        }
+        if prompt_text is not None:
+            payload["promptText"] = prompt_text
+        return self._client.submit(
+            "cdp.handleDialog", payload,
+            timeout_seconds=timeout_seconds, target_host=target_host,
+        )
+
+    def network_start(
+        self,
+        tab_id: str,
+        *,
+        url: str = "",
+        use_wildcard: bool = False,
+        resource_type: str = "All",
+        max_entries: int = 200,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """开启标签页的网络请求/响应捕获（CDP Network.enable）。"""
+        return self._client.submit(
+            "network.start",
+            {
+                "tabId": tab_id,
+                "url": url,
+                "useWildcard": use_wildcard,
+                "resourceType": resource_type,
+                "maxEntries": max_entries,
+            },
+            timeout_seconds=timeout_seconds,
+            target_host=target_host,
+        )
+
+    def network_get_responses(
+        self,
+        tab_id: str,
+        *,
+        url: str = "",
+        use_wildcard: bool = False,
+        resource_type: str = "All",
+        clear_after_read: bool = False,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """读取已捕获的网络请求/响应列表。"""
+        return self._client.submit(
+            "network.getResponses",
+            {
+                "tabId": tab_id,
+                "url": url,
+                "useWildcard": use_wildcard,
+                "resourceType": resource_type,
+                "clearAfterRead": clear_after_read,
+            },
+            timeout_seconds=timeout_seconds,
+            target_host=target_host,
+        )
+
+    def network_stop(
+        self,
+        tab_id: str,
+        *,
+        timeout_seconds: float = DEFAULT_COMMAND_TIMEOUT_SECONDS,
+        target_host: str | None = None,
+    ) -> dict[str, Any]:
+        """停止标签页的网络监听并释放调试会话。"""
+        return self._client.submit(
+            "network.stop", {"tabId": tab_id},
             timeout_seconds=timeout_seconds, target_host=target_host,
         )

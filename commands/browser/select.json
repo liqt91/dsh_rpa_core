@@ -9,7 +9,7 @@
   "resources": ["browser.session"],
   "stability": "stable",
   "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector", "value"], "properties": {"sessionId": {"type": "string"}, "selector": {"type": "string", "minLength": 1}, "value": {"type": "string", "minLength": 1, "description": "选择项的值/标签/索引"}, "selectBy": {"type": "string", "enum": ["value", "label", "index"], "x-enum-labels": {"value": "按值", "label": "按文本", "index": "按序号"}, "description": "选择方式", "default": "value"}, "timeoutMs": {"type": "integer", "minimum": 1}}, "additionalProperties": false},
+  "input_schema": {"type": "object", "required": ["selector", "value"], "properties": {"sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "description": "要操作的下拉框元素（<select>）"}, "value": {"type": "string", "minLength": 1, "description": "要选中的选项内容：按「选择方式」分别填 option 的 value 值、可见文本或从 0 开始的序号"}, "selectBy": {"type": "string", "enum": ["value", "label", "index"], "x-enum-labels": {"value": "按选项值 (value)", "label": "按显示文本", "index": "按序号 (从 0 开始)"}, "description": "选项匹配方式：按选项 value 属性、下拉显示文本或序号索引", "default": "value"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "等待元素或选择完成超时时间（毫秒，默认 30000）"}}, "additionalProperties": false},
   "output_schema": {"type": "object", "required": ["matchedCount", "sessionId"], "properties": {"matchedCount": {"type": "integer", "minimum": 1}, "sessionId": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "matchedCount": {"label": "匹配数量"},

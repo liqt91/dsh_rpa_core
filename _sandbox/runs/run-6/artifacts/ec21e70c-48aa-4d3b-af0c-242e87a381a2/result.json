@@ -1,0 +1,66 @@
+{
+  "run_id": "ec21e70c-48aa-4d3b-af0c-242e87a381a2",
+  "workflow_id": "xiaohongshu",
+  "status": "failed",
+  "started_at": "2026-11-19T05:48:55.030877Z",
+  "ended_at": "2026-11-19T05:49:00.553516Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "03d600c3-c40f-4f76-b683-a40a7ac4cbdf",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+        "browserType": "chrome",
+        "tabId": "2039101844"
+      },
+      "effects": [
+        {
+          "effectId": "8f8eabdd5e857edf2f260b3569aa8ca95833c56b53c85b96861da461aac6626a",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:03d600c3-c40f-4f76-b683-a40a7ac4cbdf",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039101844",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 5124,
+        "extension": {
+          "roundTrips": 7,
+          "ops": 1,
+          "statusProbes": 6,
+          "retries": 0,
+          "channelMs": 3874.9,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 5124.8,
+          "channelShare": 0.756
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": {
+    "code": "TIMEOUT",
+    "message": "extension channel: 命令已下发但扩展未在时限内回应——浏览器可能已关闭、扩展被禁用，或浏览器被挂起（MV3 service worker 休眠）。请确认目标浏览器仍在运行且扩展已启用后重试。",
+    "retryable": false,
+    "details": {
+      "channel": "extension",
+      "code": "TIMEOUT",
+      "reason": "no_response",
+      "nodeId": "n3",
+      "commandId": "browser.input",
+      "attempt": 1,
+      "effects": []
+    }
+  },
+  "catalog_digest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+}

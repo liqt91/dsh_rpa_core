@@ -8,9 +8,9 @@ model
   |-- catalog
   |-- executors
   |-- compiler <- catalog
-  |-- runtime  <- compiler + catalog + executors
-  |-- devserver <- compiler + catalog (design-time only, never runtime)
-  `-- cli      <- runtime + compiler + catalog + executors + devserver
+  |-- runtime   <- compiler + catalog + executors
+  |-- apps/editor <- compiler + catalog (PPX UI 经 RPC 薄层消费能力层，ADR 0021)
+  `-- cli       <- runtime + compiler + catalog + executors
 
 workers are subprocess entry points and may depend on model only.
 ```
@@ -24,9 +24,11 @@ Allowed package dependencies:
 | `compiler` | `model`, `catalog` |
 | `executors` | `model` |
 | `runtime` | `model`, `catalog`, `compiler`, `executors` |
-| `devserver` | `model`, `catalog`, `compiler` (ADR 0007: never `runtime`/`executors`) |
+| `apps/editor` | `model`, `catalog`, `compiler`, `capture_kit`（不 import `PySide6` / Qt GUI） |
 | `workers` | `model` |
 | `cli` | all public packages |
+
+> 注：原 `devserver` 包已按 ADR 0016 / ADR 0021 退役，能力层隔离与编辑面转正由 `.harness/scripts/check_host_boundary.py` 与 `check_architecture.py` 守护。
 
 共享低层模块（不属于任何层，仅 stdlib + 平台 API）：
 

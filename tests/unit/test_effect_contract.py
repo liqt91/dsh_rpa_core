@@ -218,3 +218,22 @@ def test_compiler_and_runtime_reject_unsafe_retry(tmp_path):
     assert result.error["code"] == "INVALID_INPUT"
     assert result.error["details"]["attempt"] == 0
     assert executor.calls == 0
+
+
+def test_cancelled_result_with_unknown_effect_marks_indeterminate(tmp_path):
+    """非幂等写命令即便返回 cancelled，只要副作用为 UNKNOWN 也必须进 indeterminate。"""
+
+    class UnknownAfterCancelExecutor(CommandExecutor):
+        async def execute(self, invocation, cancellation):
+            effect = EffectRecord(
+                effectId="c" * 64,
+                kind=EffectKind.UNSAFE_WRITE,
+                status=EffectStatus.UNKNOWN,
+                resource="external.state",
+            )
+            return CommandResult(status="cancelled", effects=[effect])
+
+    runner, plan = build_unsafe_run(tmp_path, UnknownAfterCancelExecutor())
+    result = asyncio.run(runner.run(plan))
+    assert result.status.value == "indeterminate"
+    assert result.error["details"]["effects"][0]["status"] == "unknown"

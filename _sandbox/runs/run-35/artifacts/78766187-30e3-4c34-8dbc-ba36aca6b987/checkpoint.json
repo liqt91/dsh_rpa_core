@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "6bf358e63547e02bf595902c17cf3a4b1798b81688df1440359afc1a3f531b1e",
+  "completedSteps": [
+    "root/n1",
+    "root/n3",
+    "root/n5"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "7ce36925-3468-43cf-98bb-d4196cdba80a",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+          "browserType": "chrome",
+          "tabId": "2039105085"
+        },
+        "effects": [
+          {
+            "effectId": "462c3c89b4ff5a771cc82e949b10453aca527148cac8a32dbfbe7ee427355af5",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:7ce36925-3468-43cf-98bb-d4196cdba80a",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039105085",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 11181,
+          "extension": {
+            "roundTrips": 22,
+            "ops": 1,
+            "statusProbes": 21,
+            "retries": 0,
+            "channelMs": 3692.1,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 11181.6,
+            "channelShare": 0.33
+          }
+        }
+      },
+      "n3": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "7ce36925-3468-43cf-98bb-d4196cdba80a"
+        },
+        "effects": [
+          {
+            "effectId": "9a9c3b349b5e1de748a513a0f77434090ac6ea7c126361af233ca204855091e8",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:7ce36925-3468-43cf-98bb-d4196cdba80a:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 187.3,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1401.3,
+            "channelShare": 0.134
+          }
+        }
+      },
+      "n5": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "7ce36925-3468-43cf-98bb-d4196cdba80a"
+        },
+        "effects": [
+          {
+            "effectId": "5496ac2e11efd0077762287e4a83fa4725f0f83801a09b1317409f9592af2a01",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:7ce36925-3468-43cf-98bb-d4196cdba80a:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "click",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 36.6,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1049.4,
+            "channelShare": 0.035
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "6bf358e63547e02bf595902c17cf3a4b1798b81688df1440359afc1a3f531b1e"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

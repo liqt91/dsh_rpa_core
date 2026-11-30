@@ -461,16 +461,11 @@ def viewport_box_in_image(
 
 # ---------------------------------------------------------------- 取图
 
-def grab_window(hwnd: int, api: _ScreenAPI | None = None) -> dict[str, Any] | None:
-    """截指定窗口那块屏幕，返回 ``{dataUrl, windowOrigin, imageSize, dpi, scale}``。
-
-    ``dpi/scale`` 是这张图的 **provenance**，由 :mod:`rpa_core.capture.dpi` 单点取数；
-    M80 以后模板 V2 的跨缩放重采样必须拿它当「当前侧」基准，**不在这里换算坐标**。
-    取不到时回 ``None``，由消费方给结构化错误，不能静默按 96 猜。
-
-    返回 ``None`` 的场景一律吞掉（窗口没了/ 平台不支持 / 缺PIL / 截到空图），
-    调用方落一句文案即可——**截图失败绝不上级成校验失败**（同 ``captureVisible``）。
-    """
+def grab_window_raw(
+    hwnd: int,
+    api: _ScreenAPI | None = None,
+) -> tuple[tuple[int, int, int, int], dict[str, Any], tuple[int, int], bytes] | None:
+    """截取窗口客户区原始 PNG 字节、矩形、DPI 与尺寸（不做 Base64 编解码往返）。"""
     api = api or _default_api()
     if api is None:
         return None
@@ -493,13 +488,35 @@ def grab_window(hwnd: int, api: _ScreenAPI | None = None) -> dict[str, Any] | No
 
     try:
         with Image.open(io.BytesIO(data)) as img:
-            size = img.size
+            size = (int(img.size[0]), int(img.size[1]))
     except Exception:  # noqa: BLE001
         return None
+    return (
+        (int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])),
+        dpi_info,
+        size,
+        data,
+    )
+
+
+def grab_window(hwnd: int, api: _ScreenAPI | None = None) -> dict[str, Any] | None:
+    """截指定窗口那块屏幕，返回 ``{dataUrl, windowOrigin, imageSize, dpi, scale}``。
+
+    ``dpi/scale`` 是这张图的 **provenance**，由 :mod:`rpa_core.capture.dpi` 单点取数；
+    M80 以后模板 V2 的跨缩放重采样必须拿它当「当前侧」基准，**不在这里换算坐标**。
+    取不到时回 ``None``，由消费方给结构化错误，不能静默按 96 猜。
+
+    返回 ``None`` 的场景一律吞掉（窗口没了/ 平台不支持 / 缺PIL / 截到空图），
+    调用方落一句文案即可——**截图失败绝不上级成校验失败**（同 ``captureVisible``）。
+    """
+    raw_shot = grab_window_raw(hwnd, api=api)
+    if raw_shot is None:
+        return None
+    rect, dpi_info, size, data = raw_shot
     return {
         "dataUrl": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),
         "windowOrigin": [rect[0], rect[1]],
-        "imageSize": [int(size[0]), int(size[1])],
+        "imageSize": [size[0], size[1]],
         "windowRect": [rect[0], rect[1], rect[2], rect[3]],
         "dpi": dpi_info.get("dpi"),
         "scale": dpi_info.get("scale"),

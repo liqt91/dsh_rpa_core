@@ -1,3 +1,5 @@
+import ast
+import copy
 import datetime
 import hashlib
 import json
@@ -158,6 +160,23 @@ def _coerce_by_type(value: Any, var_type: str) -> Any:
     return value
 
 
+class _AttrDict(dict):
+    """同时支持下标与属性点号读取的字典，供 Py 模式兼容 inputs.who / loop.row 等引用。"""
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self:
+            return self[name]
+        raise AttributeError(name)
+
+
+def _wrap_attr_dict(value: Any) -> Any:
+    if isinstance(value, dict):
+        return _AttrDict({key: _wrap_attr_dict(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return [_wrap_attr_dict(item) for item in value]
+    return value
+
+
 def _jsonable(value: Any) -> Any:
     """把求值结果收敛为 JSON 可序列化形态，避免子进程回传失败。"""
     if value is None or isinstance(value, (str, int, float, bool)):
@@ -174,25 +193,37 @@ def _eval_source(source: str, namespace: dict) -> Any:
 
     运行在 worker 子进程内（不在 orchestrator 进程），与 data.* 命令同一隔离模型。
     """
-    lines = [line for line in source.strip().splitlines() if line.strip()]
-    if not lines:
+    stripped = source.strip()
+    if not stripped:
         return None
-    if len(lines) > 1:
-        exec("\n".join(lines[:-1]), namespace)
-    last = lines[-1]
-    try:
-        return eval(last, namespace)
-    except SyntaxError:
-        exec(last, namespace)
+    tree = ast.parse(stripped, mode="exec")
+    if not tree.body:
         return None
+    if isinstance(tree.body[-1], ast.Expr):
+        last_expr = ast.Expression(body=tree.body[-1].value)
+        prefix = ast.Module(body=tree.body[:-1], type_ignores=[])
+        if prefix.body:
+            exec(compile(prefix, "<python_worker>", "exec"), namespace)
+        return eval(compile(last_expr, "<python_worker>", "eval"), namespace)
+    exec(compile(tree, "<python_worker>", "exec"), namespace)
+    return None
 
 
 def _eval_expression(invocation: CommandInvocation) -> CommandResult:
-    """python 模式字段求值：注入流程变量为局部变量，支持赋值并回传新增变量。"""
+    """python 模式字段求值：注入流程变量与只读内置作用域，支持赋值并回传新增/变更变量。"""
     expressions = invocation.inputs.get("expressions") or {}
     variables = invocation.inputs.get("variables") or {}
-    before = dict(variables)
-    namespace: dict = dict(variables)
+    builtins = invocation.inputs.get("builtins") or {}
+    before = copy.deepcopy(variables)
+    builtins_snapshot = {
+        key: _wrap_attr_dict(copy.deepcopy(value))
+        for key, value in builtins.items()
+        if not key.startswith("__")
+    }
+    namespace: dict = {}
+    # 内置作用域（inputs / loop / steps / 错误变量）先注入，同名流程变量优先覆盖
+    namespace.update(copy.deepcopy(builtins_snapshot))
+    namespace.update(copy.deepcopy(variables))
     values: dict[str, Any] = {}
     error_field: str | None = None
     error_text: str | None = None
@@ -211,8 +242,15 @@ def _eval_expression(invocation: CommandInvocation) -> CommandResult:
     assigned = {
         key: _jsonable(value)
         for key, value in namespace.items()
-        # 过滤 exec/eval 自动注入的 __builtins__ 等内部键，只回传用户变量
-        if not key.startswith("__") and (key not in before or before[key] != value)
+        # 过滤 exec/eval 自动注入的 __builtins__ 等内部键，且未改动的内置作用域不回写到 variables
+        if not key.startswith("__")
+        and (
+            (key in before and before[key] != value)
+            or (
+                key not in before
+                and (key not in builtins_snapshot or builtins_snapshot[key] != value)
+            )
+        )
     }
     return CommandResult.success(
         outputs={
@@ -418,6 +456,7 @@ def execute(invocation: CommandInvocation) -> CommandResult:
     if invocation.command_id.startswith("data.table."):
         return _execute_table_command(invocation)
     if invocation.command_id == "python.evalExpression":
+        # 内部通道（无 manifest）：供 orchestrator 在 worker 子进程内求值 x-python 表达式字段
         return _eval_expression(invocation)
     if invocation.command_id == "data.writeJson":
         workspace, output_path = _resolve_output_path(invocation.inputs)
@@ -543,6 +582,10 @@ def execute(invocation: CommandInvocation) -> CommandResult:
     if invocation.command_id == "data.limit":
         items = invocation.inputs["items"]
         count = int(invocation.inputs["count"])
+        if count < 0:
+            return CommandResult.failure(
+                ErrorCode.INVALID_INPUT, "count must be >= 0"
+            )
         sliced = list(items)[:count]
         return CommandResult.success(
             value=sliced,

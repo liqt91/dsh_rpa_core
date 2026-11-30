@@ -10,7 +10,6 @@ from typing import Any
 from pydantic import ValidationError
 
 from rpa_core.model.command import (
-    WAIT_BUDGET_SLACK_SECONDS,
     CommandInvocation,
     CommandResult,
     EffectKind,
@@ -23,10 +22,14 @@ from .base import (
     UIA_SESSION_RESOURCE_PREFIX,
     CommandExecutor,
     click_with_modifiers,
+    compute_operation_timeout,
+    desktop_input_text,
+    desktop_mouse_drag,
     desktop_sessions_from_scopes,
     desktop_window_alive,
     plan_click_for_element,
     resolve_session_id,
+    terminate_process,
     wait_for_element,
 )
 from .image_target import action_result, find_element_result, is_image_locator
@@ -75,7 +78,6 @@ class DesktopExecutor(CommandExecutor):
         self._lock = asyncio.Lock()
         self._thread_pool: ThreadPoolExecutor | None = None
         self._closed = False
-        self._worker_loop = None
 
     @property
     def active_session_count(self) -> int:
@@ -93,9 +95,7 @@ class DesktopExecutor(CommandExecutor):
             return CommandResult(status="cancelled")
         _no_session_commands = (
             "desktop.attachWindow",
-            # getWindowList 曾被声明为免会话，但实现把会话解析放在命令分派之前、
-            # 无会话必报 SESSION_NOT_FOUND（实测见 M38 任务单 §1.5/§1.7）——
-            # S2.3 把声明对齐实现：它和其它命令一样需要会话。
+            "desktop.getWindowList",
         )
         if invocation.command_id not in _no_session_commands:
             # sessionId 可省略：默认作用于最近激活（或唯一）的桌面会话
@@ -116,20 +116,19 @@ class DesktopExecutor(CommandExecutor):
                         max_workers=1, thread_name_prefix="rpa-desktop"
                     )
                 op_timeout_ms = invocation.inputs.get("operationTimeoutMs")
-                operation_timeout = (
-                    float(op_timeout_ms) / 1000.0
-                    if op_timeout_ms
-                    else self.operation_timeout_seconds
+                # 命令声明的元素等待预算必须等得到：字面量元组保留作参数消费门禁切片锚点。
+                honor_wait = invocation.command_id in (
+                    "desktop.click",
+                    "desktop.getText",
+                    "desktop.input",
                 )
-                # 命令声明的元素等待预算必须等得到：操作超时是防挂死的兜底，
-                # 不能反过来把用户显式给出的等待预算掐断（否则 30s 的等待会在 15s 报 TIMEOUT,
-                # 而用户看到的原因不是「元素没出现」）。字面量元组是为参数消费门禁留的切片锚点。
-                if invocation.command_id in ("desktop.click", "desktop.getText", "desktop.input"):
-                    operation_timeout = max(
-                        operation_timeout,
-                        int(invocation.inputs.get("timeoutMs") or 0) / 1000.0
-                        + WAIT_BUDGET_SLACK_SECONDS,
-                    )
+                wait_budget_ms = int(invocation.inputs.get("timeoutMs") or 0) if honor_wait else 0
+                operation_timeout = compute_operation_timeout(
+                    op_timeout_ms,
+                    wait_budget_ms,
+                    self.operation_timeout_seconds,
+                    honor_wait_budget=honor_wait,
+                )
                 operation = asyncio.get_running_loop().run_in_executor(
                     self._thread_pool, self._execute_sync, invocation
                 )
@@ -222,40 +221,6 @@ class DesktopExecutor(CommandExecutor):
                         )
                     ],
                 )
-
-            session_id = resolve_session_id(
-                inputs.get("sessionId"), self._sessions, self._last_session_id
-            )
-            if session_id:
-                self._last_session_id = session_id
-            session = self._sessions.get(session_id)
-            if session is None:
-                return CommandResult.failure(
-                    ErrorCode.SESSION_NOT_FOUND, "Desktop session not found"
-                )
-            if command == "desktop.closeSession":
-                force_kill = inputs.get("forceKill", False)
-                if force_kill:
-                    try:
-                        import ctypes
-                        ctypes.windll.kernel32.TerminateProcess(
-                            ctypes.windll.kernel32.OpenProcess(
-                                0x0400, False, session.process_id
-                            ), 1
-                        )
-                    except Exception:
-                        pass
-                self._sessions.pop(session_id, None)
-                return CommandResult.success(
-                    effects=[
-                        EffectRecord.committed(
-                            invocation,
-                            kind=EffectKind.SESSION,
-                            resource=f"desktop.session:{session_id}:window:{session.window_handle}",
-                            details={"operation": "closeSession"},
-                        )
-                    ]
-                )
             if command == "desktop.getWindowList":
                 title_pattern = inputs.get("titlePattern")
                 match_mode = inputs.get("matchMode", "contains")
@@ -298,6 +263,32 @@ class DesktopExecutor(CommandExecutor):
                             details={"operation": "getWindowList", "count": len(result_windows)},
                         )
                     ],
+                )
+
+            session_id = resolve_session_id(
+                inputs.get("sessionId"), self._sessions, self._last_session_id
+            )
+            if session_id:
+                self._last_session_id = session_id
+            session = self._sessions.get(session_id)
+            if session is None:
+                return CommandResult.failure(
+                    ErrorCode.SESSION_NOT_FOUND, "Desktop session not found"
+                )
+            if command == "desktop.closeSession":
+                force_kill = inputs.get("forceKill", False)
+                if force_kill:
+                    terminate_process(session.process_id)
+                self._sessions.pop(session_id, None)
+                return CommandResult.success(
+                    effects=[
+                        EffectRecord.committed(
+                            invocation,
+                            kind=EffectKind.SESSION,
+                            resource=f"desktop.session:{session_id}:window:{session.window_handle}",
+                            details={"operation": "closeSession"},
+                        )
+                    ]
                 )
             if command == "desktop.activateWindow":
                 window = self._window_by_handle(session.window_handle)
@@ -555,9 +546,11 @@ class DesktopExecutor(CommandExecutor):
                 mode = inputs.get("mode", "simulateHuman")
                 text_val = str(inputs["text"])
                 append = inputs.get("append", False)
-                key_interval = inputs.get("keyIntervalMs", 50)
+                raw_interval = inputs.get("keyIntervalMs")
+                key_interval = 50 if raw_interval is None else raw_interval
                 click_first = inputs.get("clickBeforeInput", False)
-                post_delay = inputs.get("postDelayMs", 0)
+                raw_post_delay = inputs.get("postDelayMs")
+                post_delay = 0 if raw_post_delay is None else raw_post_delay
 
                 if click_first:
                     if hasattr(element, "click_input"):
@@ -566,41 +559,13 @@ class DesktopExecutor(CommandExecutor):
                         element.invoke()
                     time.sleep(0.05)
 
-                if mode == "clipboard":
-                    if hasattr(element, "set_focus"):
-                        element.set_focus()
-                    import win32clipboard
-                    import win32con
-                    win32clipboard.OpenClipboard()
-                    try:
-                        win32clipboard.EmptyClipboard()
-                        win32clipboard.SetClipboardText(
-                            text_val, win32con.CF_UNICODETEXT
-                        )
-                    finally:
-                        win32clipboard.CloseClipboard()
-                    import pywinauto
-                    pywinauto.keyboard.send_keys("^v")
-                elif mode == "simulateHuman":
-                    if hasattr(element, "set_focus"):
-                        element.set_focus()
-                    if append and hasattr(element, "get_value"):
-                        current = element.get_value()
-                        text_val = current + text_val
-                    if hasattr(element, "type_keys"):
-                        element.type_keys(
-                            text_val, with_spaces=True,
-                            pause=key_interval / 1000.0,
-                        )
-                    else:
-                        element.set_edit_text(text_val)
-                else:
-                    if hasattr(element, "set_edit_text"):
-                        if append:
-                            current = element.get_edit_text() or ""
-                            element.set_edit_text(current + text_val)
-                        else:
-                            element.set_edit_text(text_val)
+                desktop_input_text(
+                    element,
+                    mode=mode,
+                    text_val=text_val,
+                    append=bool(append),
+                    key_interval=key_interval,
+                )
 
                 if post_delay > 0:
                     time.sleep(post_delay / 1000)
@@ -675,12 +640,16 @@ class DesktopExecutor(CommandExecutor):
                     ],
                 )
             if command == "desktop.getSelectedText":
+                text = ""
                 try:
-                    sel = element.iface_value.GetSelection()
-                    if sel:
-                        text = sel[0].iface_value.GetCurrentValue() or ""
-                    else:
-                        text = ""
+                    if hasattr(element, "iface_text"):
+                        sel = element.iface_text.GetSelection()
+                        if sel and getattr(sel, "Length", 0):
+                            text = str(sel.GetElement(0).GetText(-1) or "")
+                    if not text and hasattr(element, "iface_selection"):
+                        sel_items = element.iface_selection.GetCurrentSelection()
+                        if sel_items is not None and getattr(sel_items, "Length", 0):
+                            text = str(sel_items.GetElement(0).CurrentName or "")
                 except Exception:
                     text = ""
                 return CommandResult.success(
@@ -793,17 +762,13 @@ class DesktopExecutor(CommandExecutor):
                     rect = element.rectangle()
                     start_x = rect.left + (rect.right - rect.left) // 2
                     start_y = rect.top + (rect.bottom - rect.top) // 2
-                except Exception:
-                    start_x, start_y = 0, 0
-                from rpa_core.executors import human_input
-
-                human_input.move_to(start_x, start_y, duration_ms=0)
-                human_input.send_button(human_input.MOUSEEVENTF_LEFTDOWN)
-                try:
-                    human_input.move_smooth((start_x, start_y), (target_x, target_y))
-                finally:
-                    # 抬起写在 finally：拖拽中途异常也不能把左键按住不放
-                    human_input.send_button(human_input.MOUSEEVENTF_LEFTUP)
+                except Exception as exc:
+                    return CommandResult.failure(
+                        ErrorCode.EXECUTOR_FAILED,
+                        f"Failed to resolve element rectangle for drag: {exc}",
+                        details={"operation": "drag"},
+                    )
+                desktop_mouse_drag(start_x, start_y, target_x, target_y)
                 return CommandResult.success(
                     effects=[
                         EffectRecord.committed(

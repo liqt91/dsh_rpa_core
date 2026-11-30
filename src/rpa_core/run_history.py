@@ -23,7 +23,6 @@ from typing import Any
 RESULT_FILE = "result.json"
 EVENTS_FILE = "events.jsonl"
 CHECKPOINT_FILE = "checkpoint.json"
-CONTROL_FILE = "control.json"
 
 DEFAULT_LIMIT = 50
 
@@ -75,10 +74,11 @@ def _run_dirs(artifacts_root: Path) -> list[Path]:
     return dirs
 
 
-def _summarize(run_dir: Path) -> dict[str, Any]:
+def _summarize(run_dir: Path, *, checkpoint: dict[str, Any] | None = None) -> dict[str, Any]:
     """把一次运行的证据压成摘要（只读 result.json + stat，不碰事件文件）。"""
     result = _read_json(run_dir / RESULT_FILE) or {}
-    checkpoint = _read_json(run_dir / CHECKPOINT_FILE) or {}
+    if checkpoint is None:
+        checkpoint = _read_json(run_dir / CHECKPOINT_FILE) or {}
     error = result.get("error") if isinstance(result.get("error"), dict) else {}
     started = result.get("started_at")
     ended = result.get("ended_at")
@@ -201,7 +201,7 @@ def read_run(artifacts_root: Path, run_id: str) -> dict[str, Any]:
     checkpoint = _read_json(run_dir / CHECKPOINT_FILE) or {}
     scopes = checkpoint.get("scopes") if isinstance(checkpoint.get("scopes"), dict) else {}
     events = _read_events(run_dir)
-    detail = _summarize(run_dir)
+    detail = _summarize(run_dir, checkpoint=checkpoint)
     detail.update(
         {
             "inputs": (scopes or {}).get("inputs") or {},

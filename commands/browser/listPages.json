@@ -19,12 +19,11 @@
   },
   "input_schema": {
     "type": "object",
-    "required": [
-      "sessionId"
-    ],
+    "required": [],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "可选：关联网页对象（不填也会列举当前浏览器全部已打开标签页）"
       }
     },
     "additionalProperties": false

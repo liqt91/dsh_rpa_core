@@ -23,14 +23,17 @@ from rpa_core.workers.python_worker import _eval_expression
 COMMANDS = Path(__file__).resolve().parents[2] / "commands"
 
 
-def _invoke(expressions, variables=None):
+def _invoke(expressions, variables=None, builtins=None):
+    inputs = {"expressions": expressions, "variables": variables or {}}
+    if builtins is not None:
+        inputs["builtins"] = builtins
     return CommandInvocation(
         command_id="python.evalExpression",
         command_version="1.0.0",
         run_id="run",
         step_id="step",
         attempt=1,
-        inputs={"expressions": expressions, "variables": variables or {}},
+        inputs=inputs,
         deadline_monotonic=0,
     )
 
@@ -237,3 +240,214 @@ def test_unknown_tag_reference_also_fails_at_runtime():
 def test_assigned_never_contains_internal_key(missing):
     result = _eval_expression(_invoke({"f": "z = 3\nz"}))
     assert missing not in result.outputs["assignedVariables"]
+
+
+def test_eval_source_supports_multiline_trailing_expression():
+    result = _eval_expression(_invoke({"f": "x = 2\n[\n  x,\n  x * 3,\n]"}))
+    assert result.status == "success", result.error
+    assert result.outputs["values"]["f"] == [2, 6]
+
+
+def test_eval_expression_captures_inplace_container_mutation():
+    variables = {"items": ["a"]}
+    result = _eval_expression(_invoke({"f": "items.append('b')\nlen(items)"}, variables=variables))
+    assert result.status == "success", result.error
+    assert result.outputs["values"]["f"] == 2
+    assert result.outputs["assignedVariables"]["items"] == ["a", "b"]
+    assert variables["items"] == ["a"]
+
+
+def test_rename_python_skips_attribute_and_kwarg_names():
+    from rpa_core.model.ref_rename import rename_python
+
+    rewritten = rename_python("foo.bar(bar=bar)", {"bar": "baz"})
+    assert rewritten is not None
+    source, count = rewritten
+    assert count == 1
+    assert source == "foo.bar(bar=baz)"
+
+
+def test_python_expr_reads_builtin_scopes_without_polluting_assigned_variables():
+    """Py 模式可读 inputs / loop / steps / error 内置作用域（含点号与下标），且不回写为流程变量。"""
+    builtins = {
+        "inputs": {"who": "world"},
+        "loop": {"row": {"name": "alice"}, "index": 1},
+        "steps": {"n1": {"outputs": {"count": 7}}},
+        "error": {"code": "BOOM", "message": "failed"},
+    }
+    expr = (
+        'f"{inputs.who}:{loop.row.name}:{loop[\'index\']}'
+        ':{steps.n1.outputs.count}:{error.message}"'
+    )
+    result = _eval_expression(
+        _invoke(
+            {
+                "text": expr,
+                "row": "saved = loop.row.name\nloop.index + 10",
+            },
+            builtins=builtins,
+        )
+    )
+    assert result.status == "success", result.error
+    assert result.outputs["values"] == {"text": "world:alice:1:7:failed", "row": 11}
+    assert result.outputs["assignedVariables"] == {"saved": "alice"}
+
+
+def test_python_variables_take_precedence_over_builtin_scopes():
+    """与内置作用域同名时，用户流程变量优先覆盖（与 fx/${} _lookup 同口径）。"""
+    result = _eval_expression(
+        _invoke(
+            {"text": "loop + 1"},
+            variables={"loop": 99},
+            builtins={"loop": {"index": 0}},
+        )
+    )
+    assert result.status == "success", result.error
+    assert result.outputs["values"] == {"text": 100}
+
+
+def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
+    """端到端：forEach 内读取 loop / inputs / try-catch error，以及 integer 参数用 fx 纯标签保留整数。"""
+    catalog = load_catalog(COMMANDS)
+    workflow = {
+        "id": "fx-typed-and-py-builtins",
+        "name": "fx-typed-and-py-builtins",
+        "inputs": {"take": 2},
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "lim",
+                    "command": "data.limit",
+                    "with": {"items": [10, 20, 30], "count": "[inputs.take]"},
+                    "_exprModes": {"count": "fx"},
+                    "output_aliases": {"items": "topItems"},
+                },
+                {
+                    "type": "forEach",
+                    "id": "loop1",
+                    "items": "${topItems}",
+                    "item_var": "row",
+                    "children": [
+                        {
+                            "type": "action",
+                            "id": "w1",
+                            "command": "data.writeText",
+                            "with": {
+                                "workspace": str(tmp_path),
+                                "path": "row_[loop.row].txt",
+                                "text": 'f"{inputs.take}:{loop.index}:{loop.row}"',
+                            },
+                            "_exprModes": {"path": "fx", "text": "python"},
+                        }
+                    ],
+                },
+                {
+                    "type": "try",
+                    "id": "try1",
+                    "children": [
+                        {
+                            "type": "action",
+                            "id": "bad",
+                            "command": "data.readText",
+                            "with": {"workspace": str(tmp_path), "path": "missing.txt"},
+                        }
+                    ],
+                    "catch": [
+                        {
+                            "type": "action",
+                            "id": "werr",
+                            "command": "data.writeText",
+                            "with": {
+                                "workspace": str(tmp_path),
+                                "path": "err.txt",
+                                "text": 'f"{error.code}:{error.message}"',
+                            },
+                            "_exprModes": {"text": "python"},
+                        }
+                    ],
+                },
+            ],
+        },
+    }
+    plan = WorkflowCompiler(catalog).compile(
+        Workflow.model_validate(workflow), {"workspace.read", "workspace.write"}
+    )
+
+    async def run():
+        runner = Orchestrator(
+            catalog, ExecutorRegistry({"python.worker": PythonWorkerExecutor()}), tmp_path / "runs"
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "succeeded", result.error
+    assert (tmp_path / "row_10.txt").read_text(encoding="utf-8") == "2:0:10"
+    assert (tmp_path / "row_20.txt").read_text(encoding="utf-8") == "2:1:20"
+    err_text = (tmp_path / "err.txt").read_text(encoding="utf-8")
+    assert err_text.startswith("INVALID_INPUT:")
+
+
+def test_loop_index_compiles_in_fx_and_plain_modes_inside_foreach_only(tmp_path):
+    """loop.index 在 forEach 内可编译运行（${} 与 [fx]），在循环外必须编译失败。"""
+    from rpa_core.compiler.compiler import WorkflowCompileError
+
+    catalog = load_catalog(COMMANDS)
+    good_flow = {
+        "id": "loop-index-ok",
+        "name": "loop-index-ok",
+        "root": {
+            "type": "forEach",
+            "id": "loop1",
+            "items": ["x", "y"],
+            "item_var": "row",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "s1",
+                    "command": "data.setVar",
+                    "with": {"varName": "curIdx", "value": "${loop.index}"},
+                },
+                {
+                    "type": "action",
+                    "id": "w1",
+                    "command": "data.writeText",
+                    "with": {
+                        "workspace": str(tmp_path),
+                        "path": "idx_[loop.index].txt",
+                        "text": "[curIdx]",
+                    },
+                    "_exprModes": {"path": "fx", "text": "fx"},
+                },
+            ],
+        },
+    }
+    plan = WorkflowCompiler(catalog).compile(
+        Workflow.model_validate(good_flow), {"workspace.write"}
+    )
+
+    async def run():
+        runner = Orchestrator(
+            catalog, ExecutorRegistry({"python.worker": PythonWorkerExecutor()}), tmp_path / "runs"
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "succeeded", result.error
+    assert (tmp_path / "idx_0.txt").read_text(encoding="utf-8") == "0"
+    assert (tmp_path / "idx_1.txt").read_text(encoding="utf-8") == "1"
+
+    bad_flow = {
+        "id": "loop-index-outside",
+        "name": "loop-index-outside",
+        "root": {
+            "type": "action",
+            "id": "w1",
+            "command": "data.log",
+            "with": {"message": "${loop.index}"},
+        },
+    }
+    with pytest.raises(WorkflowCompileError, match="loop\\.index"):
+        WorkflowCompiler(catalog).compile(Workflow.model_validate(bad_flow), set())

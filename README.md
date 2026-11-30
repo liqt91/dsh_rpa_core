@@ -46,22 +46,23 @@ FastAPI、数据库、React UI、DSH 插件、MCP、调度器、安装器、分�
 | M14 浏览器捕获（bsk 单扩展 + 桌面 hover/hybrid） | done | 执行与登录态捕获三通道分工，见 `.harness/tasks/M14-extension.md` |
 | M52 选择器顾问 | **active** | 当前在做的里程碑，见 `.harness/tasks/M52-selector-advisor.md` |
 
-M15 之后的里程碑不在这里逐一列，状态事实源是 `.harness/project_state.json` 与 `.harness/PROGRESS.md`；完整计划与后续项见 `.harness/tasks/BACKLOG.md`。命令目录当前共 89 条 manifest：`browser.*`(32)、`data.*`(17)、`desktop.*`(UIA, 17)、`desktop.win32.*`(19)、`ocr.*`(3)、`workflow.*`(1)。给 agent 的视图按语义合并为 80 条，用 `rpa-core catalog --view agent` 现取，别照抄这里的分组数。
+M15 之后的里程碑不在这里逐一列，状态事实源是 `.harness/project_state.json` 与 `.harness/PROGRESS.md`；完整计划与后续项见 `.harness/tasks/BACKLOG.md`。命令目录按 `commands/**/*.json` 实时加载，使用 `rpa-core catalog` 与 `rpa-core catalog --view agent` 现取最新清单，不在此硬编码命令数量。
 
 ## 仓库布局
 
 ```text
 rpa_core/
 ├─ src/rpa_core/
-│  ├─ cli.py                  # validate / run / resume / devserver
+│  ├─ cli.py                  # validate / run / resume / catalog / capture / elements / env-status
 │  ├─ catalog/                # 命令目录加载（不可变快照 + digest）
 │  ├─ compiler/               # 静态编译：引用/能力/unsafe-retry → ExecutionPlan
 │  ├─ runtime/                # orchestrator、checkpoint、事件、resolver、恢复
 │  ├─ executors/              # browser.extension（扩展单通道）/ desktop.uia / desktop.win32
-│  ├─ workers/                # python.worker 子进程（隔离用户代码）
+│  ├─ workers/                # python.worker / ocr_worker / ext_bridge 子进程（隔离用户代码）
 │  ├─ model/                  # workflow / command / runtime / capture / desktop 类型
-│  ├─ capture/                # 桌面 UIA hit-test、浏览器 picker 注入
-│  └─ devserver/              # 设计期 HTTP 服务 + 静态编辑器（见 docs/devserver.md）
+│  ├─ capture/                # 桌面 UIA hit-test、浏览器 picker 注入、视觉模板匹配
+│  └─ capture_kit/            # 原生捕获浮窗/编辑对话框语义与编辑面能力
+├─ apps/editor/               # PPX 桌面编辑器（ADR 0021 转正主形态，经 RPC 薄层消费能力层）
 ├─ commands/                  # 命令 manifest（JSON，id 如 browser.navigate / desktop.win32.click）
 ├─ workflows/                 # 每流程一个目录 <流程名>/workflow.json（可入版本库），
 │                             #   捕获元素作为流程资产存 <流程名>/elements/*.json
@@ -122,7 +123,7 @@ AST 节点：`sequence` / `action` / `if` / `forEach` / `try` / `return`。
 ## 快速开始
 
 ```powershell
-uv sync --all-groups
+uv sync --all-groups --extra gui
 
 # CLI 试跑确定性示例
 uv run python -m rpa_core.cli run examples/search-and-save/workflow.json
@@ -143,10 +144,9 @@ uv run python -m rpa_core.cli resume   workflow.json --run-id <run_id> [--allow-
 uv run python -m rpa_core.cli catalog                                   # 命令目录 digest + 清单
 uv run python -m rpa_core.cli capture browser|desktop [选项] [--save-as 名 --flow 流程]   # 交互捕获
 uv run python -m rpa_core.cli elements list|show|verify --flow 流程 [--workflows DIR]      # 元素资产
-uv run python -m rpa_core.cli devserver [--port 8765] [--workflows DIR]
 ```
 
-- CLI 与 devserver 同为能力层薄通道（ADR 0006 §6 通道对齐）：catalog/capture/elements 两通道同权。
+- CLI 与编辑端同为能力层薄通道（ADR 0006 §6 / ADR 0021）：catalog/capture/elements 共用同一套能力内核。
 - `capture` 为一次性会话：启动 → 阻塞等待用户手势（extension：⌘/Ctrl+Click 或右键；desktop：热键 F9）→ 打印描述符 JSON → 可选 `--save-as --flow` 落库到 `workflows/<流程>/elements/`。`--click-css` 供自动化验收合成 Ctrl+Click。
 - `resume` 需 `--run-id`（见该 run 的 `result.json`），`indeterminate` 终态的人工续跑需 `--allow-indeterminate`。
 - 运行证据落 `<artifacts>/<run_id>/`：`result.json`（终态结果）、`events.jsonl`（追加事件流）、`checkpoint.json`（边界进度）。
@@ -170,25 +170,11 @@ result = await orchestrator.run(plan, inputs={...})           # 4) await 到 Run
 
 细节（executor 选择、artifacts 约定、状态机消费指引、pause/resume）见 `docs/api-usage.md`，可运行示例 `examples/api-usage/run_workflow.py`。
 
-### 3) 可视化编辑器 + 元素捕获（设计期 dev server）
+### 3) 可视化编辑器（PPX 桌面窗口：`apps/editor`）
 
-```powershell
-uv run python -m rpa_core.cli devserver
-# 浏览器打开 http://127.0.0.1:8765/
-```
+> 说明：早期的 Web devserver 已按 ADR 0016 / ADR 0021 退役（原手册保留于 `docs/devserver.md` 作历史参考）；当前图形编辑窗口位于 `apps/editor/`，也可通过下述 AI agent 技能入口使用或安装便携窗口。
 
-编辑器：左侧命令面板点/拖入节点 → 画布编辑（拖拽、多选、复制粘贴、撤销重做、控制节点表单）→ 右侧属性表单（`selector` 字段旁「捕获」按钮可开浏览器点选回填）→ 编译回显 `errors[]` → 保存/打开 workflow。
-
-元素捕获（M10，`docs/devserver.md` 有 PowerShell 全流程）：
-
-- 桌面：`POST /api/capture/desktop/start` → 鼠标移到目标控件按 F9 → `pick`（`saveAs` + `flow` 存入当前流程元素资产）。
-- 浏览器：`persistent`（专用持久 profile，登录一次后 cookies 保留）或 `user-browser`（复用日常 Chrome/Edge 登录态，chrome-inspect-ws）。
-
-元素库（M13 + 流程目录）：编辑器元素库面板显示**当前流程**（文件名框）的元素资产 `workflows/<流程名>/elements/` → 浏览/插入到选中节点字段 → 结构校验（verify）→ 删除；端点嵌套于流程：`/api/workflows/<流程名>/elements[/<元素>[/verify]]`。
-
-运行控制（M18，ADR 0011）：编辑器「▶ 运行」spawn 子进程跑 `rpa-core run`（devserver 进程内无 orchestrator/run 状态，隔离不破）→ 轮询 `/api/runs/{runId}` 状态 + 事件流面板 → 「■ 取消」终止子进程；pause/resume/indeterminate 对话后置。
-
-端点与编辑器用法详见 `docs/devserver.md`。
+编辑器通过 RPC 薄层（`apps/editor/api/api.py`）直接复用能力层与捕获编辑核：左侧命令面板点/拖入节点 → 画布编辑（结构树、控制节点分支、`if`/`forEach`/`try`/`return`）→ 右侧/浮层参数表单（fx 变量标签 / Python 表达式、元素引用与捕获校验）→ 编译回显与运行控制。
 
 ## 装进 AI agent（技能分发）
 
@@ -265,7 +251,7 @@ rpa-skill install --force --rpa-core-dir <rpa_core 仓库根>
 
 安装器做四件事：拷目录、探测运行时并写 `runtime.json`、替换 `{{SKILL_DIR}}` /
 `{{PYTHON}}` / `{{RPA_CORE}}` 三个占位符（agent 的 cwd 通常是项目根，相对写
-`scripts/studio.py` 一定找不到）、生成 `skill.json`。
+`<技能目录>/scripts/studio.py` 这类路径才不会因 cwd 变化找不到）、生成 `skill.json`。
 它不跑 postinstall、不写注册表；`--force` 时旧目录挪到同级的 `.rpa-skill-backups/` 并给里面的
 `SKILL.md` 改名 `.replaced` 保留（不删除）——备份不能留在技能扫描目录里，否则宿主会看到两个同名技能。
 
@@ -379,19 +365,17 @@ uv run python .harness/scripts/check_architecture.py   # 架构不变量（py / 
 uv run python .harness/scripts/check_all.py            # 完整门禁：测试 + 架构 + 任务一致性 + 前端一致性脚本
 ```
 
-前端一致性脚本（编辑器纯函数与后端语义共用同一份源码；已并入 `check_all.py`，单独跑亦可）：
+前端纯函数一致性脚本（已全部纳入 `.harness/scripts/check_all.py`，单独跑亦可，示例）：
 
 ```powershell
-node scripts/check_param_groups.mjs     # 参数分组/字段联动判定
-node scripts/check_retry_policy.mjs     # 重试能力判定 vs manifest.retryable（并交叉校验全量 manifest）
+node scripts/check_param_form_ui.mjs    # 参数表单/fx 标签与节点浮层布局
+node scripts/check_verify.mjs           # 元素校验选区与高亮逻辑
 ```
-
-## 文档导航
 
 | 文档 | 内容 |
 |---|---|
 | `docs/api-usage.md` | 进程内 API 使用契约 v1（四步模式 / 状态机 / 证据） |
-| `docs/devserver.md` | dev server 手册：启动、端点速查、编辑器、元素捕获全流程 |
+| `docs/devserver.md` | [历史归档] 原 dev server 手册 |
 | `docs/editor-design.md` | 编辑器视觉设计（中文层、i18n、术语表） |
 | `docs/manifest-param-config.md` | manifest 参数配置能力审计：现有配置全景 + 缺口清单 + 建议关键字草案 |
 | `docs/capture-transport.md` | 浏览器捕获传输方案与降级链 |

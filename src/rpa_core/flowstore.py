@@ -1,10 +1,11 @@
-import csv
-import io
 import json
 import os
 import re
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+
+from rpa_core.model.table import rows_to_csv as _rows_to_csv
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 
@@ -24,8 +25,15 @@ class WorkflowNotFoundError(WorkflowStoreError):
 class WorkflowStore:
     """平铺存储：<root>/<name>.json（元素资产、平铺文件场景）。"""
 
-    def __init__(self, root: Path, *, create: bool = True):
+    def __init__(
+        self,
+        root: Path,
+        *,
+        create: bool = True,
+        name_validator: Callable[[str], bool] | None = None,
+    ):
         self._root = root.resolve()
+        self._name_validator = name_validator
         if create:
             self._root.mkdir(parents=True, exist_ok=True)
 
@@ -73,7 +81,12 @@ class WorkflowStore:
         return len(encoded)
 
     def _resolve(self, name: str) -> Path:
-        if not _NAME.fullmatch(name):
+        valid = (
+            self._name_validator(name)
+            if self._name_validator is not None
+            else bool(_NAME.fullmatch(name))
+        )
+        if not valid:
             raise WorkflowNameError(f"invalid workflow name: {name!r}")
         path = (self._root / f"{name}.json").resolve()
         if path.parent != self._root:
@@ -175,8 +188,11 @@ class WorkflowDirStore(WorkflowStore):
         if not (source / "workflow.json").is_file():
             raise WorkflowNotFoundError(f"workflow not found: {name}")
         target = Path(target_dir)
-        if target.exists() and any(target.iterdir()):
-            raise WorkflowStoreError(f"target directory is not empty: {target}")
+        if target.exists():
+            if not target.is_dir():
+                raise WorkflowStoreError(f"target path is not a directory: {target}")
+            if any(target.iterdir()):
+                raise WorkflowStoreError(f"target directory is not empty: {target}")
         shutil.copytree(source, target, dirs_exist_ok=True)
         return target
 
@@ -248,33 +264,10 @@ class TableStore:
         return document
 
     def to_csv_bytes(self, flow: str) -> bytes:
-        """按列顺序导出 CSV（utf-8-sig 带 BOM）。
-
-        运行时序列化在 workers/data_table.py 独立实现；此处为编辑器导出在
-        devserver 侧自含实现（devserver 隔离禁列表禁止 import workers）。
-        """
+        """按列顺序导出 CSV（utf-8-sig 带 BOM），复用 model.table 单一实现。"""
         return table_to_csv(self.read(flow))
 
 
 def table_to_csv(document: dict) -> bytes:
     """把表对象序列化为 CSV 字节（utf-8-sig）。列顺序按 columns，行按列 key。"""
-    columns = document.get("columns") or []
-    rows = document.get("rows") or []
-    keys = [str(col.get("key", col.get("label", ""))) for col in columns]
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    if keys:
-        writer.writerow(
-            [str(col.get("label", key)) for key, col in zip(keys, columns, strict=True)]
-        )
-    for row in rows:
-        writer.writerow([_table_csv_cell(row.get(key)) for key in keys])
-    return buffer.getvalue().encode("utf-8-sig")
-
-
-def _table_csv_cell(value) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=False)
-    return str(value)
+    return _rows_to_csv(document.get("columns") or [], document.get("rows") or [])

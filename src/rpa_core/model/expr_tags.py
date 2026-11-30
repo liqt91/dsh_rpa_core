@@ -18,7 +18,10 @@ import re
 from typing import Any
 
 TAG_PATTERN = r"\[([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\]"
-_TAG = re.compile(TAG_PATTERN)
+_TAG = re.compile(TAG_PATTERN, re.ASCII)
+
+REFERENCE_PATTERN = r"^\$\{([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\}$"
+REFERENCE_RE = re.compile(REFERENCE_PATTERN, re.ASCII)
 
 
 def has_tags(value: Any) -> bool:

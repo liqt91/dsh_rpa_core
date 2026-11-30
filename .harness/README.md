@@ -42,7 +42,7 @@
 1. `pytest`
 2. `ruff check .`
 3. `check_architecture.py` / `check_tasks.py` / `check_docs.py` / `check_ledger.py` / `check_param_consumption.py` / `check_error_contract.py` / `check_command_matrix.py`
-4. 前端纯函数切片 `scripts/check_*.mjs`（在**仓库根 `scripts/`**，不是本目录；无 node 时跳过）
+4. 前端纯函数切片 `scripts/check_*.mjs`（在**仓库根 `scripts/`**，不是本目录；必须具备 `node`，缺失或文件不存在一律硬失败）
    —— **名目以 `check_all.py` 的 `PURE_FUNCTION_SCRIPTS` 为准**，个数不在此写死
 
 ### 日常跑什么 / 提交前跑什么

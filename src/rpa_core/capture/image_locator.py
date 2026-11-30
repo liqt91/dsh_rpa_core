@@ -97,7 +97,7 @@ def _default_matcher() -> TemplateMatcher | None:
 
 
 def _default_detector() -> TextDetector | None:
-    """生产文本检测器：复用 ocr_worker.detect（ddddocr det 出框）。"""
+    """生产文本检测器：复用 ocr_worker.detect（出框）+ ocr_worker.recognize（补字）。"""
     try:
         from rpa_core.workers import ocr_worker
     except ImportError:
@@ -105,7 +105,42 @@ def _default_detector() -> TextDetector | None:
 
     class _DdddocrDetector:
         def boxes(self, screen: bytes) -> list[dict[str, Any]]:
-            return ocr_worker.detect(screen)["boxes"]
+            raw_boxes = list(ocr_worker.detect(screen)["boxes"])
+            if not raw_boxes or all("text" in item for item in raw_boxes):
+                return raw_boxes
+            try:
+                import io
+
+                from PIL import Image
+
+                img = Image.open(io.BytesIO(screen))
+            except Exception:
+                return raw_boxes
+            enriched: list[dict[str, Any]] = []
+            for box in raw_boxes:
+                item = dict(box)
+                if "text" not in item:
+                    x = max(0, int(item.get("x", 0)))
+                    y = max(0, int(item.get("y", 0)))
+                    w = int(item.get("width", 0))
+                    h = int(item.get("height", 0))
+                    if w > 0 and h > 0:
+                        buf = io.BytesIO()
+                        img.crop((x, y, x + w, y + h)).save(buf, format="PNG")
+                        try:
+                            rec = ocr_worker.recognize(
+                                buf.getvalue(),
+                                model_path="",
+                                charset_range="",
+                                with_probability=True,
+                            )
+                            item["text"] = str(rec.get("text", ""))
+                            if rec.get("confidence") is not None:
+                                item["confidence"] = rec["confidence"]
+                        except Exception:
+                            item["text"] = ""
+                enriched.append(item)
+            return enriched
 
     return _DdddocrDetector()
 
@@ -270,7 +305,6 @@ def locate_by_text(
     if not keyword or not keyword.strip():
         raise ImageLocatorError("keyword must not be empty")
     ox, oy = _window_origin(shot)
-    _screen_png(shot)  # type: ignore[arg-type]  # 校验截图可用（结果由 detector 消费）
 
     impl = detector or _default_detector()
     if impl is None:

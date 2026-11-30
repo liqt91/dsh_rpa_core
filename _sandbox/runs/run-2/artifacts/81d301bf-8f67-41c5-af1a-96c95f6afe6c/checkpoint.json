@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "workflowId": "xiaohongshu",
+  "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d",
+  "completedSteps": [
+    "root/n1",
+    "root/n3"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "n1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "2609ca93-4273-4fdb-bc6c-cfc54deeee19",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+          "browserType": "chrome",
+          "tabId": "2039101426"
+        },
+        "effects": [
+          {
+            "effectId": "cda9c8abb698551b0a36e01d5a2e919176894685d927f369e15cc2e33acbc0f7",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:2609ca93-4273-4fdb-bc6c-cfc54deeee19",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039101426",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 8065,
+          "extension": {
+            "roundTrips": 14,
+            "ops": 1,
+            "statusProbes": 13,
+            "retries": 0,
+            "channelMs": 3906.6,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 8065.1,
+            "channelShare": 0.484
+          }
+        }
+      },
+      "n3": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "2609ca93-4273-4fdb-bc6c-cfc54deeee19"
+        },
+        "effects": [
+          {
+            "effectId": "4a88bd59e9abd494931c315ee948a61c84a0e77a54d277b41f29f335d721c59e",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:2609ca93-4273-4fdb-bc6c-cfc54deeee19:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 249.3,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1462.0,
+            "channelShare": 0.171
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xiaohongshu",
+    "catalogDigest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

@@ -1,0 +1,475 @@
+{
+  "run_id": "9ba40d27-1bac-40d5-9ac0-cb86c9f23a91",
+  "workflow_id": "xhs-click-probe",
+  "status": "failed",
+  "started_at": "2026-11-24T02:54:27.381390Z",
+  "ended_at": "2026-11-24T02:54:36.745040Z",
+  "outputs": {
+    "d1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+        "browserType": "chrome",
+        "tabId": "2039104679"
+      },
+      "effects": [
+        {
+          "effectId": "b6ce35221cadebccad1d6ec3fe02e45f7cb8cef05317a591679df4395b8dc034",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039104679",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 5366,
+        "extension": {
+          "roundTrips": 8,
+          "ops": 1,
+          "statusProbes": 7,
+          "retries": 0,
+          "channelMs": 3713.8,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 5366.8,
+          "channelShare": 0.692
+        }
+      }
+    },
+    "d2": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57"
+      },
+      "effects": [
+        {
+          "effectId": "8621804bbc2900c4211e23237aeb79b3f9b68fe68581b7d6c742f55d8870bdfa",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 201.6,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1718.6,
+          "channelShare": 0.117
+        }
+      }
+    },
+    "d3": {
+      "value": {
+        "ok": true,
+        "rect": {
+          "h": 40,
+          "w": 84,
+          "x": 1149,
+          "y": 116
+        },
+        "viewport": {
+          "h": 727,
+          "w": 1257
+        }
+      },
+      "outputs": {
+        "result": {
+          "ok": true,
+          "rect": {
+            "h": 40,
+            "w": 84,
+            "x": 1149,
+            "y": 116
+          },
+          "viewport": {
+            "h": 727,
+            "w": 1257
+          }
+        },
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57"
+      },
+      "effects": [
+        {
+          "effectId": "fea8c4fd0b96b4790d46d6c8543190f3394539758e7b5c78c1600cf530c597bd",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57:script",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "executeScript"
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 5.7,
+          "byOp": {
+            "page.eval": 1
+          },
+          "stepMs": 6.9,
+          "channelShare": 0.826
+        }
+      }
+    },
+    "d4": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57"
+      },
+      "effects": [
+        {
+          "effectId": "5ff49dc99f048e6f51bb5d6399507d2de2c738419e7aee0e02cda1abbfc45b3c",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "click",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 34.5,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 642.7,
+          "channelShare": 0.054
+        }
+      }
+    },
+    "d5": {
+      "value": {
+        "events": [
+          {
+            "button": 0,
+            "t": "doc:mousedown",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5413,
+            "x": 1191,
+            "y": 136
+          },
+          {
+            "button": 0,
+            "t": "mousedown",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5413,
+            "x": 1191,
+            "y": 136
+          },
+          {
+            "button": 0,
+            "t": "doc:mouseup",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5413,
+            "x": 1191,
+            "y": 136
+          },
+          {
+            "button": 0,
+            "t": "mouseup",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5413,
+            "x": 1191,
+            "y": 136
+          },
+          {
+            "button": 0,
+            "t": "doc:click",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5415,
+            "x": 1191,
+            "y": 136
+          },
+          {
+            "button": 0,
+            "t": "click",
+            "target": "DIV.filter",
+            "trusted": false,
+            "ts": 5415,
+            "x": 1191,
+            "y": 136
+          }
+        ],
+        "htmlDelta": 9506,
+        "visiblePanels": [
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-container",
+            "tag": "DIV"
+          },
+          {
+            "cls": "popover-trigger",
+            "tag": "DIV"
+          }
+        ]
+      },
+      "outputs": {
+        "result": {
+          "events": [
+            {
+              "button": 0,
+              "t": "doc:mousedown",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5413,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "mousedown",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5413,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "doc:mouseup",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5413,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "mouseup",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5413,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "doc:click",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5415,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "click",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5415,
+              "x": 1191,
+              "y": 136
+            }
+          ],
+          "htmlDelta": 9506,
+          "visiblePanels": [
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            }
+          ]
+        },
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57"
+      },
+      "effects": [
+        {
+          "effectId": "72f6e93cd13dc4ee7811e29035b879ec96beed4316239303475079d4d08860fa",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57:script",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "executeScript"
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 13.6,
+          "byOp": {
+            "page.eval": 1
+          },
+          "stepMs": 15.6,
+          "channelShare": 0.873
+        }
+      }
+    },
+    "d6": {
+      "value": null,
+      "outputs": {
+        "sessionId": "14529d40-4438-4ba7-a71e-ceb217a46d57",
+        "url": "https://www.xiaohongshu.com/search_result_ai?keyword=%25E4%25B8%259C%25E6%2596%25B9%25E8%25B4%25A2%25E5%25AF%258C&source=web_explore_feed&type=51",
+        "resourceType": "webPage"
+      },
+      "effects": [
+        {
+          "effectId": "cb39f2f1565e75d6f76671e757e372c199eea660d08634e46c851bed6bcc81e5",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:14529d40-4438-4ba7-a71e-ceb217a46d57",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "reload",
+            "transport": "extension",
+            "url": "https://www.xiaohongshu.com/search_result_ai?keyword=%25E4%25B8%259C%25E6%2596%25B9%25E8%25B4%25A2%25E5%25AF%258C&source=web_explore_feed&type=51"
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 865.0,
+          "byOp": {
+            "tabs.history": 1
+          },
+          "stepMs": 866.4,
+          "channelShare": 0.998
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": {
+    "code": "ELEMENT_NOT_FOUND",
+    "message": "Target element did not match",
+    "retryable": false,
+    "details": {
+      "selector": "div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+      "matchedCount": 0,
+      "nodeId": "d7",
+      "commandId": "browser.input",
+      "attempt": 1,
+      "effects": []
+    }
+  },
+  "catalog_digest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca"
+}

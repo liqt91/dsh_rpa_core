@@ -1,0 +1,475 @@
+{
+  "version": 1,
+  "workflowId": "xhs-click-probe",
+  "catalogDigest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca",
+  "completedSteps": [
+    "root/d1",
+    "root/d2",
+    "root/d3",
+    "root/d4",
+    "root/d5",
+    "root/d6"
+  ],
+  "scopes": {
+    "inputs": {},
+    "steps": {
+      "d1": {
+        "value": null,
+        "outputs": {
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47",
+          "url": "https://www.xiaohongshu.com/explore",
+          "resourceType": "webPage",
+          "browserInstance": "08e48648-b894-42d0-8c5f-8cff09233a6d",
+          "browserType": "chrome",
+          "tabId": "2039104814"
+        },
+        "effects": [
+          {
+            "effectId": "36f2686526127a4f99a58c7dc2173b2abf5bfd64e9a6fc10690d5ea5e089edc1",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "navigate",
+              "transport": "extension",
+              "tabId": "2039104814",
+              "url": "https://www.xiaohongshu.com/explore"
+            }
+          }
+        ],
+        "diagnostics": {
+          "durationMs": 4997,
+          "extension": {
+            "roundTrips": 6,
+            "ops": 1,
+            "statusProbes": 5,
+            "retries": 0,
+            "channelMs": 4098.2,
+            "byOp": {
+              "tabs.create": 1
+            },
+            "stepMs": 4997.2,
+            "channelShare": 0.82
+          }
+        }
+      },
+      "d2": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47"
+        },
+        "effects": [
+          {
+            "effectId": "a0db3d6fdb82fc05fd4a146f54bdf68f3aaabc3a566715aca53b4e02abe0f1fe",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "input",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 247.9,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 1754.4,
+            "channelShare": 0.141
+          }
+        }
+      },
+      "d3": {
+        "value": {
+          "ok": true,
+          "rect": {
+            "h": 40,
+            "w": 84,
+            "x": 1149,
+            "y": 116
+          },
+          "viewport": {
+            "h": 727,
+            "w": 1257
+          }
+        },
+        "outputs": {
+          "result": {
+            "ok": true,
+            "rect": {
+              "h": 40,
+              "w": 84,
+              "x": 1149,
+              "y": 116
+            },
+            "viewport": {
+              "h": 727,
+              "w": 1257
+            }
+          },
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47"
+        },
+        "effects": [
+          {
+            "effectId": "4fb1d51ea4871e8d59dfee03a3ef8c47c3dd4c00e6d295d376677c741c3f0ce4",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47:script",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "executeScript"
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 7.3,
+            "byOp": {
+              "page.eval": 1
+            },
+            "stepMs": 8.5,
+            "channelShare": 0.856
+          }
+        }
+      },
+      "d4": {
+        "value": null,
+        "outputs": {
+          "matchedCount": 1,
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47"
+        },
+        "effects": [
+          {
+            "effectId": "da83eec1dcd611bd724b9b486789a645323b0f4a598f95df2a25a58b99ccdc83",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47:selector:div.main-content > div.ai-feeds-page > div.search-layout-wrapper > div.search-layout > div.search-layout__top > div.filter",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "click",
+              "matchedCount": 1
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 33.7,
+            "byOp": {
+              "page.call": 1
+            },
+            "stepMs": 644.7,
+            "channelShare": 0.052
+          }
+        }
+      },
+      "d5": {
+        "value": {
+          "events": [
+            {
+              "button": 0,
+              "t": "doc:mousedown",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5858,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "mousedown",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5858,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "doc:mouseup",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5858,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "mouseup",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5858,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "doc:click",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5861,
+              "x": 1191,
+              "y": 136
+            },
+            {
+              "button": 0,
+              "t": "click",
+              "target": "DIV.filter",
+              "trusted": false,
+              "ts": 5861,
+              "x": 1191,
+              "y": 136
+            }
+          ],
+          "htmlDelta": 9498,
+          "visiblePanels": [
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-container",
+              "tag": "DIV"
+            },
+            {
+              "cls": "popover-trigger",
+              "tag": "DIV"
+            }
+          ]
+        },
+        "outputs": {
+          "result": {
+            "events": [
+              {
+                "button": 0,
+                "t": "doc:mousedown",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5858,
+                "x": 1191,
+                "y": 136
+              },
+              {
+                "button": 0,
+                "t": "mousedown",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5858,
+                "x": 1191,
+                "y": 136
+              },
+              {
+                "button": 0,
+                "t": "doc:mouseup",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5858,
+                "x": 1191,
+                "y": 136
+              },
+              {
+                "button": 0,
+                "t": "mouseup",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5858,
+                "x": 1191,
+                "y": 136
+              },
+              {
+                "button": 0,
+                "t": "doc:click",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5861,
+                "x": 1191,
+                "y": 136
+              },
+              {
+                "button": 0,
+                "t": "click",
+                "target": "DIV.filter",
+                "trusted": false,
+                "ts": 5861,
+                "x": 1191,
+                "y": 136
+              }
+            ],
+            "htmlDelta": 9498,
+            "visiblePanels": [
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-container",
+                "tag": "DIV"
+              },
+              {
+                "cls": "popover-trigger",
+                "tag": "DIV"
+              }
+            ]
+          },
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47"
+        },
+        "effects": [
+          {
+            "effectId": "f4141b07a84f681a0c536952113299b7840af44e22b155c469a2c4c25d35d954",
+            "kind": "unsafe-write",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47:script",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "executeScript"
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 3,
+            "ops": 1,
+            "statusProbes": 2,
+            "retries": 0,
+            "channelMs": 13.7,
+            "byOp": {
+              "page.eval": 1
+            },
+            "stepMs": 16.2,
+            "channelShare": 0.841
+          }
+        }
+      },
+      "d6": {
+        "value": null,
+        "outputs": {
+          "sessionId": "63f057db-1f95-46b8-86ab-25b5dd929a47",
+          "url": "https://www.xiaohongshu.com/search_result_ai?keyword=%25E4%25B8%259C%25E6%2596%25B9%25E8%25B4%25A2%25E5%25AF%258C&source=web_explore_feed&type=51",
+          "resourceType": "webPage"
+        },
+        "effects": [
+          {
+            "effectId": "e4d4f8783187681480d83971dfa3f0d27897c8d3eaab9ad40d54384bc372a6ff",
+            "kind": "session",
+            "status": "committed",
+            "resource": "browser.session:63f057db-1f95-46b8-86ab-25b5dd929a47",
+            "idempotencyKey": null,
+            "details": {
+              "operation": "reload",
+              "transport": "extension",
+              "url": "https://www.xiaohongshu.com/search_result_ai?keyword=%25E4%25B8%259C%25E6%2596%25B9%25E8%25B4%25A2%25E5%25AF%258C&source=web_explore_feed&type=51"
+            }
+          }
+        ],
+        "diagnostics": {
+          "extension": {
+            "roundTrips": 1,
+            "ops": 1,
+            "statusProbes": 0,
+            "retries": 0,
+            "channelMs": 1075.9,
+            "byOp": {
+              "tabs.history": 1
+            },
+            "stepMs": 1078.3,
+            "channelShare": 0.998
+          }
+        }
+      }
+    },
+    "loop": {},
+    "workflowId": "xhs-click-probe",
+    "catalogDigest": "d80a3b788e7b8f7734f58b20e9dbd9b58be21f2f447af5499fcacc12e0569eca"
+  },
+  "returnValue": null,
+  "breakpoints": [],
+  "consumedBreakpoints": []
+}

@@ -25,7 +25,8 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页对象（留空默认作用于当前激活网页）"
       },
       "position": {
         "type": "string",
@@ -58,7 +59,8 @@
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或滚动完成超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false,

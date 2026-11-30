@@ -970,7 +970,8 @@ class ElementEditDialog:
             )
             win32gui.SendMessage(box, win32con.BM_SETCHECK, 1 if state["on"] else 0, 0)
             win32gui.EnableWindow(box, level_on)
-            self._control(hwnd, "STATIC", label, 0, 338, y + 3, 52, 20, base + 1)
+            label_hwnd = self._control(hwnd, "STATIC", label, 0, 338, y + 3, 52, 20, base + 1)
+            self._attr_controls.append(label_hwnd)
             if has_mode:
                 combo = self._control(
                     hwnd, "COMBOBOX", "",
@@ -1190,7 +1191,8 @@ class ElementEditDialog:
             elif not node_on:
                 label += "（该层未参与定位）"
             # 标签列放宽，容纳「（该层未参与定位）」这类状态后缀，不再被截半截
-            self._control(hwnd, "STATIC", label, 0, 448, y + 3, 150, 20, base + 1)
+            label_hwnd = self._control(hwnd, "STATIC", label, 0, 448, y + 3, 150, 20, base + 1)
+            self._desktop_attr_controls.append(label_hwnd)
             combo = self._control(
                 hwnd, "COMBOBOX", "",
                 win32con.CBS_DROPDOWNLIST | win32con.WS_VSCROLL,

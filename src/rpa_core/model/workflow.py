@@ -83,6 +83,30 @@ class ForEachNode(NodeBase):
     children: list["WorkflowNode"]
 
 
+class ForRangeNode(NodeBase):
+    type: Literal["forRange"] = "forRange"
+    start: Any = 0
+    end: Any = 10
+    step: Any = 1
+    item_var: str = Field(default="i", pattern=r"^[A-Za-z_]\w*$")
+    children: list["WorkflowNode"] = Field(default_factory=list)
+
+
+class WhileNode(NodeBase):
+    type: Literal["while"] = "while"
+    condition: Condition
+    max_iterations: int = Field(default=1000, ge=1, le=100000)
+    children: list["WorkflowNode"] = Field(default_factory=list)
+
+
+class BreakNode(NodeBase):
+    type: Literal["break"] = "break"
+
+
+class ContinueNode(NodeBase):
+    type: Literal["continue"] = "continue"
+
+
 class TryNode(NodeBase):
     type: Literal["try"] = "try"
     children: list["WorkflowNode"]
@@ -96,7 +120,16 @@ class ReturnNode(NodeBase):
 
 
 type WorkflowNode = Annotated[
-    ActionNode | SequenceNode | IfNode | ForEachNode | TryNode | ReturnNode,
+    ActionNode
+    | SequenceNode
+    | IfNode
+    | ForEachNode
+    | ForRangeNode
+    | WhileNode
+    | BreakNode
+    | ContinueNode
+    | TryNode
+    | ReturnNode,
     Field(discriminator="type"),
 ]
 
@@ -115,5 +148,7 @@ class Workflow(BaseModel):
 SequenceNode.model_rebuild()
 IfNode.model_rebuild()
 ForEachNode.model_rebuild()
+ForRangeNode.model_rebuild()
+WhileNode.model_rebuild()
 TryNode.model_rebuild()
 Workflow.model_rebuild()

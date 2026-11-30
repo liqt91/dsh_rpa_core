@@ -20,13 +20,12 @@
   "input_schema": {
     "type": "object",
     "required": [
-      "sessionId",
-      "selector",
-      "targetSelector"
+      "selector"
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页对象（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
@@ -36,11 +35,23 @@
       "targetSelector": {
         "type": "string",
         "minLength": 1,
-        "description": "拖拽目标位置元素"
+        "x-fx": true,
+        "description": "拖拽目标位置元素（可选；留空时按横向/纵向像素偏移拖拽）"
+      },
+      "offsetX": {
+        "type": "number",
+        "description": "横向像素偏移（相对终点或起点的水平移动像素，常用于滑块拖拽）",
+        "default": 0
+      },
+      "offsetY": {
+        "type": "number",
+        "description": "纵向像素偏移（相对终点或起点的垂直移动像素）",
+        "default": 0
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或拖拽完成超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false
@@ -71,6 +82,7 @@
     }
   },
   "errors": [
+    "INVALID_INPUT",
     "ELEMENT_NOT_FOUND",
     "SESSION_NOT_FOUND",
     "TIMEOUT",

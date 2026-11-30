@@ -1,0 +1,155 @@
+{
+  "run_id": "54d617aa-aa34-414b-b907-e5afb03a200f",
+  "workflow_id": "xiaohongshu",
+  "status": "succeeded",
+  "started_at": "2026-11-19T06:09:49.139732Z",
+  "ended_at": "2026-11-19T06:09:54.746832Z",
+  "outputs": {
+    "n1": {
+      "value": null,
+      "outputs": {
+        "sessionId": "66851e80-a098-42c9-8dbe-4f0873b81fb1",
+        "url": "https://www.xiaohongshu.com/explore",
+        "resourceType": "webPage",
+        "browserInstance": "36f630e3-b8fb-4e28-9c87-73b6ec8258a1",
+        "browserType": "chrome",
+        "tabId": "2039101846"
+      },
+      "effects": [
+        {
+          "effectId": "7f167a3d6a9acafc04e5d8c6635bc2515f1b818e4a06c9a8ae72cb8a21ae78d6",
+          "kind": "session",
+          "status": "committed",
+          "resource": "browser.session:66851e80-a098-42c9-8dbe-4f0873b81fb1",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "navigate",
+            "transport": "extension",
+            "tabId": "2039101846",
+            "url": "https://www.xiaohongshu.com/explore"
+          }
+        }
+      ],
+      "diagnostics": {
+        "durationMs": 4080,
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 4077.5,
+          "byOp": {
+            "tabs.create": 1
+          },
+          "stepMs": 4080.2,
+          "channelShare": 0.999
+        }
+      }
+    },
+    "n3": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "66851e80-a098-42c9-8dbe-4f0873b81fb1"
+      },
+      "effects": [
+        {
+          "effectId": "cdc5adfb3373fe974b5b4d4412b1b2d69167ae153037f3934ea094ffd9b0546c",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:66851e80-a098-42c9-8dbe-4f0873b81fb1:selector:div.feeds-content > div.search-area > div.input-box #search-input-in-feeds",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "input",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 3,
+          "ops": 1,
+          "statusProbes": 2,
+          "retries": 0,
+          "channelMs": 196.0,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 1409.5,
+          "channelShare": 0.139
+        }
+      }
+    },
+    "n2": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1
+      },
+      "effects": [
+        {
+          "effectId": "6a02b025e5ad38586d8bcd060ec9b6af5b9bdf63822bc145700f0bd908749326",
+          "kind": "read",
+          "status": "committed",
+          "resource": "browser.session:66851e80-a098-42c9-8dbe-4f0873b81fb1:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "waitFor",
+            "state": "visible",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 7.7,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 9.1,
+          "channelShare": 0.855
+        }
+      }
+    },
+    "n4": {
+      "value": null,
+      "outputs": {
+        "matchedCount": 1,
+        "sessionId": "66851e80-a098-42c9-8dbe-4f0873b81fb1"
+      },
+      "effects": [
+        {
+          "effectId": "794724eb73ea8d02c952249ed079f044f2ff4ae3f78a50649900361bbf973309",
+          "kind": "unsafe-write",
+          "status": "committed",
+          "resource": "browser.session:66851e80-a098-42c9-8dbe-4f0873b81fb1:selector:div.ai-feeds-page > div.ai-chat-section > div.ai-chat-inner > div.xhs-ai-chat-header > button.xhs-ai-chat-header__close > svg",
+          "idempotencyKey": null,
+          "details": {
+            "operation": "click",
+            "matchedCount": 1
+          }
+        }
+      ],
+      "diagnostics": {
+        "extension": {
+          "roundTrips": 1,
+          "ops": 1,
+          "statusProbes": 0,
+          "retries": 0,
+          "channelMs": 27.7,
+          "byOp": {
+            "page.call": 1
+          },
+          "stepMs": 29.4,
+          "channelShare": 0.942
+        }
+      }
+    }
+  },
+  "return_value": null,
+  "error": null,
+  "catalog_digest": "627b8dcfca30350344792d62a95a24de919763349383c5cf91571a754b58b40d"
+}

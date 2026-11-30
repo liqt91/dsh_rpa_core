@@ -41,7 +41,7 @@ from typing import Any
 
 # 与 compiler._REFERENCE 的标识符段同口径：字母/下划线开头，后接字母数字下划线。
 # **不含点号**——点号是引用路径的分隔符，见模块 docstring。
-INPUT_NAME_PATTERN = re.compile(r"^[A-Za-z_]\w*$")
+INPUT_NAME_PATTERN = re.compile(r"^[A-Za-z_]\w*$", re.ASCII)
 
 # 与 compiler._RESERVED_ALIAS_ROOTS 同口径（内置作用域根名，占用会产生歧义/遮蔽）
 RESERVED_INPUT_NAMES = frozenset({"inputs", "steps", "loop"})
@@ -161,7 +161,13 @@ def validate_declaration(declaration: dict[str, Any] | None) -> None:
         return
     entries: list[InputEntry] = []
     for name, default in declaration.items():
-        text = "" if default is None else json.dumps(default, ensure_ascii=False, sort_keys=True)
+        if default is None:
+            text = ""
+        else:
+            try:
+                text = json.dumps(default, ensure_ascii=False, sort_keys=True)
+            except (TypeError, ValueError) as exc:
+                raise InputDeclarationError(f"输入参数 {name!r} 默认值无法序列化为 JSON：{exc}") from exc
         entries.append(InputEntry(name=str(name), json_text=text))
     # 名称重复在 dict 形状下不可能出现，但名称合法性与默认值可序列化仍要查
     problems: list[str] = []

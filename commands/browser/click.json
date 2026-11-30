@@ -24,15 +24,18 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "要点击的网页元素"
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素出现或操作完成的超时时间（毫秒，默认 30000）"
       },
       "clickType": {
         "type": "string",
@@ -104,7 +107,7 @@
           "dom": "页面内合成事件",
           "cdp": "调试协议真事件"
         },
-        "description": "点击事件的注入通道。dom=扩展在页面内 dispatchEvent 派发合成事件（isTrusted=false，最快，但页面能识别出事件不是人点的）；cdp=经 chrome.debugger 的 Input.dispatchMouseEvent 由浏览器自己生成事件（isTrusted=true，与真实鼠标点击无法区分，适用于只信任真事件的页面/风控场景）。cdp 需要扩展 0.9.6 及以上，点击瞬间浏览器顶部会短暂出现调试提示横幅；injection=cdp 时 simulateHuman 不生效（真事件链固定完整），改用 hoverMode / pressDelayMs / detachAfter 调节拟人度",
+        "description": "点击事件的注入通道。dom=扩展在页面内 dispatchEvent 派发合成事件（isTrusted=false，最快，但页面能识别出事件不是人点的）；cdp=经 chrome.debugger 的 Input.dispatchMouseEvent 由浏览器自己生成事件（isTrusted=true，与真实鼠标点击无法区分，适用于只信任真事件的页面/风控场景）。cdp 需要扩展 0.9.7 及以上，点击瞬间浏览器顶部会短暂出现调试提示横幅；injection=cdp 时 simulateHuman 不生效（真事件链固定完整），改用 hoverMode / pressDelayMs / detachAfter 调节拟人度",
         "default": "dom"
       },
       "hoverMode": {
@@ -135,6 +138,16 @@
         "type": "integer",
         "minimum": 0,
         "description": "执行后延迟（毫秒）",
+        "default": 0
+      },
+      "offsetX": {
+        "type": "integer",
+        "description": "横向像素偏移（相对点击锚点向右为正，向左为负）",
+        "default": 0
+      },
+      "offsetY": {
+        "type": "integer",
+        "description": "纵向像素偏移（相对点击锚点向下为正，向上为负）",
         "default": 0
       }
     },

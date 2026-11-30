@@ -90,35 +90,48 @@ def make_image_proposal(
         return None
 
     if grab_window is None:
-        from rpa_core.capture.screen_shot import grab_window as grab_window
+        from rpa_core.capture.screen_shot import grab_window_raw
 
-    shot = grab_window(hwnd)
-    if not isinstance(shot, dict):
-        return None
-    data_url = shot.get("dataUrl")
-    origin = shot.get("windowOrigin")
-    size = shot.get("imageSize")
-    if not isinstance(data_url, str) or not data_url.startswith(_PROTOCOL_HEAD):
-        return None
-    if (
-        not isinstance(origin, (list, tuple))
-        or not isinstance(size, (list, tuple))
-        or len(origin) != 2
-        or len(size) != 2
-    ):
-        return None
+        raw_shot = grab_window_raw(hwnd)
+        if raw_shot is None:
+            return None
+        rect, dpi_info, size, raw = raw_shot
+        origin = [rect[0], rect[1]]
+        dpi_raw = dpi_info.get("dpi")
+        scale_raw = dpi_info.get("scale")
+    else:
+        shot = grab_window(hwnd)
+        if not isinstance(shot, dict):
+            return None
+        data_url = shot.get("dataUrl")
+        origin = shot.get("windowOrigin")
+        size = shot.get("imageSize")
+        if not isinstance(data_url, str) or not data_url.startswith(_PROTOCOL_HEAD):
+            return None
+        if (
+            not isinstance(origin, (list, tuple))
+            or not isinstance(size, (list, tuple))
+            or len(origin) != 2
+            or len(size) != 2
+        ):
+            return None
+        try:
+            raw = base64.b64decode(data_url[len(_PROTOCOL_HEAD):], validate=True)
+        except Exception:  # noqa: BLE001
+            return None
+        dpi_raw = shot.get("dpi")
+        scale_raw = shot.get("scale")
 
     # M80：DPI provenance 是 V2 的硬字段。缺了就拒绝产出，而不是「按 1.0 先存着」。
     try:
-        capture_dpi = int(shot["dpi"])
-        capture_scale = float(shot["scale"])
+        capture_dpi = int(dpi_raw)
+        capture_scale = float(scale_raw)
     except (KeyError, TypeError, ValueError):
         return None
     if capture_dpi <= 0 or capture_scale <= 0:
         return None
 
     try:
-        raw = base64.b64decode(data_url[len(_PROTOCOL_HEAD):], validate=True)
         from PIL import Image
 
         with Image.open(io.BytesIO(raw)) as image:

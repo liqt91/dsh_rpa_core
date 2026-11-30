@@ -67,6 +67,7 @@ if FROZEN_RES is not None:
 
 import rpa_core  # noqa: E402
 from rpa_core.capture._trace import trace as _capture_trace  # noqa: E402
+from rpa_core.logging_config import LOG_DATEFMT, LOG_FORMAT  # noqa: E402
 from rpa_core.capture.screen_shot import (  # noqa: E402
     element_shot_from_descriptor,
     element_shot_payload,
@@ -207,9 +208,9 @@ def _install_bridge_logging() -> Path | None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(path, maxBytes=1 << 20, backupCount=2, encoding="utf-8")
-        handler.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
-        )
+        # 格式与能力层统一（M111-S3）：ppx_py.bridge 是框架写死的 logger 名，
+        # 这里只统一 formatter，不换 handler（冻结态无控制台，traceback 必须落盘）。
+        handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATEFMT))
         logger.addHandler(handler)
         logger.setLevel(logging.DEBUG)
         logger.propagate = False
@@ -283,6 +284,9 @@ def _session_root() -> Path | None:
 
 def _allowed_roots() -> list[Path]:
     roots = [WORKSPACE.resolve()]
+    sandbox = SANDBOX.resolve()
+    if sandbox not in roots and not any(sandbox.is_relative_to(root) for root in roots):
+        roots.append(sandbox)
     session = _session_root()
     if session is not None and session not in roots:
         roots.append(session)
@@ -450,7 +454,7 @@ _EXPR_MODES = {"fx": "x-fx", "python": "x-python"}
 
 # 输出别名 = 流程里可见的变量名，运行期按 `${名}` 解析，所以只认 ASCII 标识符。
 # 与 compiler 的保留名常量共用一份（不是抄一份）：抄了就会有一边先改、另一边静默放过。
-_ALIAS_NAME = re.compile(r"[A-Za-z_]\w*")
+_ALIAS_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 
 
 def _clean_expr_modes(
@@ -844,18 +848,41 @@ class _Flattener:
                 len(node.get("else") or []),
             )
             children("else", depth + 1)
-        elif kind == "forEach":
-            emit(
-                kind="forEach",
-                id=node_id,
-                depth=depth,
-                command="forEach",
-                label="循环每一项",
-                # 用 JSON 而不是 Python 的 repr：卡片上出现 `['a', 'b']` 的单引号
-                # 和旁边参数摘要的 JSON 风格不一致
-                summary=f"{_compact(node.get('items'), 24)} as {node.get('item_var')}",
+        elif kind in ("forEach", "forRange", "while"):
+            if kind == "forEach":
+                label = "循环每一项"
+                summary = f"{_compact(node.get('items'), 24)} as {node.get('item_var')}"
+            elif kind == "forRange":
+                label = "次数循环"
+                summary = (
+                    f"{_compact(node.get('start', 0), 8)}..{_compact(node.get('end', 10), 8)}"
+                    f" (步长 {_compact(node.get('step', 1), 6)}) as {node.get('item_var', 'i')}"
+                )
+            else:
+                label = "条件循环"
+                summary = _condition_summary(node.get("condition") or {})
+            emit(kind=kind, id=node_id, depth=depth, command=kind, label=label, summary=summary)
+            self.group(
+                self.branch_label("children"),
+                depth + 1,
+                node_id,
+                "children",
+                len(node.get("children") or []),
             )
             children("children", depth + 1)
+        elif kind == "break":
+            emit(
+                kind="break", id=node_id, depth=depth, command="break", label="跳出循环", summary=""
+            )
+        elif kind == "continue":
+            emit(
+                kind="continue",
+                id=node_id,
+                depth=depth,
+                command="continue",
+                label="继续下次循环",
+                summary="",
+            )
         elif kind == "try":
             emit(kind="try", id=node_id, depth=depth, command="try", label="尝试", summary="")
             self.group(
@@ -897,14 +924,21 @@ def bootstrap() -> dict[str, Any]:
     flows: list[dict[str, str]] = []
     # 一律相对 **WORKSPACE**：开发态它就是仓库根（行为与以前一致），冻结态是用户目录。
     # 以前这里写死 REPO/examples|workflows，打包后这两个目录不在包里 ⇒ 界面流程列表永远空。
-    for base in (WORKSPACE / "examples", WORKSPACE / "workflows", SANDBOX):
+    ws_root = WORKSPACE.resolve()
+    sandbox_root = SANDBOX.resolve()
+    for base in (ws_root / "examples", ws_root / "workflows", sandbox_root):
         if not base.is_dir():
             continue
-        if base == SANDBOX:
+        if base == sandbox_root:
             for wf in sorted(base.glob("*.json")):
+                rel = (
+                    wf.relative_to(ws_root).as_posix()
+                    if wf.is_relative_to(ws_root)
+                    else str(wf)
+                )
                 flows.append(
                     {
-                        "path": wf.relative_to(WORKSPACE).as_posix(),
+                        "path": rel,
                         "label": f"sandbox/{wf.stem}",
                     }
                 )
@@ -912,7 +946,7 @@ def bootstrap() -> dict[str, Any]:
         for wf in sorted(base.glob("*/workflow.json")):
             flows.append(
                 {
-                    "path": wf.relative_to(WORKSPACE).as_posix(),
+                    "path": wf.relative_to(ws_root).as_posix(),
                     "label": f"{base.name}/{wf.parent.name}",
                 }
             )
@@ -992,6 +1026,20 @@ def node_detail(path: str, node_id: str) -> dict[str, Any]:
     }
 
 
+def _is_in_loop(node: Any, target_id: str, in_loop: bool = False) -> bool:
+    """判断 target_id 是否位于任意循环容器（forEach / forRange / while）内部。"""
+    if not isinstance(node, dict):
+        return False
+    if node.get("id") == target_id:
+        return in_loop
+    child_in_loop = in_loop or node.get("type") in ("forEach", "forRange", "while")
+    for key in _NESTED:
+        for child in node.get(key) or []:
+            if _is_in_loop(child, target_id, child_in_loop):
+                return True
+    return False
+
+
 @api_method("rpa.variableScopes")
 def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
     """该节点上能插入的变量清单。唯一权威是 `compiler.visible_scope`。
@@ -1026,6 +1074,13 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
             "groups": [],
         }
     origins = dict(scope.sources)
+    loop_items = [
+        {"name": name, "ref": f"loop.{name}", "origin": "循环"}
+        for name in scope.loop_vars
+    ]
+    has_loop_scope = scope.loop_vars or _is_in_loop(document.get("root") or {}, node_id)
+    if has_loop_scope and "index" not in scope.loop_vars:
+        loop_items.append({"name": "index", "ref": "loop.index", "origin": "循环下标"})
     candidates: list[tuple[str, list[dict[str, str]]]] = [
         (
             "流程参数",
@@ -1041,13 +1096,7 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
                 for name in scope.variables
             ],
         ),
-        (
-            "循环变量",
-            [
-                {"name": name, "ref": f"loop.{name}", "origin": "循环"}
-                for name in scope.loop_vars
-            ],
-        ),
+        ("循环变量", loop_items),
         (
             "错误变量",
             [{"name": name, "ref": name, "origin": "catch"} for name in scope.error_vars],
@@ -1179,6 +1228,11 @@ def save_node_params(
     rejected: list[dict[str, str]] = []
     next_with: dict[str, Any] = {}
     cleared: list[str] = []
+    active_modes = (
+        {str(k): str(v or "") for k, v in expr_modes.items()}
+        if expr_modes is not None
+        else {str(k): str(v or "") for k, v in dict(node.get("_exprModes") or {}).items()}
+    )
     for key, text in params.items():
         if key not in expected:
             rejected.append({"key": key, "reason": "既不在命令声明里、也不在节点现有参数里"})
@@ -1190,6 +1244,15 @@ def save_node_params(
             if key in with_map:
                 cleared.append(key)
             continue  # 未设置 ⇒ 不写进 with
+        mode = active_modes.get(key, "")
+        is_expr = bool(
+            (mode == "python" and declared.get("x-python"))
+            or (mode == "fx" and declared.get("x-fx") and has_tags(text))
+        )
+        if is_expr:
+            # fx（含标签）与 python 模式存的是表达式公式本身，保留原字符串，不按字面类型（如 integer/object）强转
+            next_with[key] = text
+            continue
         try:
             value = _coerce(contract, text)
         except ValueError as exc:
@@ -1407,7 +1470,7 @@ def _lexical_var_owners(document: dict[str, Any]) -> dict[str, str]:
         if not isinstance(node, dict):
             return
         node_id = str(node.get("id") or "")
-        if node.get("type") == "forEach":
+        if node.get("type") in ("forEach", "forRange"):
             name = node.get("item_var")
             if isinstance(name, str) and name:
                 owners.setdefault(name, node_id)
@@ -1467,7 +1530,7 @@ def _rename_refs(
                     else:
                         with_map[key], count = rename_value(value, renames, tags=mode == "fx")
                     record(node_id, key, count)
-        elif kind == "if":
+        elif kind in ("if", "while"):
             condition = node.get("condition")
             if isinstance(condition, dict):
                 for side in ("left", "right"):
@@ -1478,6 +1541,10 @@ def _rename_refs(
         elif kind == "forEach":
             node["items"], count = rename_value(node.get("items"), renames, tags=False)
             record(node_id, "items", count)
+        elif kind == "forRange":
+            for field in ("start", "end", "step"):
+                node[field], count = rename_value(node.get(field), renames, tags=False)
+                record(node_id, field, count)
         elif kind == "return":
             node["value"], count = rename_value(node.get("value"), renames, tags=False)
             record(node_id, "value", count)
@@ -1751,14 +1818,23 @@ def compile_check(path: str) -> dict[str, Any]:
 # AST 里 then/else 本来就是两个列表，直接按列表分即可。
 # ---------------------------------------------------------------------------
 
-_CONTAINERS = ("sequence", "forEach", "try", "if")
+_CONTAINERS = ("sequence", "forEach", "forRange", "while", "try", "if")
 # 容器里"新节点默认进哪条分支"
-_DEFAULT_BRANCH = {"sequence": "children", "forEach": "children", "try": "children", "if": "then"}
+_DEFAULT_BRANCH = {
+    "sequence": "children",
+    "forEach": "children",
+    "forRange": "children",
+    "while": "children",
+    "try": "children",
+    "if": "then",
+}
 # 容器「允许哪些分支」：比 _NESTED 更严，拖拽落点先挡掉 if.children 这类非法形状，
 # 比等到 Workflow.model_validate 才报错更能说清「哪儿放错了」。
 _BRANCHES_BY_TYPE = {
     "sequence": ("children",),
     "forEach": ("children",),
+    "forRange": ("children",),
+    "while": ("children",),
     "try": ("children", "catch"),
     "if": ("then", "else"),
 }
@@ -1981,6 +2057,22 @@ def insert_node(
 _CONTROL_TEMPLATES: dict[str, dict[str, Any]] = {
     "if": {"type": "if", "condition": {"op": "truthy", "left": ""}, "then": [], "else": []},
     "forEach": {"type": "forEach", "items": [], "item_var": "item", "children": []},
+    "forRange": {
+        "type": "forRange",
+        "start": 0,
+        "end": 10,
+        "step": 1,
+        "item_var": "i",
+        "children": [],
+    },
+    "while": {
+        "type": "while",
+        "condition": {"op": "truthy", "left": ""},
+        "max_iterations": 1000,
+        "children": [],
+    },
+    "break": {"type": "break"},
+    "continue": {"type": "continue"},
     "try": {"type": "try", "children": [], "catch": [], "error_var": "error"},
     "return": {"type": "return", "value": None},
 }
@@ -2256,11 +2348,18 @@ def _sf(
     *,
     enum: list[dict[str, str]] | None = None,
     required: bool = False,
+    fx: bool = False,
     description: str = "",
 ) -> dict[str, Any]:
     """造一个结构字段。形状与指令参数字段一致，前端才能复用同一个渲染器。"""
     if semantic == "json":
-        text = "" if value is None else json.dumps(value, ensure_ascii=False)
+        if value is None:
+            text = ""
+        elif isinstance(value, str) and value.startswith("${") and value.endswith("}"):
+            # 整串 ${...} 引用直接按原文展示，不必包一层 JSON 引号
+            text = value
+        else:
+            text = json.dumps(value, ensure_ascii=False)
         ctype = "json"
     else:
         text = _format_literal(value)
@@ -2280,33 +2379,53 @@ def _sf(
         "enum": enum or [],
         "description": description,
         "multiline": semantic == "json",
+        "fx": fx,
+        "python": False,
         "group": None,
         "hidden": False,
         "semantic": semantic,
     }
 
 
+def _condition_fields(cond: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        _sf("op", "条件操作符", "enum", cond.get("op"), enum=_op_options(), required=True),
+        _sf("left", "左值", "literal", cond.get("left"), required=True, fx=True,
+            description="${steps.x.outputs.y} 或字面量"),
+        _sf(
+            "right", "右值", "literal", cond.get("right"), fx=True,
+            description="引用 ${...} 或 JSON 字面量；留空则不设右值（op=truthy 时本就该留空）",
+        ),
+    ]
+
+
 def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
     kind = node.get("type")
     if kind == "if":
-        cond = dict(node.get("condition") or {})
+        return _condition_fields(dict(node.get("condition") or {}))
+    if kind == "while":
         return [
-            _sf("op", "条件操作符", "enum", cond.get("op"), enum=_op_options(), required=True),
-            _sf("left", "左值", "literal", cond.get("left"), required=True,
-                description="`${steps.x.outputs.y}` 或字面量"),
-            _sf(
-                "right", "右值", "literal", cond.get("right"),
-                description=(
-                    "引用 `${...}` 或 JSON 字面量；留空则不设右值（op=truthy 时本就该留空）"
-                ),
-            ),
+            *_condition_fields(dict(node.get("condition") or {})),
+            _sf("max_iterations", "最大次数", "literal", node.get("max_iterations", 1000),
+                required=True, description="安全上限（1~100000），避免死循环一直跑下去"),
         ]
     if kind == "forEach":
         return [
-            _sf("items", "遍历对象", "json", node.get("items"), required=True,
-                description='JSON 数组；整体也可写带引号的引用，如 "${inputs.rows}"'),
+            _sf("items", "遍历对象", "json", node.get("items"), required=True, fx=True,
+                description="JSON 数组（如 [1, 2]）或变量引用（如 ${inputs.rows}，可点右上角 fx 选填）"),
             _sf("item_var", "循环变量名", "name", node.get("item_var") or "item", required=True,
                 description="循环体内用 ${loop.<变量名>} 引用当前项，${loop.index} 是下标"),
+        ]
+    if kind == "forRange":
+        return [
+            _sf("start", "开始值", "literal", node.get("start", 0), required=True, fx=True,
+                description="起始整数或 ${...} 引用（含开始值，按 range(start, end, step) 遍历）"),
+            _sf("end", "结束值", "literal", node.get("end", 10), required=True, fx=True,
+                description="结束整数或 ${...} 引用（不含结束值，如 0..10 共 10 次）"),
+            _sf("step", "步长", "literal", node.get("step", 1), required=True, fx=True,
+                description="每次递增/递减步长（非 0 整数或 ${...} 引用）"),
+            _sf("item_var", "循环变量名", "name", node.get("item_var") or "i", required=True,
+                description="循环体内用 ${loop.<变量名>} 引用当前计数值，${loop.index} 是第几轮"),
         ]
     if kind == "try":
         return [
@@ -2314,8 +2433,8 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
         ]
     if kind == "return":
         return [
-            _sf("value", "返回值", "json", node.get("value"),
-                description='JSON 值，如 "ok"；留空返回 null。引用 `${...}` 需带引号书写'),
+            _sf("value", "返回值", "json", node.get("value"), fx=True,
+                description='JSON 值（如 "ok"）或变量引用（如 ${inputs.result}）；留空返回 null'),
         ]
     return []
 
@@ -2404,13 +2523,16 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
         text = text_of[key].strip()
         if not text:
             return empty
+        if text.startswith("${") and text.endswith("}"):
+            # 支持不加双引号直接写 ${...} 变量引用（与 if.left / 普通指令参数同口径）
+            return text
         try:
             return json.loads(text)
         except json.JSONDecodeError as exc:
             rejected.append({"key": key, "reason": f"{label}不是合法 JSON：{exc}"})
             return empty
 
-    if kind == "if":
+    def parse_condition() -> dict[str, Any]:
         condition: dict[str, Any] = {}
         op = text_of["op"].strip() or "truthy"
         valid_ops = {o["value"] for o in _op_options()}
@@ -2421,8 +2543,40 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
         right = text_of["right"].strip()
         if right:
             condition["right"] = _parse_literal(right)
+        return condition
+
+    def need_int_or_ref(key: str, label: str, *, nonzero: bool = False) -> Any:
+        raw_text = text_of[key].strip()
+        if not raw_text:
+            rejected.append({"key": key, "reason": f"{label}不能为空"})
+            return 0
+        parsed = _parse_literal(raw_text)
+        if isinstance(parsed, str) and parsed.startswith("${") and parsed.endswith("}"):
+            return parsed
+        if isinstance(parsed, bool) or not isinstance(parsed, int):
+            rejected.append({"key": key, "reason": f"{label}必须是整数或 ${{...}} 引用：{raw_text}"})
+            return 0
+        if nonzero and parsed == 0:
+            rejected.append({"key": key, "reason": f"{label}不能为 0"})
+        return parsed
+
+    if kind == "if":
+        condition = parse_condition()
         if not rejected:
             node["condition"] = condition
+    elif kind == "while":
+        condition = parse_condition()
+        max_raw = _parse_literal(text_of["max_iterations"])
+        bad_max = (
+            isinstance(max_raw, bool)
+            or not isinstance(max_raw, int)
+            or not (1 <= max_raw <= 100000)
+        )
+        if bad_max:
+            rejected.append({"key": "max_iterations", "reason": "最大次数必须是 1~100000 的整数"})
+        if not rejected:
+            node["condition"] = condition
+            node["max_iterations"] = max_raw
     elif kind == "forEach":
         item_var = need_name("item_var", "循环变量名")
         items = need_json("items", "遍历对象", [])
@@ -2435,11 +2589,21 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
                 {
                     "key": "items",
                     "reason": f"遍历对象是 {type(items).__name__}，运行期要求 list/tuple"
-                    '（引用写法需带引号，如 "${inputs.rows}"）',
+                    "（可直接写 ${inputs.rows} 或点 fx 选填）",
                 }
             )
         if not rejected:
             node["items"] = items
+            node["item_var"] = item_var
+    elif kind == "forRange":
+        start = need_int_or_ref("start", "开始值")
+        end = need_int_or_ref("end", "结束值")
+        step = need_int_or_ref("step", "步长", nonzero=True)
+        item_var = need_name("item_var", "循环变量名")
+        if not rejected:
+            node["start"] = start
+            node["end"] = end
+            node["step"] = step
             node["item_var"] = item_var
     elif kind == "try":
         error_var = need_name("error_var", "错误变量名")
@@ -2593,23 +2757,44 @@ def _next_run_id() -> str:
 
 
 def _events_of(entry: dict[str, Any]) -> list[dict[str, Any]]:
-    """读全量事件。**坏行跳过**：写入方可能正在追加最后一行。"""
+    """增量尾读事件流（记录字节偏移与截断重置，未换行半行留待下轮）。"""
     real = entry.get("realRunId")
     if not real:
         return []
     path = entry["artifacts"] / real / "events.jsonl"
-    if not path.is_file():
+    try:
+        size = path.stat().st_size
+    except OSError:
         return []
-    events: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        text = line.strip()
-        if not text:
-            continue
+    cache = entry.setdefault("_events_tail", {"path": None, "offset": 0, "events": []})
+    path_key = str(path)
+    if cache["path"] != path_key or size < cache["offset"]:
+        cache["path"] = path_key
+        cache["offset"] = 0
+        cache["events"] = []
+    if size > cache["offset"]:
         try:
-            events.append(json.loads(text))
-        except json.JSONDecodeError:
-            continue
-    return events
+            with path.open("rb") as stream:
+                stream.seek(cache["offset"])
+                chunk = stream.read()
+        except OSError:
+            return list(cache["events"])
+        for raw_line in chunk.splitlines(keepends=True):
+            text = raw_line.decode("utf-8", errors="replace").strip()
+            if not text:
+                cache["offset"] += len(raw_line)
+                continue
+            try:
+                payload = json.loads(text)
+            except json.JSONDecodeError:
+                if raw_line.endswith(b"\n"):
+                    cache["offset"] += len(raw_line)
+                    continue
+                break
+            cache["offset"] += len(raw_line)
+            if isinstance(payload, dict):
+                cache["events"].append(payload)
+    return list(cache["events"])
 
 
 def _result_of(entry: dict[str, Any]) -> dict[str, Any] | None:
@@ -2702,10 +2887,7 @@ def start_run(path: str) -> dict[str, Any]:
             "error": f"已有运行中的任务：{busy[0]}（先停止它）",
             "runId": busy[0],
         }
-    try:
-        target = _flow_path(path)
-    except ValueError as exc:
-        return {"ok": False, "code": "FLOW_NOT_FOUND", "error": str(exc)}
+    target = _flow_path(path)
 
     run_id = _next_run_id()
     root = RUNS / run_id
@@ -4495,6 +4677,17 @@ def element_detail(path: str, name: str) -> dict[str, Any]:
     }
 
 
+def _verify_element_doc(
+    doc: dict[str, Any],
+    *,
+    mode: str = "flash",
+    want_shot: bool = False,
+) -> dict[str, Any]:
+    from rpa_core.capture.verification import verify_element as _verify
+
+    return _verify(doc, mode=mode, want_shot=want_shot).to_dict()
+
+
 @api_method("rpa.verifyElement")
 def verify_element(
     path: str,
@@ -4518,34 +4711,37 @@ def verify_element(
     except (OSError, ValueError) as exc:
         return _element_error("BAD_JSON", f"资产文件读不了：{exc}")
 
-    from rpa_core.capture.verification import verify_element as _verify
-
-    result = _verify(doc, mode=mode, want_shot=want_shot)
     return {
         "ok": True,
         "name": name,
-        **result.to_dict(),
+        **_verify_element_doc(doc, mode=mode, want_shot=want_shot),
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
 
 
 @api_method("rpa.verifyAllElements")
 def verify_all_elements(path: str) -> dict[str, Any]:
-    """元素面板的「全部校验」：逐个走同一个 verify_element 门面，不另写分派。
-
-    单个失败不阻断其余元素；每条结果带 ``error`` 或 ``count``，与行内校验同口径。
-    """
-    names = [e["name"] for e in list_elements(path).get("elements", []) if e.get("name")]
+    """元素面板的「全部校验」：一次枚举并复用已读文档调 _verify_element_doc。"""
+    ed = _elements_dir(path)
     results: list[dict[str, Any]] = []
-    for name in names:
-        res = verify_element(path, name)
-        results.append(
-            {
-                "name": name,
-                "count": res.get("count", 0),
-                "error": res.get("error"),
-            }
-        )
+    if ed.is_dir():
+        for target in sorted(ed.glob("*.json")):
+            name = target.stem
+            if not _valid_element_name(name):
+                continue
+            try:
+                doc = json.loads(target.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                results.append({"name": name, "count": 0, "error": f"资产文件读不了：{exc}"})
+                continue
+            res = _verify_element_doc(doc, mode="flash", want_shot=False)
+            results.append(
+                {
+                    "name": name,
+                    "count": res.get("count", 0),
+                    "error": res.get("error"),
+                }
+            )
     return {"ok": True, "results": results}
 
 

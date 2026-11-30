@@ -249,16 +249,19 @@ class ShotView:
             )
             drawn = bool(result)
         if not drawn:
-            if self._hfont:
-                win32gui.SelectObject(hdc, self._hfont)
-            win32gui.SetBkMode(hdc, win32con.TRANSPARENT)
-            win32gui.SetTextColor(hdc, win32api.RGB(140, 140, 140))
-            rect = (left + 12, top, right - 12, bottom)
-            win32gui.DrawText(
-                hdc, self._hint, -1, rect,
-                win32con.DT_CENTER | win32con.DT_VCENTER
-                | win32con.DT_SINGLELINE | win32con.DT_END_ELLIPSIS,
-            )
+            old_font = win32gui.SelectObject(hdc, self._hfont) if self._hfont else None
+            try:
+                win32gui.SetBkMode(hdc, win32con.TRANSPARENT)
+                win32gui.SetTextColor(hdc, win32api.RGB(140, 140, 140))
+                rect = (left + 12, top, right - 12, bottom)
+                win32gui.DrawText(
+                    hdc, self._hint, -1, rect,
+                    win32con.DT_CENTER | win32con.DT_VCENTER
+                    | win32con.DT_SINGLELINE | win32con.DT_END_ELLIPSIS,
+                )
+            finally:
+                if old_font:
+                    win32gui.SelectObject(hdc, old_font)
 
 
 def _fit(src: tuple[int, int], box: tuple[int, int]) -> tuple[int, int, int, int]:

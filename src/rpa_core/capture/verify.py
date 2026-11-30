@@ -284,6 +284,7 @@ class ElementVerifier:
         session_id = f"ver-{uuid.uuid4().hex[:8]}"
         request_id = uuid.uuid4().hex
         done = threading.Event()
+        box_lock = threading.Lock()
         box: dict[str, Any] = {}
         live = len(channels)
 
@@ -298,25 +299,32 @@ class ElementVerifier:
                         break
                     if message is None:
                         break
-                    if not isinstance(message, dict) or "reply" in box:
+                    if not isinstance(message, dict):
                         continue
+                    with box_lock:
+                        if "reply" in box:
+                            continue
                     if (
                         message.get("type") == "capture_verify_result"
                         and message.get("requestId") == request_id
                     ):
-                        box["reply"] = message
+                        with box_lock:
+                            box.setdefault("reply", message)
                         done.set()
                         return
                     if message.get("type") == "error":
                         # bridge 对不认识的消息类型的拒绝（白名单漏项等）：它是**对本
                         # 客户端本次请求**的应答，立即透出，不能干等 5s 超时——那会把
                         # 「通道配置错了」伪装成「扩展没响应」（M47.2 真机踩过）。
-                        box["reply"] = message
+                        with box_lock:
+                            box.setdefault("reply", message)
                         done.set()
                         return
             finally:
-                live -= 1
-                if live <= 0:
+                with box_lock:
+                    live -= 1
+                    drained = live <= 0
+                if drained:
                     # 全部通道断开仍无配对结果：放行等待（最终走 verify-timeout）
                     done.set()
 

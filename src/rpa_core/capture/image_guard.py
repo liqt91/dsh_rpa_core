@@ -18,15 +18,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-IMAGE_DRIVER = "image"
+from rpa_core.model.capture import (
+    IMAGE_DRIVER,
+    TEMPLATE_SCHEMA,
+    image_locator_errors,
+    is_explicit_image,
+)
+
 SEMANTIC_LAYER = "semantic"
 IMAGE_LAYER = "image"
-
-#: 图像模板 locator 形状版本（M80）。V1 没有 DPI provenance ⇒ 显式拒绝，不迁移。
-TEMPLATE_SCHEMA = 2
-
-# 显式声明图像驱动的键（都认，避免两种写法各说各话）
-_DRIVER_KEYS = ("driver", "backend")
 
 
 @dataclass(frozen=True)
@@ -39,48 +39,6 @@ class LayerDecision:
     def as_evidence(self) -> dict[str, Any]:
         """落进证据/诊断的形状。"""
         return {"usedLayer": self.used_layer}
-
-
-def is_explicit_image(request: Any) -> bool:
-    """请求是否**显式**声明走图像驱动。
-
-    严格等值：只有 ``driver``/``backend`` 字段的值恰好是 ``"image"``（忽略大小写）才算。
-    「有 image 字段」「语义没找到」都**不算**显式选择——防止静默降级从后门溜进来。
-    """
-    if not isinstance(request, dict):
-        return False
-    for key in _DRIVER_KEYS:
-        value = request.get(key)
-        if isinstance(value, str) and value.strip().casefold() == IMAGE_DRIVER:
-            return True
-    return False
-
-
-def image_locator_errors(request: Any) -> list[str]:
-    """显式 image locator 的形状校验（模板 V2 / 文本路径各判各的）。
-
-    - 非显式请求：直接拒绝（调用方一般已先判过，这里再守一次防绕过）；
-    - ``imageTemplate`` 路径：必须 ``templateSchema==2`` 且 ``templateSize`` 为正整数对；
-      V1 模板**不自动兼容**，必须重新捕获（开发期不做数据迁移的约定）；
-    - ``imageKeyword`` 路径：不需要 DPI provenance，不套模板版本。
-    """
-    if not isinstance(request, dict):
-        return ["locator must be an object"]
-    if not is_explicit_image(request):
-        return ["image locator must be explicit"]
-    if not request.get("imageTemplate"):
-        return []
-    errors: list[str] = []
-    if request.get("templateSchema") != TEMPLATE_SCHEMA:
-        errors.append("template-schema-requires-recapture")
-    size = request.get("templateSize")
-    if (
-        not isinstance(size, (list, tuple))
-        or len(size) != 2
-        or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in size)
-    ):
-        errors.append("template-size-must-be-positive-pair")
-    return errors
 
 
 def resolve_locator_layer(

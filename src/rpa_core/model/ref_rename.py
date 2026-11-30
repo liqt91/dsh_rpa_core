@@ -117,12 +117,37 @@ def rename_python(source: str, renames: dict[str, str]) -> tuple[str, int] | Non
         return None
 
     # 按行收集 (起列, 止列, 新名)，同行从右往左替换，避免列号偏移。
+    # 跳过属性访问（前一个有效 token 为 "."）与关键字参数名（paren_depth > 0 且后一个有效 token 为 "="）。
+    sig_tokens = [
+        t
+        for t in tokens
+        if t.type
+        not in (tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT)
+    ]
     edits: dict[int, list[tuple[int, int, str]]] = {}
-    for token in tokens:
+    paren_depth = 0
+    for idx, token in enumerate(sig_tokens):
+        if token.type == tokenize.OP:
+            if token.string in ("(", "[", "{"):
+                paren_depth += 1
+            elif token.string in (")", "]", "}"):
+                paren_depth = max(0, paren_depth - 1)
+            continue
         if token.type != tokenize.NAME:
             continue
         new = renames.get(token.string)
         if new is None:
+            continue
+        prev_tok = sig_tokens[idx - 1] if idx > 0 else None
+        next_tok = sig_tokens[idx + 1] if idx + 1 < len(sig_tokens) else None
+        if prev_tok is not None and prev_tok.type == tokenize.OP and prev_tok.string == ".":
+            continue
+        if (
+            paren_depth > 0
+            and next_tok is not None
+            and next_tok.type == tokenize.OP
+            and next_tok.string == "="
+        ):
             continue
         row, col = token.start
         end_row, end_col = token.end

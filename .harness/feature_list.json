@@ -526,6 +526,26 @@
       "id": "element-ref-inline",
       "title": "元素引用就地化（M110）：字段内一行展示/更换/解除，顶部重复面板退役，修窄条与换绑不算脏",
       "passes": true
+    },
+    {
+      "id": "log-step-trace",
+      "title": "日志复刻 S1-S4（M111）：inputs 摘要/durationMs、run.log 生命周期与 stderr、统一主日志按组件分片按日轮转、crash.log 崩溃钩子与停滞诊断（遥测默认关）",
+      "passes": true
+    },
+    {
+      "id": "runtime-float",
+      "title": "运行时悬浮窗（M112）：外部 --float 触发的只读置顶进度窗，步骤/时长/收尾 5 秒倒计时收窗；页面内调试不显示",
+      "passes": true
+    },
+    {
+      "id": "element-dock-polish",
+      "title": "元素资产面板版式（M114）：删掉多余的「已有资产」章节标题，「⋯」菜单改 fixed 贴按钮落位（右对齐/上翻/收进视口）",
+      "passes": true
+    },
+    {
+      "id": "node-detail-float-clamp",
+      "title": "节点详情浮层（M115）：窗口还原/缩放后按当前视口重新夹回，最大化时拖到最右也不会被留在视口外",
+      "passes": true
     }
   ]
 }

@@ -25,11 +25,13 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "要直接赋值的网页元素"
       },
       "setWay": {
         "type": "string",
@@ -38,7 +40,7 @@
           "innerText",
           "innerHTML"
         ], "x-enum-labels": {"value": "表单元素值", "innerText": "可见文本", "innerHTML": "内部 HTML"},
-        "description": "设置方式（本命令扩展，影刀「设置元素值_web」无此参数）：value=表单元素值（默认）；innerText=可见文本；innerHTML=元素内部 HTML",
+        "description": "设置方式：value=设置表单输入值（默认）；innerText=设置可见文本；innerHTML=设置内部 HTML",
         "default": "value"
       },
       "value": {
@@ -47,7 +49,8 @@
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或赋值超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false

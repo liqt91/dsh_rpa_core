@@ -258,3 +258,25 @@ def test_uia_window_by_handle_does_not_enumerate_all_windows():
             result = DesktopExecutor._window_by_handle(12345)
 
     assert result is mock_wrapper
+
+
+def test_desktop_get_window_list_works_without_active_session():
+    """getWindowList 不需要前置 attachWindow 会话。"""
+    if sys.platform != "win32":
+        pytest.skip("Windows-only")
+    from unittest.mock import MagicMock, patch
+
+    win = MagicMock()
+    win.window_text.return_value = "记事本"
+    win.class_name.return_value = "Notepad"
+    win.process_id.return_value = 101
+    desktop_cls = MagicMock()
+    desktop_cls.return_value.windows.return_value = [win]
+
+    executor = DesktopExecutor()
+    with patch.dict("sys.modules", {"pywinauto": MagicMock(Desktop=desktop_cls)}):
+        result = asyncio.run(
+            executor.execute(invocation("desktop.getWindowList", {}), asyncio.Event())
+        )
+    assert result.status == "success", result.error
+    assert result.outputs["windows"] == [{"title": "记事本", "className": "Notepad", "processId": 101}]

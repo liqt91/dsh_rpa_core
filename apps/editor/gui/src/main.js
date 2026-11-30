@@ -15,6 +15,10 @@ const DEMO_FLOW_NAME = 'struct.json'
 const CONTROL_NODES = [
   { id: 'if', label: '如果 / 否则', control: true },
   { id: 'forEach', label: '循环每一项', control: true },
+  { id: 'forRange', label: '次数循环', control: true },
+  { id: 'while', label: '条件循环', control: true },
+  { id: 'break', label: '跳出循环', control: true },
+  { id: 'continue', label: '继续下次循环', control: true },
   { id: 'try', label: '尝试 / 捕获', control: true },
   { id: 'return', label: '返回', control: true },
 ]
@@ -295,6 +299,33 @@ function bindNodeFloatDrag() {
   el.floatClose?.addEventListener('click', closeNodeFloat)
 }
 
+/* 视口变小要把浮层重新夹一次。浮层是 fixed + 像素 left/top：最大化时按大视口算出的
+ * 坐标（如 left 1448）在还原成小窗口后仍原样保留，于是整块留在新视口右边之外 ——
+ * 用户看到的就是「还原窗口后指令编辑窗被画布/窗口边挡掉、抓不回来」。
+ * 还在视口里就原地不动：setFloatPos 只往下夹，不会把用户拖到的位置拽回来。 */
+function clampFloatIntoView() {
+  if (!el.float || el.float.hidden === true) return
+  // 最小化时个别宿主会报 0×0 的视口：拿它算边界会把浮层甩到左上角，还原后又「夹得住」，
+  // 用户就再也看不到了。退化视口直接跳过，等真的放大回来再夹。
+  const vw = Number(window && window.innerWidth) || 0
+  const vh = Number(window && window.innerHeight) || 0
+  if (vw <= 0 || vh <= 0) return
+  const left = parseFloat(el.float.style.left)
+  const top = parseFloat(el.float.style.top)
+  setFloatPos(
+    Number.isFinite(left) ? left : FLOAT_MARGIN,
+    Number.isFinite(top) ? top : FLOAT_TOP,
+  )
+}
+
+function bindNodeFloatResize() {
+  // 渲染层判据的最小 DOM shim 只给 document、没有 window（见 bindDockResize 的口径），
+  // 这里按同样的方式兜住：真实页面永远有 window，替身环境不该因此整片挂掉。
+  if (!el.float || typeof window === 'undefined') return
+  // 单独绑：不依赖拖拽用的头部节点，也不进 bindBottomDock 的数量守卫。
+  window.addEventListener?.('resize', clampFloatIntoView)
+}
+
 function bindBottomDock() {
   const tabNodes = Array.from(document.querySelectorAll('.dockTab') || [])
   const panelNodes = Array.from(document.querySelectorAll('.dockPanel') || [])
@@ -508,6 +539,8 @@ bindBottomDock()
 // 浮层的拖动与关闭单独绑：它不依赖底栏，也不该被 bindBottomDock 的
 // 「tab/panel 数量对不上就整体 return」守卫连坐。
 bindNodeFloatDrag()
+// 最大化/还原、拖窗口边缘都要重新夹一次（fixed 浮层不会跟着视口缩放）。
+bindNodeFloatResize()
 
 let commands = []
 let flows = []
@@ -854,7 +887,9 @@ function renderCards() {
         removeCard(card)
       })
       row.append(del)
+      row.title = '单击选中 · 双击打开参数编辑框'
       row.addEventListener('click', () => selectCard(card))
+      row.addEventListener('dblclick', () => selectCard(card, { openFloat: true }))
       // 卡片是 div：不补 tabindex 的话，整个画布对键盘用户是死的（一个节点都选不中）
       row.tabIndex = 0
       row.setAttribute('role', 'button')
@@ -863,7 +898,7 @@ function renderCards() {
         if (event.key !== 'Enter' && event.key !== ' ') return
         if (event.target !== row) return // 空格落在删除按钮上时别抢
         event.preventDefault()
-        selectCard(card)
+        selectCard(card, { openFloat: event.key === 'Enter' })
       })
     }
     el.cards.append(row)
@@ -1054,18 +1089,22 @@ function onScopeOutside(event) {
   if (scopeMenuEl && !scopeMenuEl.contains(event.target)) closeScopeMenu()
 }
 
-/** 在光标处插入 `[ref]`，并把字段切进 fx 态（插入即 fx，与后端「有标签就算 fx」同口径）。 */
+/** 在光标处插入变量：struct 模式插 `${ref}`；Py 模式插裸引用 `ref`；普通/fx 模式插 `[ref]` 并切入 fx 态。 */
 function insertTag(control, ref) {
   const key = control.dataset ? control.dataset.key : ''
-  if (key && typeof control._setExprMode === 'function') control._setExprMode('fx')
-  const tag = `[${ref}]`
+  const inStruct = panelMode === 'struct'
+  const inPy = !inStruct && Boolean(key && (exprModes[key] || '') === 'python')
+  if (!inStruct && !inPy && key && typeof control._setExprMode === 'function') {
+    control._setExprMode('fx')
+  }
+  const snippet = inStruct ? `\${${ref}}` : (inPy ? ref : `[${ref}]`)
   const start = typeof control.selectionStart === 'number' ? control.selectionStart : control.value.length
   const end = typeof control.selectionEnd === 'number' ? control.selectionEnd : start
-  control.value = control.value.slice(0, start) + tag + control.value.slice(end)
-  const caret = start + tag.length
+  control.value = control.value.slice(0, start) + snippet + control.value.slice(end)
+  const caret = start + snippet.length
   if (typeof control.setSelectionRange === 'function') control.setSelectionRange(caret, caret)
   if (typeof control.focus === 'function') control.focus()
-  if (key) syncSlot(key, control.value, exprModes[key] || '')
+  if (!inStruct && key) syncSlot(key, control.value, exprModes[key] || '')
 }
 
 /**
@@ -1090,6 +1129,8 @@ async function openScopeMenu(anchor, field, control) {
     }
   }
   const groups = (scopeCache && scopeCache.groups) || []
+  const inStruct = panelMode === 'struct'
+  const inPy = !inStruct && Boolean(control.dataset && (exprModes[control.dataset.key] || '') === 'python')
   const menu = mk('div', 'scopeMenu')
   menu.setAttribute('role', 'listbox')
   if (!groups.length) {
@@ -1109,7 +1150,7 @@ async function openScopeMenu(anchor, field, control) {
       row.setAttribute('role', 'option')
       row.append(mk('span', 'scopeName', item.name))
       if (item.origin) row.append(mk('span', 'scopeOrigin', item.origin))
-      row.title = `插入 [${item.ref}]`
+      row.title = inStruct ? `插入 \${${item.ref}}` : (inPy ? `插入变量 ${item.ref}` : `插入 [${item.ref}]`)
       row.addEventListener('click', () => {
         insertTag(control, item.ref)
         closeScopeMenu()
@@ -1178,8 +1219,7 @@ function bindExprBehaviour(field, control, parts) {
   }
   if (parts.fxBtn) {
     parts.fxBtn.addEventListener('click', () => {
-      // Py 与 fx 互斥：在 Py 模式下点 fx，先把 Py 的内容存回、切回普通槽，再插标签
-      if ((exprModes[key] || '') === 'python') setMode('')
+      // Py 模式下保持 Py 态，fx 按钮直接充当向 Python 表达式光标处插入变量名/点路径的入口
       openScopeMenu(parts.fxBtn, field, control)
     })
   }
@@ -1528,11 +1568,13 @@ function renderForm() {
   refreshDirty()
 }
 
-async function selectCard(card) {
+async function selectCard(card, { openFloat = false } = {}) {
   if (isDirty() && !window.confirm('当前改动还没保存，切换会丢弃。继续？')) return
+  // 编辑框默认不展示：仅双击指令（openFloat=true）或浮层本已展开时才同步打开/刷新。
   // 先开浮层再填内容：`hidden=false` 之后才量得到真实宽度，落位才不会算错。
-  // 分支锚点（group）也开——它没有参数，但要在同一个地方说清「下一条插哪」。
-  openNodeFloat(card)
+  if (openFloat || (el.float && el.float.hidden === false)) {
+    openNodeFloat(card)
+  }
   if (card.kind === 'group') {
     // 虚拟组行没有节点详情可查，它的作用只是给下一次插入指定 branch。
     selected = card
@@ -1716,7 +1758,7 @@ async function openFlow(path) {
     el.run.disabled = RUN.running || !currentPath
     // 打开即刷新元素资产：摊开「AI 生成的占位元素」并给出捕获入口
     await refreshElements()
-    // 打开流程后直接落到第一张可编辑卡片：浮层不弹出来，用户会以为「这东西没参数」
+    // 打开流程后只预选第一张可编辑卡片，默认不主动弹出编辑框（双击再展示）
     const firstEditable = cards.find((card) => card.kind !== 'group' && card.id)
     if (firstEditable) await selectCard(firstEditable)
     return flow
@@ -1769,7 +1811,6 @@ function renderCompile(result) {
 const ELEM_TEXT = {
   capture: '捕获元素',
   missingHead: '待补元素',
-  doneHead: '已有资产',
   fill: '补一下',
   none: '这个流程还没有元素',
   detail: '详情',
@@ -2381,7 +2422,7 @@ async function refreshElemCompose() {
 }
 
 function elemEditorSelector() {
-  if (dialogLevels && el.dialogPreview) return el.dialogPreview.value
+  if ((dialogLevels || dialogNodes) && el.dialogPreview) return el.dialogPreview.value
   return el.dialogSelector ? el.dialogSelector.value : ''
 }
 
@@ -2571,7 +2612,7 @@ async function validateElemDialog() {
 }
 
 async function recaptureFromDialog() {
-  const old = captureSession?.id
+  const old = captureSession?.id || dialogCaptureId
   if (!old) return
   try {
     const res = await ppx.call('rpa.recaptureElement', { path: currentPath, capture_id: old })
@@ -2799,7 +2840,10 @@ function refLink(ref) {
   line.addEventListener('click', () => {
     closeElemDialog()
     const card = cards.find((c) => c.id === ref.nodeId)
-    if (card) selectCard(card)
+    if (card) {
+      openNodeFloat(card)
+      selectCard(card)
+    }
   })
   return line
 }
@@ -3100,7 +3144,7 @@ function visibleAssets() {
   const q = elemFilterText.trim().toLowerCase()
   let assets = q
     ? pickElements.filter((e) =>
-        `${e.name || ''} ${e.selector || ''} ${e.groupName || ''} ${e.processName || ''}`
+        `${e.name || ''} ${selectorText(e.selector)} ${e.groupName || ''} ${e.processName || ''}`
           .toLowerCase().includes(q))
     : pickElements.slice()
   if (elemOnlyUnused) assets = assets.filter((e) => pickUnused.includes(e.name))
@@ -3159,7 +3203,8 @@ function renderElementsPanel() {
     for (const m of pickMissing) el.elemBody.append(missingRow(m))
   }
   if (assets.length || pickGroups.length) {
-    el.elemBody.append(mk('div', 'elemHead', elemText('doneHead')))
+    // 这里原先还有一行「已有资产」分组标题（M114 删）。分组头已经带了组名 + 数量，
+    // 再加一层章节标题只是白吃一行高度——底栏最缺的就是竖向空间。
     for (const bucket of elementTreeBuckets(pickGroups, assets)) {
       el.elemBody.append(groupHeaderRow(bucket))
       if (bucket.collapsed) continue
@@ -3197,15 +3242,49 @@ function libMenuItem(label, action, danger) {
   return b
 }
 
-// 相对视口的右键定位（shim 里 event 没有坐标就落到 0，不影响断言）。
+// 菜单锚点：优先贴触发元素（「⋯」按钮 / 被右键的行），拿不到矩形才回落事件坐标。
+// 为什么不能直接用 clientX/clientY：菜单挂在 .elemLibLayer 里，那一层在面板底部、
+// 高度为 0，绝对定位的原点是**层**而不是视口 ⇒ 坐标被整体下移一整个底栏的高度，
+// 菜单跑到窗口外面去（用户看到的就是「点⋯菜单不知道弹哪去了」）。
+function libMenuAnchor(event) {
+  const node = (event && (event.currentTarget || event.target)) || null
+  const rect = node && typeof node.getBoundingClientRect === 'function'
+    ? node.getBoundingClientRect()
+    : null
+  if (rect && (Number(rect.width) || Number(rect.height))) {
+    return {
+      left: Number(rect.left) || 0, right: Number(rect.right) || 0,
+      top: Number(rect.top) || 0, bottom: Number(rect.bottom) || 0,
+    }
+  }
+  // 右键/键盘/替身环境：没有矩形，就按事件坐标当锚点（点 = 自身四边重合）。
+  const x = Number(event && event.clientX) || 0
+  const y = Number(event && event.clientY) || 0
+  return { left: x, right: x, top: y, bottom: y, point: true }
+}
+
+// 落位：贴元素时右对齐、优先向下展开，放不下翻到上方，最后收进视口。
+// 视口尺寸取不到（替身环境）时只按锚点定位，不做收敛——判据里量不到就别假装量到了。
+function placeLibMenu(menu, anchor) {
+  const gap = 4
+  const pad = 8
+  const vw = Number(window && window.innerWidth) || 0
+  const vh = Number(window && window.innerHeight) || 0
+  const w = Number(menu.offsetWidth) || 0
+  const h = Number(menu.offsetHeight) || 0
+  let left = anchor.point ? anchor.left : anchor.right - w
+  let top = anchor.point ? anchor.top : anchor.bottom + gap
+  if (vh && top + h > vh - pad) top = anchor.point ? vh - h - pad : anchor.top - h - gap
+  if (vw) left = Math.min(left, vw - w - pad)
+  if (vh) top = Math.min(top, vh - h - pad)
+  menu.style.left = `${Math.max(pad, Math.round(left))}px`
+  menu.style.top = `${Math.max(pad, Math.round(top))}px`
+}
+
 function openLibMenu(event, kind, target) {
   closeLibMenu()
   if (!el.elemLibLayer) return
   const menu = mk('div', 'libMenu')
-  const x = Number(event && event.clientX) || 0
-  const y = Number(event && event.clientY) || 0
-  menu.style.left = `${x}px`
-  menu.style.top = `${y}px`
   if (kind === 'group') {
     menu.append(libMenuItem(elemText('menuNewHere'), () => startCapture(null)))
     menu.append(libMenuItem(elemText('groupNew'), () => createGroupFlow()))
@@ -3228,6 +3307,8 @@ function openLibMenu(event, kind, target) {
   }
   el.elemLibLayer.append(menu)
   libMenu = menu
+  // 必须先入层再量：菜单高度取决于条目数，量不到 h 就没法判断「往下放不放得下」。
+  placeLibMenu(menu, libMenuAnchor(event))
 }
 
 // 文本输入浮层：分组命名、复制命名、查引用结果都在这里（不引入 window.prompt）。
@@ -3389,10 +3470,10 @@ async function verifyAllAssets() {
     for (const e of pickElements) {
       const r = byName.get(e.name)
       if (!r) continue
-      const meta = Array.from(el.elemBody.children || [])
+      const row = Array.from(el.elemBody.children || [])
         .filter((n) => n.classList?.contains('elemRow') && n.classList.contains('asset'))
-        .find((n) => n.children?.[0]?.textContent === e.name)
-        ?.children?.[1]
+        .find((n) => n.dataset?.elemName === e.name)
+      const meta = Array.from(row?.children || []).find((c) => c.classList?.contains('elemMeta'))
       if (!meta) continue
       const original = meta.textContent
       meta.textContent = r.error

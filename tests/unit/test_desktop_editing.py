@@ -174,3 +174,24 @@ def test_unchecked_step_drops_out_of_path_even_with_attributes_on():
     nodes[cancelled]["selected"] = True
     restored = de.compose_selector(doc, nodes)["locator"]["path"]
     assert [step.get("name") for step in restored] == ["聊天区", "导航"]
+
+
+def test_image_locator_round_trips_through_nodes_and_compose():
+    """图像元素没有 UIA 属性行，编辑面板也应能构造只读节点并原样重组保存。"""
+    doc = {
+        "kind": "desktop",
+        "selector": {
+            "locator": {
+                "driver": "image",
+                "imageKeyword": "立即购买",
+                "confidence": 0.9,
+            },
+            "candidates": [],
+        },
+        "metadata": {"windowTitle": "商店"},
+    }
+    nodes = de.nodes_from_descriptor(doc)
+    assert nodes[-1]["type"] == "image"
+    assert nodes[-1]["readonly"] is True
+    composed = de.compose_selector(doc, nodes)
+    assert composed == doc["selector"]

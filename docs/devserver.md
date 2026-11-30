@@ -1,5 +1,7 @@
 # dev server 手册（M8/M9）
 
+> **历史归档**：`rpa-core devserver` 形态已按 ADR 0016 / ADR 0021 退役并移除，本文档仅保留为历史设计参考；当前可视化编辑器请见 `apps/editor/`。
+
 设计期 HTTP 工具，为编辑器（M9）与捕获（M10）提供 catalog / compile / workflow 文件 API。定位与边界见 ADR 0007：**不承载 run**，进程内无 orchestrator / registry；仅复用 `catalog` 与 `compiler`（架构检查断言不 import `runtime` / `executors`）。
 
 ## 启动

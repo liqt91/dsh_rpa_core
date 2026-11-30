@@ -1,5 +1,4 @@
 import ast
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -8,30 +7,45 @@ from jsonschema import Draft202012Validator
 from rpa_core.catalog import CommandCatalog
 from rpa_core.model.command import ReplayPolicy
 
-# 只借**语法定义**（fx 标签正则），不求值：两处各写一份正则就会出现
-# 「菜单说这个变量能用、编译说不行」。
+# 只借**语法定义**（``${}`` / ``[]`` 标签正则），不求值：
+# 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
+from rpa_core.model.expr_tags import REFERENCE_RE as _REFERENCE
 from rpa_core.model.expr_tags import iter_tags
-from rpa_core.model.inputs import InputDeclarationError, validate_declaration
+from rpa_core.model.inputs import (
+    RESERVED_INPUT_NAMES as RESERVED_ALIAS_ROOTS,
+)
+from rpa_core.model.inputs import (
+    InputDeclarationError,
+    validate_declaration,
+)
 from rpa_core.model.workflow import (
     ActionNode,
+    BreakNode,
+    ContinueNode,
     ForEachNode,
+    ForRangeNode,
     IfNode,
     ReturnNode,
     SequenceNode,
     TryNode,
+    WhileNode,
     Workflow,
     WorkflowNode,
 )
 
 from .plan import ExecutionPlan
 
-_REFERENCE = re.compile(r"^\$\{([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\}$")
-_CONTROL_TYPES = {"sequence", "if", "forEach", "try", "return"}
-
-# 内置作用域根名：用户别名不得占用，否则 resolver 的 variables 优先查找会静默遮蔽它们。
-# 公开一份不带头下划线的名字：编辑器保存别名时要用**同一套**保留名做前置校验
-# （等编译器报错时文件已经写下去了，用户看到的是一份存不进也跑不动的流程）。
-RESERVED_ALIAS_ROOTS = frozenset({"inputs", "steps", "loop"})
+_CONTROL_TYPES = {
+    "sequence",
+    "if",
+    "forEach",
+    "forRange",
+    "while",
+    "break",
+    "continue",
+    "try",
+    "return",
+}
 _RESERVED_ALIAS_ROOTS = set(RESERVED_ALIAS_ROOTS)
 
 
@@ -105,19 +119,16 @@ def _iter_action_nodes(node: WorkflowNode):
     if isinstance(node, ActionNode):
         yield node
         return
-    if isinstance(node, SequenceNode):
+    if isinstance(node, SequenceNode | ForEachNode | ForRangeNode | WhileNode):
         for child in node.children:
             yield from _iter_action_nodes(child)
     elif isinstance(node, IfNode):
         for child in node.then + node.otherwise:
             yield from _iter_action_nodes(child)
-    elif isinstance(node, ForEachNode):
-        for child in node.children:
-            yield from _iter_action_nodes(child)
     elif isinstance(node, TryNode):
         for child in node.children + node.catch:
             yield from _iter_action_nodes(child)
-    # ReturnNode 无子节点
+    # BreakNode / ContinueNode / ReturnNode 无子节点
 
 
 def _validate_alias_declarations(root: WorkflowNode, catalog: CommandCatalog) -> None:
@@ -281,7 +292,7 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
                 seen.append(name)
                 sources.append((name, node.id))
             return
-        if isinstance(node, SequenceNode):
+        if isinstance(node, SequenceNode | WhileNode):
             for child in node.children:
                 visit(child, loop_vars, error_vars)
         elif isinstance(node, IfNode):
@@ -289,7 +300,7 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
                 visit(child, loop_vars, error_vars)
             for child in node.otherwise:
                 visit(child, loop_vars, error_vars)
-        elif isinstance(node, ForEachNode):
+        elif isinstance(node, ForEachNode | ForRangeNode):
             child_vars = loop_vars | {node.item_var}
             for child in node.children:
                 visit(child, child_vars, error_vars)
@@ -299,7 +310,7 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
             catch_vars = error_vars | {node.error_var}
             for child in node.catch:
                 visit(child, loop_vars, catch_vars)
-        # ReturnNode 无子节点
+        # BreakNode / ContinueNode / ReturnNode 无子节点
 
     visit(root, set(), set())
     return hit
@@ -316,19 +327,16 @@ def _collect_output_aliases(node: WorkflowNode, catalog: CommandCatalog) -> set[
     def visit(n: WorkflowNode) -> None:
         if isinstance(n, ActionNode):
             found.update(_declared_names(n, catalog))
-        elif isinstance(n, SequenceNode):
+        elif isinstance(n, SequenceNode | ForEachNode | ForRangeNode | WhileNode):
             for child in n.children:
                 visit(child)
         elif isinstance(n, IfNode):
             for child in n.then + n.otherwise:
                 visit(child)
-        elif isinstance(n, ForEachNode):
-            for child in n.children:
-                visit(child)
         elif isinstance(n, TryNode):
             for child in n.children + n.catch:
                 visit(child)
-        # ReturnNode 无子节点
+        # BreakNode / ContinueNode / ReturnNode 无子节点
 
     visit(node)
     return found
@@ -344,6 +352,7 @@ class WorkflowCompiler:
         output_aliases: set[str] = set()  # 前序已声明的 output_aliases（全局顺序收集）
         all_output_aliases = set(_collect_output_aliases(workflow.root, self.catalog))
         required: set[str] = set()
+        checked_schemas: set[str] = set()
 
         # 别名声明本身先校验（保留名 / 重复），失败即拒绝整份 workflow。
         _validate_alias_declarations(workflow.root, self.catalog)
@@ -361,6 +370,8 @@ class WorkflowCompiler:
             loop_vars: set[str],
             error_vars: set[str],
             own_names: set[str],
+            *,
+            in_loop: bool = False,
         ) -> None:
             """校验**一个**引用路径。``own_names`` = 当前节点自己声明的变量名。
 
@@ -381,7 +392,9 @@ class WorkflowCompiler:
                 if len(parts) < 2 or parts[0] not in step_ids:
                     raise WorkflowCompileError(f"Unknown or forward step reference: {reference}")
             elif root == "loop":
-                if not parts or parts[0] not in loop_vars:
+                if not parts or (
+                    parts[0] not in loop_vars and not (in_loop and parts[0] == "index")
+                ):
                     raise WorkflowCompileError(f"Unknown loop reference: {reference}")
             elif root in output_aliases:
                 # ${alias} 或 ${alias.field} — 前序已声明的 output_alias 变量
@@ -408,16 +421,20 @@ class WorkflowCompiler:
             loop_vars: set[str],
             error_vars: set[str],
             own_names: set[str],
+            *,
+            in_loop: bool = False,
         ) -> None:
             """校验一处输入里的全部 ``${...}`` 引用。"""
             for reference in _iter_references(value):
-                check_reference(reference, loop_vars, error_vars, own_names)
+                check_reference(reference, loop_vars, error_vars, own_names, in_loop=in_loop)
 
         def validate_tags(
             node: ActionNode,
             loop_vars: set[str],
             error_vars: set[str],
             own_names: set[str],
+            *,
+            in_loop: bool = False,
         ) -> None:
             """fx 模式字段里的 ``[标签]`` 校验：与 ``${}`` 同一套判定。
 
@@ -433,14 +450,17 @@ class WorkflowCompiler:
                     continue
                 for tag in iter_tags(value):
                     try:
-                        check_reference(tag, loop_vars, error_vars, own_names)
+                        check_reference(tag, loop_vars, error_vars, own_names, in_loop=in_loop)
                     except WorkflowCompileError as exc:
                         raise WorkflowCompileError(
                             f"fx field `{key}` of node {node.id}: [{tag}] — {exc}"
                         ) from exc
 
         def walk(
-            node: WorkflowNode, loop_vars: set[str], error_vars: set[str] | None = None
+            node: WorkflowNode,
+            loop_vars: set[str],
+            error_vars: set[str] | None = None,
+            in_loop: bool = False,
         ) -> None:
             error_vars = error_vars or set()
             if node.id in node_ids:
@@ -454,13 +474,15 @@ class WorkflowCompiler:
                 if manifest is None:
                     raise WorkflowCompileError(f"Unknown command: {node.command}")
                 own_names = set(_declared_names(node, self.catalog))
-                validate_refs(node.with_, loop_vars, error_vars, own_names)
-                validate_tags(node, loop_vars, error_vars, own_names)
+                validate_refs(node.with_, loop_vars, error_vars, own_names, in_loop=in_loop)
+                validate_tags(node, loop_vars, error_vars, own_names, in_loop=in_loop)
                 if node.retry_count > 0 and manifest.effect.replay == ReplayPolicy.UNSAFE:
                     raise WorkflowCompileError(
                         f"Unsafe replay command cannot be retried: {manifest.id}"
                     )
-                Draft202012Validator(manifest.input_schema).check_schema(manifest.input_schema)
+                if node.command not in checked_schemas:
+                    Draft202012Validator(manifest.input_schema).check_schema(manifest.input_schema)
+                    checked_schemas.add(node.command)
                 # schema 自身合法之后，再看节点参数的**键集合**是否满足它。
                 # 值不在这里判：运行期校验的是求值后的结果，静态看不到（见函数 docstring）。
                 _validate_node_inputs(node, manifest)
@@ -475,26 +497,45 @@ class WorkflowCompiler:
 
             if isinstance(node, SequenceNode):
                 for child in node.children:
-                    walk(child, loop_vars, error_vars)
+                    walk(child, loop_vars, error_vars, in_loop)
             elif isinstance(node, IfNode):
-                validate_refs(node.condition.model_dump(), loop_vars, error_vars, set())
+                validate_refs(
+                    node.condition.model_dump(), loop_vars, error_vars, set(), in_loop=in_loop
+                )
                 for child in node.then:
-                    walk(child, loop_vars, error_vars)
+                    walk(child, loop_vars, error_vars, in_loop)
                 for child in node.otherwise:
-                    walk(child, loop_vars, error_vars)
+                    walk(child, loop_vars, error_vars, in_loop)
             elif isinstance(node, ForEachNode):
-                validate_refs(node.items, loop_vars, error_vars, set())
+                validate_refs(node.items, loop_vars, error_vars, set(), in_loop=in_loop)
                 child_vars = loop_vars | {node.item_var}
                 for child in node.children:
-                    walk(child, child_vars, error_vars)
+                    walk(child, child_vars, error_vars, True)
+            elif isinstance(node, ForRangeNode):
+                for bound in (node.start, node.end, node.step):
+                    validate_refs(bound, loop_vars, error_vars, set(), in_loop=in_loop)
+                child_vars = loop_vars | {node.item_var}
+                for child in node.children:
+                    walk(child, child_vars, error_vars, True)
+            elif isinstance(node, WhileNode):
+                validate_refs(
+                    node.condition.model_dump(), loop_vars, error_vars, set(), in_loop=in_loop
+                )
+                for child in node.children:
+                    walk(child, loop_vars, error_vars, True)
+            elif isinstance(node, BreakNode | ContinueNode):
+                if not in_loop:
+                    raise WorkflowCompileError(
+                        f"{node.type} node {node.id} must be inside a loop"
+                    )
             elif isinstance(node, TryNode):
                 for child in node.children:
-                    walk(child, loop_vars, error_vars)
+                    walk(child, loop_vars, error_vars, in_loop)
                 catch_error_vars = error_vars | {node.error_var}
                 for child in node.catch:
-                    walk(child, loop_vars, catch_error_vars)
+                    walk(child, loop_vars, catch_error_vars, in_loop)
             elif isinstance(node, ReturnNode):
-                validate_refs(node.value, loop_vars, error_vars, set())
+                validate_refs(node.value, loop_vars, error_vars, set(), in_loop=in_loop)
 
         walk(workflow.root, set(), set())
         denied = required - granted_capabilities

@@ -95,7 +95,7 @@ cd apps/xhs-workbench
 
 **编辑器页复用 PPX 编辑器**（ADR 0022-R1）：`/editor-ppx/` 托管 `apps/editor`
 的 `gui/dist` 构建产物，注入一个 `window.pywebview.api.call` 的 fetch 替身，后端由
-`src/ppx_bridge.py` 装载原型的 `app/api/api.py`（补一个 `ppx_py` 语义替身，不装原型的
+`src/ppx_bridge.py` 装载原型的 `apps/editor/api/api.py`（补一个 `ppx_py` 语义替身，不装原型的
 venv）。所以左侧指令栏 / 中间画布 / 右侧结构属性 / 下方日志、if/forEach/try 的结构编辑、
 元素资产面板、运行-停止-编译校验，都是原型那一份，能力层升级自动对齐。
 

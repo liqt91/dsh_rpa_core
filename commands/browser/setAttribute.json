@@ -26,16 +26,18 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "要修改属性的目标元素"
       },
       "name": {
         "type": "string",
         "minLength": 1,
-        "description": "属性名（对标影刀「设置元素属性_web」）"
+        "description": "要设置的 HTML 属性名（如 data-id、href、class 等）"
       },
       "value": {
         "type": "string",
@@ -43,7 +45,8 @@
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或修改属性超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false

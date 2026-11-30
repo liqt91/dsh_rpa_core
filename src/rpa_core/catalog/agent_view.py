@@ -108,9 +108,14 @@ def _semantic_payload(manifest: CommandManifest) -> dict[str, Any]:
     return payload
 
 
-def _differing_fields(a: CommandManifest, b: CommandManifest) -> list[str]:
+def _differing_fields(
+    a: CommandManifest,
+    b: CommandManifest,
+    payloads: dict[str, dict[str, Any]] | None = None,
+) -> list[str]:
     """两个 manifest 除后端绑定字段外的差异字段名（诊断用）。"""
-    pa, pb = _semantic_payload(a), _semantic_payload(b)
+    pa = payloads[a.id] if payloads is not None else _semantic_payload(a)
+    pb = payloads[b.id] if payloads is not None else _semantic_payload(b)
     return sorted(k for k in set(pa) | set(pb) if pa.get(k) != pb.get(k))
 
 
@@ -210,11 +215,14 @@ def build_agent_view(
     commands: list[dict[str, Any]] = []
     divergent_groups: list[dict[str, Any]] = []
     for (domain, action), manifests in sorted(groups.items()):
+        # 外层预计算每条 manifest 的语义负载，避免聚类/差异比较重复执行 model_dump。
+        payloads = {manifest.id: _semantic_payload(manifest) for manifest in manifests}
         # 组内按语义负载聚类：全等才合并，有分歧就各自成条目并上报。
         clusters: list[list[CommandManifest]] = []
         for manifest in manifests:
+            manifest_payload = payloads[manifest.id]
             for cluster in clusters:
-                if _semantic_payload(cluster[0]) == _semantic_payload(manifest):
+                if payloads[cluster[0].id] == manifest_payload:
                     cluster.append(manifest)
                     break
             else:
@@ -229,7 +237,7 @@ def build_agent_view(
                             field
                             for index in range(1, len(clusters))
                             for field in _differing_fields(
-                                clusters[0][0], clusters[index][0]
+                                clusters[0][0], clusters[index][0], payloads
                             )
                         }
                     ),
@@ -237,7 +245,7 @@ def build_agent_view(
             )
         for cluster in clusters:
             base = cluster[0]
-            payload = _semantic_payload(base)
+            payload = payloads[base.id]
             schema = base.input_schema
             properties = schema.get("properties") or {}
             required = set(schema.get("required") or [])

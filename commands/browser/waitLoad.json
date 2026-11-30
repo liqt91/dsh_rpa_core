@@ -24,11 +24,13 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "要等待加载完成的网页对象"
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待页面加载完成的超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false

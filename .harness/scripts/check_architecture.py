@@ -44,27 +44,21 @@ def check_import_direction(errors):
     for path in model.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if isinstance(node, ast.Import | ast.ImportFrom):
+            if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
-                if any(
-                    name.startswith("rpa_core.") and not name.startswith("rpa_core.model")
-                    for name in names
-                ):
-                    errors.append(f"model imports higher package at {path}:{node.lineno}")
-
-
-def check_devserver_isolation(errors):
-    devserver = SRC / "devserver"
-    forbidden = ("rpa_core.runtime", "rpa_core.executors", "rpa_core.workers", "rpa_core.cli")
-    for path in devserver.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import | ast.ImportFrom):
-                names = [alias.name for alias in node.names]
-                if any(
-                    name.startswith(prefix) for name in names for prefix in forbidden
-                ):
-                    errors.append(f"devserver imports forbidden package at {path}:{node.lineno}")
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module] if node.module else []
+                names.extend(
+                    f"{node.module}.{alias.name}" if node.module else alias.name
+                    for alias in node.names
+                )
+            else:
+                continue
+            if any(
+                name.startswith("rpa_core.") and not name.startswith("rpa_core.model")
+                for name in names
+            ):
+                errors.append(f"model imports higher package at {path}:{node.lineno}")
 
 
 def check_manifests(errors):
@@ -99,7 +93,6 @@ def main():
     errors = []
     check_forbidden_calls(errors)
     check_import_direction(errors)
-    check_devserver_isolation(errors)
     check_manifests(errors)
     if errors:
         print("ARCHITECTURE CHECK FAILED")

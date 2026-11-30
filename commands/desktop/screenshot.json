@@ -13,7 +13,7 @@
   "x-outputs": {
     "filePath": {"label": "截图路径", "primary": true}
   },
-  "errors": ["ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "SESSION_LOST", "EXECUTOR_FAILED"],
+  "errors": ["INVALID_INPUT", "ELEMENT_NOT_FOUND", "ANCHOR_NOT_FOUND", "SESSION_NOT_FOUND", "SESSION_LOST", "EXECUTOR_FAILED"],
   "implementation": {"handler": "desktop.uia:screenshot"},
   "default_timeout_seconds": 15,
   "retryable": false

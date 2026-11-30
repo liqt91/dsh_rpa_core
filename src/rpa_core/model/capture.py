@@ -3,6 +3,47 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+IMAGE_DRIVER = "image"
+#: 图像模板 locator 形状版本（M80）。V1 没有 DPI provenance ⇒ 显式拒绝，不迁移。
+TEMPLATE_SCHEMA = 2
+_DRIVER_KEYS = ("driver", "backend")
+
+
+def is_explicit_image(request: Any) -> bool:
+    """请求是否**显式**声明走图像驱动。
+
+    严格等值：只有 ``driver``/``backend`` 字段的值恰好是 ``"image"``（忽略大小写）才算。
+    「有 image 字段」「语义没找到」都**不算**显式选择——防止静默降级从后门溜进来。
+    """
+    if not isinstance(request, dict):
+        return False
+    for key in _DRIVER_KEYS:
+        value = request.get(key)
+        if isinstance(value, str) and value.strip().casefold() == IMAGE_DRIVER:
+            return True
+    return False
+
+
+def image_locator_errors(request: Any) -> list[str]:
+    """显式 image locator 的形状校验（模板 V2 / 文本路径各判各的）。"""
+    if not isinstance(request, dict):
+        return ["locator must be an object"]
+    if not is_explicit_image(request):
+        return ["image locator must be explicit"]
+    if not request.get("imageTemplate"):
+        return []
+    errors: list[str] = []
+    if request.get("templateSchema") != TEMPLATE_SCHEMA:
+        errors.append("template-schema-requires-recapture")
+    size = request.get("templateSize")
+    if (
+        not isinstance(size, (list, tuple))
+        or len(size) != 2
+        or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in size)
+    ):
+        errors.append("template-size-must-be-positive-pair")
+    return errors
+
 
 class ElementDescriptor(BaseModel):
     """捕获产物：可回验命中的元素描述符（M10 元素库契约）。
@@ -154,11 +195,9 @@ def selector_errors(element: ElementDescriptor) -> list[dict]:
         if not isinstance(locator, dict):
             errors.append({"path": "selector.locator", "message": "desktop 元素需要 locator 对象"})
             return errors
-        from rpa_core.capture.image_guard import image_locator_errors, is_explicit_image
-
         if is_explicit_image(locator):
             # M80：image locator 是独立形状，不再被 DesktopLocator.extra="forbid" 误判；
-            # 校验权威在 image_guard，一处定义，静态校验与活体校验共用。
+            # 校验权威在 model.capture，静态校验与活体校验共用。
             for message in image_locator_errors(locator):
                 errors.append({"path": f"selector.locator.{message}", "message": message})
             return errors

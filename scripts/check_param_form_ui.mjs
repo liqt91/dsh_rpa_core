@@ -162,7 +162,11 @@ function matches(node, sel) {
 
 const byId = new Map()
 function nodeById(id) {
-  if (!byId.has(id)) byId.set(id, new El('div'))
+  if (!byId.has(id)) {
+    const node = new El('div')
+    if (id === 'nodeFloat') node.hidden = true
+    byId.set(id, node)
+  }
   return byId.get(id)
 }
 const calls = []
@@ -176,6 +180,7 @@ const doc = {
   removeEventListener() {},
   activeElement: null,
 }
+const winHandlers = {}
 const sandbox = {
   document: doc,
   ppx: {
@@ -208,7 +213,16 @@ const sandbox = {
   clearInterval: () => {},
   setTimeout: () => 0,
   clearTimeout: () => {},
-  window: { confirm: () => true, innerWidth: 1280, innerHeight: 800 },
+  // 视口尺寸要能被用例改写（模拟最大化 → 还原）；resize 监听收在这里由用例手动触发。
+  window: {
+    confirm: () => true,
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener(type, fn) { (winHandlers[type] ||= []).push(fn) },
+    removeEventListener(type, fn) {
+      winHandlers[type] = (winHandlers[type] || []).filter((f) => f !== fn)
+    },
+  },
   CSS: { escape: (s) => s },
   URL,
   Date,
@@ -315,6 +329,54 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 [ref] 插进光标处
   assert(control.value === '前缀-[inputs.who]后缀', `插入位置不对：${control.value}`)
   assert(run('exprModes["msg"]') === 'fx', '插入标签后没有切进 fx 态')
   assert(control.selectionStart === '前缀-[inputs.who]'.length, '光标没停在插入文本之后')
+})
+
+checkAsync('行为层：在 Py 模式下点 fx 插入裸变量名且保持 Py 态', async () => {
+  const form = primeForm({ ...FIELD, fx: true, python: true, value: '', valueText: '', set: false })
+  form.querySelector('.exprBtn.py').dispatch('click')
+  assert(run('exprModes["msg"]') === 'python', '点 Py 按钮后没有切进 python 态')
+
+  const control = form.querySelector('[data-key="msg"]')
+  control.value = 'f"hi {'
+  control.setSelectionRange(control.value.length, control.value.length)
+  control.dispatch('input')
+
+  form.querySelector('.exprBtn.fx').dispatch('click')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert(run('exprModes["msg"]') === 'python', '在 Py 模式下点 fx 把模式退回成空了')
+
+  const menu = form.querySelector('.scopeMenu')
+  assert(menu, 'Py 模式下点 fx 没弹出变量菜单')
+  const items = menu.querySelectorAll('.scopeItem')
+  assert(items.length === 2, `Py 模式下菜单项数量不对：${items.length}`)
+  items[0].dispatch('click')
+  assert(run('exprModes["msg"]') === 'python', '在 Py 模式下插入变量后被强切成了 fx')
+  assert(control.value === 'f"hi {inputs.who', `Py 模式不应给变量套方括号：${control.value}`)
+})
+
+checkAsync('行为层：结构表单开启 fx 时插入 ${ref} 且不污染 exprModes', async () => {
+  const form = primeForm({
+    ...FIELD,
+    key: 'items',
+    label: '遍历对象',
+    type: 'json',
+    semantic: 'json',
+    value: '[]',
+    valueText: '',
+    set: false,
+    fx: true,
+    python: false,
+  })
+  run('panelMode = "struct"')
+  form.querySelector('.exprBtn.fx').dispatch('click')
+  await new Promise((resolve) => setImmediate(resolve))
+  const menu = form.querySelector('.scopeMenu')
+  assert(menu, '结构表单点 fx 没弹出变量菜单')
+  const items = menu.querySelectorAll('.scopeItem')
+  items[0].dispatch('click')
+  const control = form.querySelector('[data-key="items"]')
+  assert(control.value === '${inputs.who}', `结构表单插入格式不对：${control.value}`)
+  assert(!run('exprModes["items"]'), '结构表单不该写入 exprModes')
 })
 
 check('行为层：标签删光自动撤销 fx 态（与后端 _clean_expr_modes 同口径）', () => {
@@ -599,19 +661,31 @@ check('引用层：找不到字段的旧引用只在兜底区出现，且能解�
 // ★ 这条必须走 selectCard：直接调 openNodeFloat 只能证明「函数本身会开」，
 //   证明不了「点卡片真的会调到它」——注入掉 selectCard 里那行调用，判据照样绿。
 //   M109 第一版就是这么写的，负向验证当场把它打回原形。
-checkAsync('浮层：点卡片就打开（走 selectCard 真实入口）', async () => {
+checkAsync('浮层：默认关闭且单击不弹，双击指令卡片才打开（真实卡片 dblclick + selectCard）', async () => {
   run('closeNodeFloat()')
-  await run('selectCard({ id: "log1", kind: "action", label: "记录日志" })')
-  assert(run('el.float.hidden') === false, '浮层没打开：右栏拆了，参数就没入口了')
+  assert(run('el.float.hidden') === true, '浮层默认应隐藏')
+
+  run('cards = [{ id: "log1", kind: "action", command: "data.log", label: "记录日志", no: 1, depth: 0 }]')
+  run('renderCards()')
+  const cardEl = run('el.cards.children.find((n) => n.dataset && n.dataset.nodeId === "log1")')
+  assert(cardEl, '没有渲染出指令卡片')
+
+  // 单击只选中，不弹出编辑框
+  cardEl.dispatch('click')
+  assert(run('el.float.hidden') === true, '单击卡片不应该默认弹出编辑框')
+
+  // 双击才展示编辑框并贴右上角落位
+  cardEl.dispatch('dblclick')
+  assert(run('el.float.hidden') === false, '双击指令卡片后浮层没打开')
   assert(run('el.floatTitle.textContent') === '记录日志', `标题没跟随节点：${run('el.floatTitle.textContent')}`)
   assert(run('el.float.style.left') === '1160px', `初始没贴右：${run('el.float.style.left')}`)
   assert(run('el.float.style.top') === '64px', `初始压到顶栏上了：${run('el.float.style.top')}`)
 })
 
-check('浮层：切换节点只换标题，不把用户拖到的位置弹回去', () => {
+checkAsync('浮层：已展开时切换节点只换标题，不把用户拖到的位置弹回去', async () => {
   run('openNodeFloat({ id: "a", label: "甲" })')
   run('setFloatPos(200, 240)')
-  run('openNodeFloat({ id: "b", label: "乙" })')
+  await run('selectCard({ id: "b", kind: "action", label: "乙" })')
   assert(
     run('el.float.style.left') === '200px' && run('el.float.style.top') === '240px',
     `换了个节点就把浮层挪走了（${run('el.float.style.left')},${run('el.float.style.top')}）——连续核对要反复拽`,
@@ -634,6 +708,60 @@ check('浮层：拖到视口外会被夹回来（fixed 元素拖出去就再也�
   // 窗口比浮层还窄：max < min，必须让 min 赢，否则左上角被推出去、整个框不可见
   const tiny = run('floatBounds(300, 100, 460, 600)')
   assert(tiny.maxLeft === 12 && tiny.maxTop === 12, `窄窗口下边界反了：${JSON.stringify(tiny)}`)
+})
+
+// M115：最大化里把浮层拖到最右，还原窗口后必须自己夹回视口内。
+// 不夹的后果是「整块留在新视口右侧之外」——fixed 元素不会跟着视口缩放，用户抓不回来。
+// 期望值同上一组：shim 的 rect 固定 100×20，所以是 视口宽−100−12 / 视口高−20−12。
+check('浮层：最大化时拖到最右，还原窗口后自动夹回视口内', () => {
+  // ① 本来就夹得住的，resize 不许顺手挪位置（连续核对几个节点时位置要稳）
+  run('window.innerWidth = 1280; window.innerHeight = 800')
+  run('openNodeFloat({ id: "log1", label: "记录日志" })')
+  run('setFloatPos(200, 240)')
+  for (const fn of winHandlers.resize || []) fn({ type: 'resize' })
+  assert(
+    run('el.float.style.left') === '200px' && run('el.float.style.top') === '240px',
+    `视口没变小也把浮层挪了：${run('el.float.style.left')},${run('el.float.style.top')}`,
+  )
+
+  // ② 最大化（1920×1080）时拖到最右下
+  run('window.innerWidth = 1920; window.innerHeight = 1080')
+  run('setFloatPos(99999, 99999)')
+  assert(run('el.float.style.left') === '1808px', `最大化时没贴到最右：${run('el.float.style.left')}`)
+  assert(run('el.float.style.top') === '1048px', `最大化时没贴到最下：${run('el.float.style.top')}`)
+
+  // ③ 还原成 1280×800：不重新夹的话 left/top 还是 1808/1048，整块落在视口外
+  run('window.innerWidth = 1280; window.innerHeight = 800')
+  for (const fn of winHandlers.resize || []) fn({ type: 'resize' })
+  assert(
+    run('el.float.style.left') === '1168px',
+    `还原后仍在视口外：left=${run('el.float.style.left')}（应 1280−100−12）`,
+  )
+  assert(
+    run('el.float.style.top') === '768px',
+    `还原后仍在视口外：top=${run('el.float.style.top')}（应 800−20−12）`,
+  )
+
+  // ④ 最小化时个别宿主会报 0×0：这种退化视口不能拿来算边界，否则浮层被甩到左上角，
+  //    还原后「夹得住」就再也回不到原处了。
+  run('window.innerWidth = 0; window.innerHeight = 0')
+  for (const fn of winHandlers.resize || []) fn({ type: 'resize' })
+  assert(
+    run('el.float.style.left') === '1168px' && run('el.float.style.top') === '768px',
+    `0×0 视口把浮层甩到左上角了：${run('el.float.style.left')},${run('el.float.style.top')}`,
+  )
+  run('window.innerWidth = 1280; window.innerHeight = 800')
+
+  // ⑤ 关着的时候更不该被 resize 摆位置：下次打开要按当时的视口重新贴右上。
+  //    视口要真能挤动它（240×200 ⇒ 上限 128/168），否则「没挪」不能证明守卫生效。
+  run('closeNodeFloat()')
+  run('window.innerWidth = 240; window.innerHeight = 200')
+  for (const fn of winHandlers.resize || []) fn({ type: 'resize' })
+  assert(
+    run('el.float.style.left') === '1168px' && run('el.float.style.top') === '768px',
+    `浮层关着也被 resize 摆了位置：${run('el.float.style.left')},${run('el.float.style.top')}`,
+  )
+  run('window.innerWidth = 1280; window.innerHeight = 800')
 })
 
 checkAsync('浮层：保存成功关窗，保存失败必须留着', async () => {

@@ -25,11 +25,13 @@
     ],
     "properties": {
       "sessionId": {
-        "type": "string"
+        "type": "string",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
       },
       "selector": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "description": "目标复选框或单选框元素"
       },
       "operation": {
         "type": "string",
@@ -38,12 +40,13 @@
           "uncheck",
           "toggle"
         ], "x-enum-labels": {"check": "勾选", "uncheck": "取消勾选", "toggle": "反选"},
-        "description": "勾选/取消勾选/反选",
+        "description": "操作类型：check=勾选（默认）；uncheck=取消勾选；toggle=反转当前选中状态",
         "default": "check"
       },
       "timeoutMs": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "等待元素或设置完成超时时间（毫秒，默认 30000）"
       }
     },
     "additionalProperties": false

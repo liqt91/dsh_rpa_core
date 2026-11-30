@@ -421,3 +421,44 @@ def test_find_browser_exe_falls_back_to_path_on_linux(monkeypatch, tmp_path):
     monkeypatch.delenv("RPA_CHROME_BIN", raising=False)
 
     assert el.find_browser_exe("chrome") == exe
+
+
+def test_extension_status_uses_packed_id_fallback(monkeypatch, tmp_path):
+    """未传 extension_id 且 build_dir 含打包产物时，应回落到 packed.extension_id 探测配置。"""
+    import json
+
+    from rpa_core import extension_installer as ei
+
+    packed = ei.PackedExtension(
+        extension_id="abcdefghijklmnopabcdefghijklmnop",
+        crx_path=tmp_path / "ext.crx",
+        pem_path=tmp_path / "ext.pem",
+        version="0.11.1",
+    )
+    user_data = tmp_path / "User Data"
+    profile = user_data / "Default"
+    profile.mkdir(parents=True)
+    (profile / "Secure Preferences").write_text(
+        json.dumps({"extensions": {"settings": {packed.extension_id: {"state": 1}}}}),
+        encoding="utf-8",
+    )
+    (profile / "Preferences").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(ei, "load_packed_extension", lambda _b: packed)
+    monkeypatch.setattr(ei, "_read_external_registry_entry_status", lambda _br, _eid: None)
+    monkeypatch.setattr(
+        ei, "browser_user_data_dirs", lambda browser: [user_data] if browser == "chrome" else []
+    )
+    monkeypatch.setattr(ei, "_browser_binary_candidates", lambda _browser: [])
+
+    status = ei.extension_status("", build_dir=tmp_path)
+    assert status["packed"]["extensionId"] == packed.extension_id
+    assert status["browsers"]["chrome"]["profiles"] == [
+        {
+            "profile": "Default",
+            "installed": True,
+            "enabled": True,
+            "disable_reasons": [],
+            "uninstall_blocked": False,
+        }
+    ]

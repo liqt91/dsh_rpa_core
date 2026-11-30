@@ -19,10 +19,7 @@
   },
   "input_schema": {
     "type": "object",
-    "required": [
-      "sessionId",
-      "pattern"
-    ],
+    "required": [],
     "properties": {
       "sessionId": {
         "type": "string",
@@ -31,15 +28,16 @@
       "pattern": {
         "type": "string",
         "minLength": 1,
-        "description": "匹配内容"
+        "description": "匹配内容（matchBy=active 时可留空）"
       },
       "matchBy": {
         "type": "string",
         "enum": [
           "url",
-          "title"
-        ], "x-enum-labels": {"url": "按网址", "title": "按标题"},
-        "description": "按网址/按标题匹配",
+          "title",
+          "active"
+        ], "x-enum-labels": {"url": "按网址", "title": "按标题", "active": "当前活动标签页"},
+        "description": "匹配方式：按网址 / 按标题 / 直接绑定当前活动标签页",
         "default": "url"
       },
       "useRegex": {
@@ -86,6 +84,7 @@
     }
   },
   "errors": [
+    "INVALID_INPUT",
     "ELEMENT_NOT_FOUND",
     "SESSION_NOT_FOUND",
     "CANCELLED",
