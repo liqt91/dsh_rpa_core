@@ -105,7 +105,8 @@
         "collapsed": true
       }
     ],
-    "x-depends": {"url": {"action": "goto"}}
+    "x-depends": {"url": {"action": "goto"}},
+    "x-comment": "用%browserType% %action% %url%"
   },
   "output_schema": {
     "type": "object",

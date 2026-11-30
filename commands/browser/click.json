@@ -161,7 +161,8 @@
       "hoverMode": {"injection": "cdp"},
       "pressDelayMs": {"injection": "cdp"},
       "detachAfter": {"injection": "cdp"}
-    }
+    },
+    "x-comment": "点击%selector%：%button%%clickType%（%clickPosition%）"
   },
   "output_schema": {
     "type": "object",

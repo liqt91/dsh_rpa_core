@@ -682,20 +682,99 @@ def _depends_of(depends: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return [{"key": str(k), "value": v} for k, v in condition.items()]
 
 
-def _summarize(with_: dict[str, Any]) -> str:
-    parts: list[str] = []
-    for key, value in with_.items():
-        if key.startswith("_"):
-            continue
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        if len(text) > 16:
-            text = text[:15] + "…"
-        parts.append(f"{key}={text}")
-        if len(parts) == 2:
-            break
-    total = len([k for k in with_ if not k.startswith("_")])
-    tail = f"  +{total - 2}" if total > 2 else ""
-    return " ".join(parts) + tail
+# 指令摘要的展示契约：manifest 声明 `input_schema.x-comment` 模板，形如
+#   "点击%selector%：%button%%clickType%"
+# 按 `%field%` 切成 text/field token。字段 token 带 `field`，前端才能从摘要直达参数面板。
+# 没声明的命令走兼容摘要（中文标签 + 枚举中文），不批量改 86 条 manifest。
+_COMMENT_FIELD = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
+_SUMMARY_TEMPLATE_LIMIT = 50
+_SUMMARY_FALLBACK_LIMIT = 16
+
+
+def _summary_value(prop: dict[str, Any], value: Any) -> str:
+    """把参数值摊成展示文本：枚举走 `x-enum-labels`，数组逐项取标签。"""
+    labels = prop.get("x-enum-labels") or {}
+    if isinstance(value, list):
+        return "、".join(str(labels.get(str(item), item)) for item in value)
+    if value is None or value == "":
+        return ""
+    return str(labels.get(str(value), value))
+
+
+def _field_token(
+    command: str,
+    properties: dict[str, Any],
+    field: str,
+    with_: dict[str, Any],
+    *,
+    limit: int,
+    prefix: str = "",
+) -> dict[str, str]:
+    prop = properties.get(field) or {}
+    value = with_.get(field)
+    if value is None and "default" in prop:
+        value = prop.get("default")
+    full = _summary_value(prop, value)
+    text = full if len(full) <= limit else full[: limit - 1] + "…"
+    label = field_label(field, command)
+    return {
+        "kind": "field",
+        "field": field,
+        "label": label,
+        "text": f"{prefix}{text}",
+        "fullText": f"{prefix}{full}",
+    }
+
+
+def _summary_tokens(command: str, with_: dict[str, Any]) -> tuple[list[dict[str, str]], str]:
+    """返回 `(tokens, summary)`；这条函数是卡片摘要的唯一事实源。"""
+    manifest = _catalog_snapshot().get(command)
+    schema = dict(getattr(manifest, "input_schema", None) or {})
+    properties = dict(schema.get("properties") or {})
+    template = schema.get("x-comment")
+
+    if isinstance(template, str) and template.strip():
+        tokens: list[dict[str, str]] = []
+        cursor = 0
+        for match in _COMMENT_FIELD.finditer(template):
+            literal = template[cursor : match.start()]
+            if literal:
+                tokens.append({"kind": "text", "text": literal, "fullText": literal})
+            field = match.group(1)
+            token = _field_token(
+                command, properties, field, with_, limit=_SUMMARY_TEMPLATE_LIMIT
+            )
+            # 可选字段没填就整段省掉，别把「待设置」拼进自然语言摘要。
+            if token["text"]:
+                tokens.append(token)
+            cursor = match.end()
+        literal = template[cursor:]
+        if literal:
+            tokens.append({"kind": "text", "text": literal, "fullText": literal})
+        summary = re.sub(r"\s+", " ", "".join(t["text"] for t in tokens)).strip()
+        return tokens, summary
+
+    parts: list[dict[str, str]] = []
+    keys = [k for k in with_ if not str(k).startswith("_")]
+    for key in keys[:2]:
+        token = _field_token(
+            command,
+            properties,
+            str(key),
+            with_,
+            limit=_SUMMARY_FALLBACK_LIMIT,
+            prefix=f"{field_label(str(key), command)}=",
+        )
+        parts.append(token)
+    fallback: list[dict[str, str]] = []
+    for index, token in enumerate(parts):
+        if index:
+            fallback.append({"kind": "text", "text": " ", "fullText": " "})
+        fallback.append(token)
+    if len(keys) > 2:
+        tail = f"  +{len(keys) - 2}"
+        fallback.append({"kind": "text", "text": tail, "fullText": tail})
+    return fallback, "".join(t["text"] for t in fallback)
 
 
 def _compact(value: Any, limit: int = 18) -> str:
@@ -757,6 +836,7 @@ class _Flattener:
         card.setdefault("parentId", parent_id)
         card.setdefault("branch", branch)
         card.setdefault("index", index)
+        card.setdefault("summaryTokens", [])
         self.cards.append(card)
 
     def group(
@@ -810,13 +890,15 @@ class _Flattener:
 
         if kind == "action":
             command = node.get("command", "")
+            tokens, summary = _summary_tokens(command, node.get("with") or {})
             emit(
                 kind="action",
                 id=node_id,
                 depth=depth,
                 command=command,
                 label=self.labels.get(command, command),
-                summary=_summarize(node.get("with") or {}),
+                summary=summary,
+                summaryTokens=tokens,
             )
         elif kind == "return":
             emit(kind="return", id=node_id, depth=depth, command="return", label="返回", summary="")
@@ -1250,7 +1332,8 @@ def save_node_params(
             or (mode == "fx" and declared.get("x-fx") and has_tags(text))
         )
         if is_expr:
-            # fx（含标签）与 python 模式存的是表达式公式本身，保留原字符串，不按字面类型（如 integer/object）强转
+            # fx（含标签）与 python 模式存的是表达式公式本身，
+            # 保留原字符串，不按字面类型（如 integer/object）强转
             next_with[key] = text
             continue
         try:
@@ -2411,8 +2494,13 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
         ]
     if kind == "forEach":
         return [
-            _sf("items", "遍历对象", "json", node.get("items"), required=True, fx=True,
-                description="JSON 数组（如 [1, 2]）或变量引用（如 ${inputs.rows}，可点右上角 fx 选填）"),
+            _sf(
+                "items", "遍历对象", "json", node.get("items"), required=True, fx=True,
+                description=(
+                    "JSON 数组（如 [1, 2]）或变量引用"
+                    "（如 ${inputs.rows}，可点右上角 fx 选填）"
+                ),
+            ),
             _sf("item_var", "循环变量名", "name", node.get("item_var") or "item", required=True,
                 description="循环体内用 ${loop.<变量名>} 引用当前项，${loop.index} 是下标"),
         ]
@@ -2554,7 +2642,9 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
         if isinstance(parsed, str) and parsed.startswith("${") and parsed.endswith("}"):
             return parsed
         if isinstance(parsed, bool) or not isinstance(parsed, int):
-            rejected.append({"key": key, "reason": f"{label}必须是整数或 ${{...}} 引用：{raw_text}"})
+            rejected.append(
+                {"key": key, "reason": f"{label}必须是整数或 ${{...}} 引用：{raw_text}"}
+            )
             return 0
         if nonzero and parsed == 0:
             rejected.append({"key": key, "reason": f"{label}不能为 0"})

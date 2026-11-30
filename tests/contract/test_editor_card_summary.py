@@ -1,0 +1,199 @@
+"""编辑器卡片摘要的展示契约（对标影刀 CommentRichVisual）。
+
+判据覆盖两层：
+1. manifest 层：`x-comment` 模板引用的字段必须真实声明；
+2. 接线层：`rpa.openFlow` 下发的卡片必须带 `summaryTokens`，且摘要走中文标签/枚举中文。
+只测私有函数会假绿——参数面板历史上就吃过「中文层没有任何 UI 消费者」的亏。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+API = ROOT / "apps" / "editor" / "api" / "api.py"
+
+
+def _load_api():
+    stub = types.ModuleType("ppx_py")
+
+    class BridgeError(Exception):
+        def __init__(self, code: str, message: str):
+            super().__init__(message)
+            self.code = code
+
+    stub.api_method = lambda _name: (lambda fn: fn)
+    stub.BridgeError = BridgeError
+    sys.modules["ppx_py"] = stub
+    spec = importlib.util.spec_from_file_location("editor_api_card_summary", API)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def editor(tmp_path, monkeypatch):
+    api = _load_api()
+    monkeypatch.setattr(api, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(api, "SANDBOX", tmp_path / "_sandbox")
+    api._flows.clear()
+    return api
+
+
+def _make_flow(api, nodes) -> str:
+    rel = "workflows/probe/workflow.json"
+    target = api.WORKSPACE / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    document = {
+        "schema_version": "1.0",
+        "id": "card.summary",
+        "name": "card summary",
+        "inputs": {},
+        "root": {"type": "sequence", "id": "root", "children": nodes},
+    }
+    target.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    api._flows.pop(rel, None)
+    return rel
+
+
+def _cards(editor, nodes) -> dict[str, dict]:
+    rel = _make_flow(editor, nodes)
+    opened = editor.open_flow(rel)
+    assert "cards" in opened, opened
+    return {card["id"]: card for card in opened["cards"] if card["kind"] == "action"}
+
+
+def test_all_x_comment_fields_are_declared(editor):
+    """`x-comment` 是展示契约：引用不存在字段必须红，不许静默显示 `%field%`。"""
+    declared: set[str] = set()
+    for path in sorted((ROOT / "commands").rglob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        schema = data.get("input_schema") or {}
+        if "x-comment" not in schema:
+            continue
+        template = schema["x-comment"]
+        assert isinstance(template, str) and template.strip(), path
+        fields = editor._COMMENT_FIELD.findall(template)
+        assert fields, (path, "模板没有 %field% 占位符")
+        properties = schema.get("properties") or {}
+        for field in fields:
+            assert field in properties, (path, field, "模板引用了未声明字段")
+        declared.add(data["id"])
+
+    # 至少三条高频指令走模板；否则「有解析器但没人声明」等于没接上。
+    assert {"browser.navigate", "browser.click", "browser.input"} <= declared, declared
+
+
+def test_declared_template_renders_natural_summary_with_tokens(editor):
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "nav1",
+                "command": "browser.navigate",
+                "with": {"browserType": "chrome", "action": "goto", "url": "https://example.com"},
+            },
+            {
+                "type": "action",
+                "id": "clk1",
+                "command": "browser.click",
+                "with": {
+                    "selector": "#kw",
+                    "clickType": "single",
+                    "button": "left",
+                    "clickPosition": "center",
+                },
+            },
+        ],
+    )
+    nav = cards["nav1"]
+    assert nav["summary"] == "用Chrome 打开新网址 https://example.com", nav
+    assert [t["field"] for t in nav["summaryTokens"] if t["kind"] == "field"] == [
+        "browserType",
+        "action",
+        "url",
+    ]
+
+    click = cards["clk1"]
+    assert click["summary"] == "点击#kw：左键单击（元素中心）", click
+    assert [t["field"] for t in click["summaryTokens"] if t["kind"] == "field"] == [
+        "selector",
+        "button",
+        "clickType",
+        "clickPosition",
+    ]
+
+
+def test_long_template_value_is_truncated_but_keeps_full_text(editor):
+    long_text = "长" * 80
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "in1",
+                "command": "browser.input",
+                "with": {"selector": "#kw", "text": long_text},
+            }
+        ],
+    )
+    token = next(
+        t for t in cards["in1"]["summaryTokens"] if t.get("field") == "text"
+    )
+    assert token["text"] == "长" * 49 + "…", token
+    assert token["fullText"] == long_text, token
+    assert cards["in1"]["summary"] == f"在#kw输入{token['text']}"
+
+
+def test_fallback_summary_uses_field_label_and_enum_label(editor, monkeypatch):
+    """没声明 `x-comment` 的旧命令也不能再露出裸键名和枚举原值。"""
+
+    class _Manifest:
+        input_schema = {
+            "type": "object",
+            "properties": {
+                "clickType": {
+                    "type": "string",
+                    "enum": ["single", "double"],
+                    "x-enum-labels": {"single": "单击", "double": "双击"},
+                }
+            },
+        }
+
+    monkeypatch.setattr(
+        editor, "_catalog_snapshot", lambda: {"fake.cmd": _Manifest()}
+    )
+    tokens, summary = editor._summary_tokens("fake.cmd", {"clickType": "single"})
+    assert summary == "点击方式=单击", summary
+    assert "clickType=" not in summary
+    field_tokens = [t for t in tokens if t["kind"] == "field"]
+    assert len(field_tokens) == 1 and field_tokens[0]["field"] == "clickType"
+    assert field_tokens[0]["label"] == "点击方式"
+
+
+def test_group_rows_carry_empty_summary_tokens(editor):
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "if",
+                "id": "if1",
+                "condition": {"left": "${inputs.x}", "op": "truthy"},
+                "then": [],
+                "else": [],
+            }
+        ],
+    )
+    opened = editor.open_flow(rel)
+    groups = [card for card in opened["cards"] if card["kind"] == "group"]
+    assert groups and all(card["summaryTokens"] == [] for card in groups), groups
