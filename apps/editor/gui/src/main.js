@@ -2,6 +2,15 @@ import { ppx } from 'ppx-js'
 import './style.css'
 
 const DEPTH = ['#0969da', '#1a7f37', '#9a6700', '#8250df', '#bc4c00', '#0598bc']
+// 摘要 token 的「值从哪来」（后端 `_token_tag` 给 tag，这里只负责说人话）。
+// 颜色是主通道，这层文字进 tooltip——色盲用户看不出蓝/紫，但读得到「变量」。
+const TAG_LABEL = {
+  element: '元素引用',
+  variable: '变量',
+  expr: '表达式',
+  python: 'Python',
+  enum: '选项',
+}
 // 默认打开试验台副本，不碰 examples/ 里的既有流程。
 // 想看的夹具叫 struct.json（同时含 action / if / forEach / try / return，四种节点形态都能点到）。
 // 但**不能写死仓库内绝对路径**：后端 bootstrap 只扫 `examples/`、`workflows/`、`_sandbox/`，
@@ -581,6 +590,10 @@ let scopeMenuEl = null // 打开中的变量菜单浮层
 // 待补元素所在的节点 id 集合：AI 生成的工作流把交互元素写成 elementRefs 占位，
 // 这些节点在卡片上标「⚠ 待补」，并在元素面板里给出捕获入口。
 let missingNodeIds = new Set()
+// 最近一次「编译」的结论里**能归到节点**的那些错误：nodeId → message。
+// ★ 只在点过顶栏「编译」之后才有值，且一直被保留到下一次编译——参数改了但没重编时
+//   卡片仍红，这是对的（那条错误确实还没被证明修好），别在编辑动作里顺手清掉。
+let compileErrors = new Map()
 // 运行态：id/seen 是轮询游标（只追加），activeNode 用来在卡片上标「正在跑」
 const RUN = { id: null, seen: 0, timer: null, running: false, activeNode: null, pausedAtNode: null }
 
@@ -877,7 +890,8 @@ function renderCards() {
         (selected && card.id === selected.id ? ' selected' : '') +
         (RUN.activeNode && card.id === RUN.activeNode ? ' running' : '') +
         (RUN.pausedAtNode && card.id === RUN.pausedAtNode ? ' paused' : '') +
-        (missingNodeIds.has(card.id) ? ' missing' : ''),
+        (missingNodeIds.has(card.id) ? ' missing' : '') +
+        (compileErrors.has(card.id) ? ' invalid' : ''),
     )
     row.dataset.nodeId = card.id || ''
     row.dataset.cardId = card.id || ''
@@ -919,12 +933,17 @@ function renderCards() {
           continue
         }
         // token 是「点到参数」的入口，不只是高亮：button 让键盘用户也能 Tab 到。
-        const chip = mk('button', 'sumToken', token.text)
+        // 类别只约束**形态**（小写字母），不在这里再抄一份枚举：新类别由后端加，
+        // 前端只会「没有对应样式」，不会把未知值拼成一个怪 class。
+        const tag = /^[a-z]+$/.test(token.tag || '') ? ' t-' + token.tag : ''
+        const chip = mk('button', 'sumToken' + tag, token.text)
         chip.type = 'button'
         chip.dataset.field = token.field
+        // 颜色之外还有一条文字通道：色盲用户看不出蓝/紫，tooltip 里照样读得到来源。
+        const from = TAG_LABEL[token.tag] ? `${TAG_LABEL[token.tag]} · ` : ''
         chip.title = token.fullText && token.fullText !== token.text
-          ? `${token.label || token.field}：${token.fullText}（已截断）`
-          : `${token.label || token.field}：${token.text}`
+          ? `${from}${token.label || token.field}：${token.fullText}（已截断）`
+          : `${from}${token.label || token.field}：${token.text}`
         chip.addEventListener('click', (event) => {
           event.stopPropagation()
           selectCard(card, { openFloat: true, focusField: token.field })
@@ -938,6 +957,10 @@ function renderCards() {
     }
     if (card.command) row.append(mk('span', 'badge', card.command.split('.')[0]))
     if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
+    // 编译错误挂在**卡片上**，不是只留一段整文本在浮层里：用户要从「哪一行坏了」
+    // 直接读出来。文案只写「编译错误」，具体原因进 title 与浮层列表，别挤在 38px 行里。
+    const compileError = compileErrors.get(card.id)
+    if (compileError) row.append(mk('span', 'cap bad', '✕ 编译错误'))
     if (!card.draft) {
       const del = mk('button', 'del', '×')
       del.title = '删除这个节点（容器会连同里面的一起删）'
@@ -946,7 +969,9 @@ function renderCards() {
         removeCard(card)
       })
       row.append(del)
-      row.title = '单击选中 · 双击打开参数编辑框'
+      row.title = compileError
+        ? `编译错误：${compileError}\n\n单击选中 · 双击打开参数编辑框`
+        : '单击选中 · 双击打开参数编辑框'
       row.addEventListener('click', () => selectCard(card))
       row.addEventListener('dblclick', () => selectCard(card, { openFloat: true }))
       // 卡片是 div：不补 tabindex 的话，整个画布对键盘用户是死的（一个节点都选不中）
@@ -1124,7 +1149,7 @@ function defaultHint(field) {
  *   普通   → `${变量}`，只认整串（运行期 `resolve`）；
  *   python → 字段内容整段按 Python 求值，在 worker 子进程里跑。
  */
-const TAG_RE = /\[([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\]/
+const TAG_RE = /\[([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)\]/u
 
 /** 文本里是否还有 fx 标签——与后端 `model/expr_tags.has_tags` 同一份正则口径。 */
 function hasTags(text) {
@@ -1866,23 +1891,74 @@ async function openFlow(path) {
   }
 }
 
+/** 卡片错误态的**唯一定义点**：错误列表 → 节点集合 → 画布。
+ *
+ *  没有 nodeId 的错误（能力未授予、模型层校验失败）进不了这张表，它们没有卡片可挂，
+ *  只能留在浮层列表里当文本——这不是漏了，是「定位不到就别硬挂一张卡」。
+ */
+function applyCompileErrors(errors) {
+  compileErrors = new Map(
+    (errors || []).filter((e) => e && e.nodeId).map((e) => [e.nodeId, e.message || '']),
+  )
+  renderCards()
+}
+
+/** 从错误条目跳到出错的那张卡：选中它，并把它滚进视野。
+ *
+ *  选中走 selectCard（不是直接改 selected）——参数面板要跟着换，否则用户看到的是
+ *  上一张卡的参数，会以为错误不在这。滚动的 scrollIntoView 可能不存在（DOM shim），
+ *  所以按能力调用，别让一个纯视觉动作把整条链路打断。
+ */
+async function jumpToErrorNode(nodeId) {
+  const card = cards.find((c) => c.id === nodeId)
+  if (!card) return
+  await selectCard(card)
+  const row = el.cards.querySelector(`[data-node-id="${CSS.escape(nodeId)}"]`)
+  if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' })
+}
+
 function renderCompile(result) {
   el.compileOut.replaceChildren()
   if (!result) return
   // 回显住在浮层里，浮层关着时它谁也看不见 ⇒ 同时写一句到状态栏。
   // 编译是顶栏按钮触发的，结果落在顶栏附近才对得上「我刚才点了什么」。
   const ms = result.ms != null ? ` · ${result.ms} ms` : ''
-  setStatus(result.ok ? `编译通过${ms}` : `编译失败${ms}：${String(result.error || '').split('\n')[0]}`)
+  const errors = Array.isArray(result.errors) ? result.errors : []
+  applyCompileErrors(errors)
+  const first = String(result.error || '').split('\n')[0]
+  setStatus(
+    result.ok ? `编译通过${ms}` : `编译失败${ms}：${first}`,
+    result.ok ? '' : result.error,
+  )
   if (result.ok) {
     el.compileOut.append(mk('div', 'ok', `编译通过 · ${result.ms ?? ''} ${result.ms != null ? 'ms' : ''}`.trim()))
     const caps = (result.capabilities || []).join(', ') || '（无）'
     el.compileOut.append(
       mk('pre', null, `workflow  ${result.workflowId}\ndigest    ${result.digest}\ncaps      ${caps}`),
     )
-  } else {
-    el.compileOut.append(mk('div', 'bad', `编译失败 · ${result.ms ?? ''} ${result.ms != null ? 'ms' : ''}`.trim()))
-    el.compileOut.append(mk('pre', null, result.error))
+    return
   }
+  const count = errors.length ? `${errors.length} 处` : '1 处'
+  el.compileOut.append(
+    mk('div', 'bad', `编译失败 · ${count} ${result.ms != null ? '· ' + result.ms + ' ms' : ''}`.trim()),
+  )
+  for (const err of errors) {
+    // 「能点」的唯一依据是画布上真有这张卡（错误可能是上一次编译留下的，节点已删）。
+    const located = Boolean(err.nodeId) && cards.some((c) => c.id === err.nodeId)
+    const row = mk(located ? 'button' : 'div', 'cerr' + (located ? ' located' : ''))
+    if (located) {
+      row.type = 'button'
+      row.title = `跳到卡片 ${err.nodeId}`
+      row.addEventListener('click', () => jumpToErrorNode(err.nodeId))
+    }
+    if (err.nodeId) row.append(mk('span', 'cnode', err.nodeId))
+    row.append(mk('span', 'cmsg', err.message || first))
+    el.compileOut.append(row)
+  }
+  // 整段原文留着：贴给 AI 或提 issue 时要有完整上下文，但默认折叠，别让浮层被英文撑爆。
+  const raw = mk('details', 'raw')
+  raw.append(mk('summary', null, '完整错误文本'), mk('pre', null, result.error))
+  el.compileOut.append(raw)
 }
 
 /* ---- 元素资产（捕获入库 + 待补元素） --------------------------------------

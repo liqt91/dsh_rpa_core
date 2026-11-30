@@ -102,7 +102,7 @@ from rpa_core.gui.i18n import (  # noqa: E402
     load_op_labels,
 )
 from rpa_core.model.capture import ElementDescriptor  # noqa: E402
-from rpa_core.model.expr_tags import has_tags  # noqa: E402
+from rpa_core.model.expr_tags import IDENTIFIER, has_tags  # noqa: E402
 from rpa_core.model.inputs import (  # noqa: E402
     InputDeclarationError,
     InputEntry,
@@ -452,9 +452,10 @@ _HIDDEN_FLAGS = ("hidden", "x-hidden")
 # 声明与运行期口径都在 manifest 字段级（`x-fx` / `x-python`）；这里只做白名单与落盘。
 _EXPR_MODES = {"fx": "x-fx", "python": "x-python"}
 
-# 输出别名 = 流程里可见的变量名，运行期按 `${名}` 解析，所以只认 ASCII 标识符。
-# 与 compiler 的保留名常量共用一份（不是抄一份）：抄了就会有一边先改、另一边静默放过。
-_ALIAS_NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
+# 输出别名 = 流程里可见的变量名，运行期按 `${名}` 解析，所以与引用文法同源
+# （Unicode 字母/下划线开头，不含点号）。保留名常量与 compiler 共用一份：
+# 抄了就会有一边先改、另一边静默放过。
+_ALIAS_NAME = re.compile(IDENTIFIER)
 
 
 def _clean_expr_modes(
@@ -701,6 +702,37 @@ def _summary_value(prop: dict[str, Any], value: Any) -> str:
     return str(labels.get(str(value), value))
 
 
+def _token_tag(
+    prop: dict[str, Any],
+    field: str,
+    raw: Any,
+    modes: dict[str, str] | None,
+    element_refs: dict[str, str] | None,
+) -> str:
+    """摘要 token 的**语法类别**：卡片按它上色，一眼看出这个值是死的还是活的。
+
+    这是影刀 `SpanType` 的对应物，但分类轴不同——影刀分的是「图标 / 文本 / 带底色 /
+    可点击 / 截断」（纯视觉），我们分的是**值的来源**：元素引用、`${}` 变量、fx 的
+    `[...]`、Python 源码、枚举、字面量。排错时最想立刻知道的正是这个：这一步点的是
+    写死的选择器，还是运行期才定的变量。
+
+    判定次序有讲究：元素引用最先（它的值不在 `with_` 里，只是个名字），
+    然后是显式模式（`_exprModes` 是运行期唯一真值），最后才按文本形态猜。
+    """
+    if element_refs and field in element_refs:
+        return "element"
+    mode = (modes or {}).get(field)
+    if mode == "fx":
+        return "expr"
+    if mode == "python":
+        return "python"
+    if isinstance(raw, str) and "${" in raw:
+        return "variable"
+    if prop.get("x-enum-labels"):
+        return "enum"
+    return "plain"
+
+
 def _field_token(
     command: str,
     properties: dict[str, Any],
@@ -710,9 +742,11 @@ def _field_token(
     limit: int,
     prefix: str = "",
     element_refs: dict[str, str] | None = None,
+    modes: dict[str, str] | None = None,
 ) -> dict[str, str]:
     prop = properties.get(field) or {}
-    value = with_.get(field)
+    raw = with_.get(field)
+    value = raw
     # ref-only：被引用参数不进 with_，元素名只存在 elementRefs。摘要必须认这个
     # 唯一真值源，否则「在输入框输入」这类卡片会把操作对象整个丢掉。
     if value is None and element_refs and field in element_refs:
@@ -726,6 +760,9 @@ def _field_token(
         "kind": "field",
         "field": field,
         "label": label,
+        # 类别取自**原始** with_ 值（raw），不是回填后的：被引用的字段回填的是元素名，
+        # 拿它去判「是不是 ${} 变量」会把元素误标成变量。
+        "tag": _token_tag(prop, field, raw, modes, element_refs),
         "text": f"{prefix}{text}",
         "fullText": f"{prefix}{full}",
     }
@@ -735,11 +772,14 @@ def _summary_tokens(
     command: str,
     with_: dict[str, Any],
     element_refs: dict[str, str] | None = None,
+    modes: dict[str, str] | None = None,
 ) -> tuple[list[dict[str, str]], str]:
     """返回 `(tokens, summary)`；这条函数是卡片摘要的唯一事实源。
 
     `element_refs` 是节点的 `elementRefs`（参数名 → 元素资产名）：ref-only 契约下
     被引用字段不在 `with_` 里，展示层必须从同一份引用取回操作对象。
+    `modes` 是节点的 `_exprModes`（字段 → fx/python）：token 的语法类别要靠它，
+    否则 `[变量]` 会和字面量长得一样。
     """
     manifest = _catalog_snapshot().get(command)
     schema = dict(getattr(manifest, "input_schema", None) or {})
@@ -761,6 +801,7 @@ def _summary_tokens(
                 with_,
                 limit=_SUMMARY_TEMPLATE_LIMIT,
                 element_refs=element_refs,
+                modes=modes,
             )
             # 可选字段没填就整段省掉，别把「待设置」拼进自然语言摘要。
             if token["text"]:
@@ -784,6 +825,7 @@ def _summary_tokens(
             with_,
             limit=_SUMMARY_TEMPLATE_LIMIT,
             element_refs=element_refs,
+            modes=modes,
         )
         if token["text"]:
             parts.append(token)
@@ -796,6 +838,7 @@ def _summary_tokens(
             limit=_SUMMARY_FALLBACK_LIMIT,
             prefix=f"{field_label(str(key), command)}=",
             element_refs=element_refs,
+            modes=modes,
         )
         parts.append(token)
     fallback: list[dict[str, str]] = []
@@ -923,7 +966,10 @@ class _Flattener:
         if kind == "action":
             command = node.get("command", "")
             tokens, summary = _summary_tokens(
-                command, node.get("with") or {}, node.get("elementRefs") or {}
+                command,
+                node.get("with") or {},
+                node.get("elementRefs") or {},
+                node.get("_exprModes") or {},
             )
             emit(
                 kind="action",
@@ -1228,19 +1274,40 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
 
 
 def _compile(document: dict[str, Any]) -> dict[str, Any]:
+    """编译并给出**可定位**的结论。
+
+    `error` 是给人读的整段文本（CLI 同款口径，不改）；`errors` 是给画布用的结构化
+    列表：每条 `{nodeId, message}`，`nodeId` 为空表示这条错误归不到具体节点（能力
+    未授予、inputs 声明非法、模型层校验失败）。
+
+    ★ 必须有这个字段：过去只有 `error` 文本，顶栏点「编译」失败后唯一的线索是浮层里
+    一整段英文，用户还得自己拿它去流程里找是哪一行。结构性错误一条都定位不到时，
+    前端就退化成只显示文本——但不能因为「有的错误定位不了」就不给能定位的那些。
+    """
     try:
         workflow = Workflow.model_validate(document)
         plan = WorkflowCompiler(_catalog_snapshot()).compile(workflow, _all_capabilities())
     except WorkflowCompileError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "errors": [_compile_error(str(exc), exc.node_id)]}
     except Exception as exc:  # noqa: BLE001 - 模型校验失败也是结论，不能吞
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        text = f"{type(exc).__name__}: {exc}"
+        return {"ok": False, "error": text, "errors": [_compile_error(text, None)]}
     return {
         "ok": True,
         "digest": plan.catalog_digest[:12],
         "capabilities": sorted(plan.required_capabilities),
         "workflowId": plan.workflow.id,
+        "errors": [],
     }
+
+
+def _compile_error(message: str, node_id: str | None) -> dict[str, str]:
+    """错误条目构造的**唯一出口**：模型层错误与编译错误共用同一套「空 = 定位不到」。
+
+    两条路径各写一份的代价是「改一处默认值只影响一半」，那样「把定位不到的错误
+    硬填成某个节点」这种退化就有一半测不出来。
+    """
+    return {"nodeId": node_id or "", "message": message}
 
 
 @api_method("rpa.saveNodeParams")
@@ -1704,7 +1771,7 @@ def _prepare_aliases(
             continue  # 空 = 删除该别名
         if not _ALIAS_NAME.fullmatch(name):
             problems.append(
-                f"{key} — `{name}` 不是合法变量名（ASCII 字母/数字/下划线，不能以数字开头）"
+                f"{key} — `{name}` 不是合法变量名（Unicode 字母/下划线开头，后接字母数字下划线）"
             )
             continue
         if name in RESERVED_ALIAS_ROOTS:
@@ -2424,8 +2491,8 @@ def delete_node(path: str, node_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 _LITERAL_HEADS = '[{tfn"-'
-# 与 rpa_core.model.workflow 的标识符约束同口径
-NAME_PATTERN = re.compile(r"^[A-Za-z_]\w*$")
+# 与 rpa_core.model.expr_tags 的标识符约束同口径（循环/错误变量名）
+NAME_PATTERN = re.compile(r"^" + IDENTIFIER + r"$")
 
 
 def _op_options() -> list[dict[str, str]]:

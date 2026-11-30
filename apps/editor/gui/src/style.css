@@ -16,6 +16,8 @@
   --danger: #cf222e;
   /* 琥珀：命中多个 / 没命中——是提醒不是错误，别用红 */
   --warn: #b06a00;
+  /* 摘要 token 的类别色（变量/表达式那一档；其余复用 info / warn） */
+  --tag-var: #8250df;
 }
 
 html, body { height: 100%; margin: 0; }
@@ -233,7 +235,14 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   background: var(--sunken); color: var(--muted);
   font: inherit; line-height: 1.4; cursor: pointer;
 }
-.card .sumToken:hover { background: var(--selected); border-color: var(--info); color: var(--info); }
+.card .sumToken:hover { border-color: currentColor; background: var(--hover); }
+/* token 按**值从哪来**上色（后端 `_token_tag`）：元素引用蓝、变量/表达式紫、
+ * Python 琥珀。影刀的 SpanType 只分视觉形态，我们这层分的是「死值还是活值」——
+ * 排错时第一眼要看到的正是这个。文字色同时进 tooltip，色盲用户也读得到。 */
+.card .sumToken.t-element { background: var(--selected); color: var(--info); }
+.card .sumToken.t-variable,
+.card .sumToken.t-expr { background: #f4f0ff; color: var(--tag-var); }
+.card .sumToken.t-python { background: #fdf3e3; color: var(--warn); }
 .card .sumToken:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 .card .badge {
   margin-left: auto; flex: 0 0 auto;
@@ -492,6 +501,25 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .compileOut .ok { color: var(--success); }
 .compileOut .bad { color: var(--danger); }
 .compileOut pre { margin: 6px 0 0; white-space: pre-wrap; font: 11.5px/1.6 Consolas, monospace; }
+/* 编译错误条目：能定位到节点的做成按钮（点了跳卡片），定位不到的保持普通文本——
+ * 长一样但点不动，比「都做成按钮」诚实。 */
+.compileOut .cerr {
+  display: flex; align-items: flex-start; gap: 6px;
+  width: 100%; margin: 6px 0 0; padding: 4px 6px;
+  text-align: left; font: inherit;
+  background: none; border: 1px solid transparent; border-radius: 4px;
+  color: var(--fg);
+}
+.compileOut .cerr.located { cursor: pointer; background: var(--sunken); }
+.compileOut .cerr.located:hover { border-color: var(--danger); color: var(--danger); }
+.compileOut .cerr .cnode {
+  flex: 0 0 auto; padding: 0 5px; border-radius: 3px;
+  background: var(--surface); color: var(--faint);
+  font: 11px/1.6 Consolas, monospace;
+}
+.compileOut .cerr .cmsg { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.compileOut details.raw { margin-top: 8px; }
+.compileOut details.raw > summary { cursor: pointer; color: var(--faint); font-size: 11.5px; }
 
 /* ---- 元素资产（捕获入库 + 待补元素） ---------------------------------------
  * 捕获入口常驻搜索行，所有提示都在桌面浮窗里。正文 ≥14px、可点区域 ≥32×32、
@@ -746,6 +774,13 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 
 .card.missing { border-color: var(--danger); box-shadow: 0 0 0 2px rgba(207, 34, 46, .14); }
 .card .cap { margin-left: 4px; flex: 0 0 auto; color: var(--danger); font-size: 14px; }
+/* 编译错误：与「待补元素」同为红系，但用左缘红条区分——「还没做」和「做了但错了」
+ * 是两种要采取不同动作的状态，只靠同一个红框会分不清。 */
+.card.invalid {
+  border-color: var(--danger);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+.card .cap.bad { font-size: 11.5px; letter-spacing: .2px; }
 
 /* ---- 运行（M18 口径：子进程 + events.jsonl） ---------------------------- */
 .runBox {

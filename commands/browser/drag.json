@@ -54,7 +54,8 @@
         "description": "等待元素或拖拽完成超时时间（毫秒，默认 30000）"
       }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "x-comment": "把%selector%拖到%targetSelector%"
   },
   "output_schema": {
     "type": "object",

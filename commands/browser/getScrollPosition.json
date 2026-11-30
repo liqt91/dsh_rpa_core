@@ -54,7 +54,8 @@
         "description": "等待元素或读取超时时间（毫秒，默认 30000）"
       }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "x-comment": "读取滚动位置"
   },
   "output_schema": {
     "type": "object",

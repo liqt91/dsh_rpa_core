@@ -201,16 +201,27 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
     )
     assert cards["in1"]["summary"] == "在小红书输入框1输入东方财富", cards["in1"]
     assert cards["clk1"]["summary"] == "点击AI搜索框关闭按钮：左键单击（元素中心）", cards["clk1"]
-    # waitFor 已有模板；回退路径改用一个仍没声明 x-comment 的元素命令验证。
     assert cards["wait1"]["summary"] == "等待AI搜索框关闭按钮变为可见", cards["wait1"]
-    assert cards["pos1"]["summary"].startswith("AI搜索框关闭按钮 "), cards["pos1"]
-    assert "1000" in cards["pos1"]["summary"], cards["pos1"]
+    assert cards["pos1"]["summary"] == "读取AI搜索框关闭按钮的位置", cards["pos1"]
     for card_id in ("in1", "clk1", "wait1", "pos1"):
         token = next(
             t for t in cards[card_id]["summaryTokens"] if t.get("field") == "selector"
         )
         assert token["kind"] == "field" and token["text"], (card_id, token)
         assert token["text"] in cards[card_id]["summary"], (card_id, token)
+        # ref-only 的 token 类别是「元素引用」，卡片靠它上色
+        assert token["tag"] == "element", (card_id, token)
+
+    # ★ 回退路径不能再靠「某条顺手没写模板的元素命令」验证了：元素操作类现在被
+    #   `test_element_commands_declare_natural_language_comment` 要求全量声明。
+    #   直接喂一个 catalog 里没有的命令，走的就是回退分支——这也更接近它的真实用途：
+    #   给「还没写模板的新命令」兜底。
+    tokens, summary = editor._summary_tokens(
+        "fake.element.command", {"timeoutMs": 1000}, {"selector": "AI搜索框关闭按钮"}
+    )
+    assert summary.startswith("AI搜索框关闭按钮 "), summary
+    assert "1000" in summary, summary
+    assert tokens[0]["tag"] == "element", tokens[0]
 
 
 @pytest.mark.parametrize(
@@ -330,3 +341,154 @@ def test_group_rows_carry_empty_summary_tokens(editor):
     opened = editor.open_flow(rel)
     groups = [card for card in opened["cards"] if card["kind"] == "group"]
     assert groups and all(card["summaryTokens"] == [] for card in groups), groups
+
+
+def test_token_tags_name_where_the_value_comes_from(editor):
+    """token 的 `tag` = 「值从哪来」：卡片按它上色（影刀 SpanType 的对应物）。
+
+    五种来源刻意放进同一条流程：任何一处判定次序写反（把元素名当字面量、把 fx
+    `[x]` 当普通文本）都会在同一条断言里暴露。写法上用**全等**比对，不是子集——
+    「新增一个类别但没人审」也要在这里停下来看一眼。
+    """
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "in1",
+                "command": "browser.input",
+                "with": {"text": "${inputs.kw}"},
+                "elementRefs": {"selector": "搜索框"},
+            },
+            {
+                "type": "action",
+                "id": "clk1",
+                "command": "browser.click",
+                "with": {"selector": "#kw", "button": "left"},
+            },
+            {
+                "type": "action",
+                "id": "lg1",
+                "command": "data.log",
+                "with": {"message": "共 [inputs.kw] 条"},
+                "_exprModes": {"message": "fx"},
+            },
+            {
+                "type": "action",
+                "id": "lg2",
+                "command": "data.log",
+                "with": {"message": "len(rows)"},
+                "_exprModes": {"message": "python"},
+            },
+        ],
+    )
+
+    def tags(card_id: str) -> dict[str, str]:
+        return {
+            t["field"]: t["tag"]
+            for t in cards[card_id]["summaryTokens"]
+            if t["kind"] == "field"
+        }
+
+    # 元素引用优先于一切：ref-only 下它的值根本不在 with_ 里，只是个名字。
+    assert tags("in1") == {"selector": "element", "text": "variable"}, tags("in1")
+    # 同一个命令里「写死的选择器」是字面量，「枚举」走标签——两者要能分开。
+    assert tags("clk1") == {
+        "selector": "plain",
+        "button": "enum",
+        "clickType": "enum",
+        "clickPosition": "enum",
+    }, tags("clk1")
+    # fx 与 python 都是「活值」，但一个混排在文本里、一个是整段源码，得分得开。
+    assert tags("lg1") == {"message": "expr"}, tags("lg1")
+    assert tags("lg2") == {"message": "python"}, tags("lg2")
+
+
+def test_token_tag_reads_mode_not_text_shape(editor):
+    """`_exprModes` 是运行期唯一真值：fx 字段里的 `[x]` 不能只按文本猜。
+
+    反例的价值：fx 字段的值若恰好不含 `[`（用户还没插变量），按文本会判成字面量，
+    卡片上就「表达式」变「死值」——而运行期仍按表达式求值。
+    """
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "lg1",
+                "command": "data.log",
+                "with": {"message": "plain looking text"},
+                "_exprModes": {"message": "fx"},
+            }
+        ],
+    )
+    token = next(t for t in cards["lg1"]["summaryTokens"] if t.get("field") == "message")
+    assert token["tag"] == "expr", token
+
+
+def test_element_commands_declare_natural_language_comment():
+    """元素操作类命令必须声明 `x-comment`：这类卡片丢掉操作对象是最贵的损失。
+
+    清单**从 manifest 自己算**，不手抄 id 列表——手抄的清单在新增命令那天就过期了。
+    这条不是「把 95 条铺满」（M116-S5 维护者已拍板不批量铺低频命令），而是守住
+    「参数里有 elementId/selector」或「resources 声明了 *.element」这一类。
+    """
+    missing: list[str] = []
+    seen = 0
+    for path in sorted((ROOT / "commands").rglob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        schema = data.get("input_schema") or {}
+        properties = set(schema.get("properties") or {})
+        element_op = bool(properties & {"elementId", "selector"}) or any(
+            "element" in str(item) for item in (data.get("resources") or [])
+        )
+        if not element_op:
+            continue
+        seen += 1
+        if "x-comment" not in schema:
+            missing.append(data["id"])
+    assert missing == [], f"这些元素操作命令没有卡片摘要模板：{missing}"
+    # 防空过：rglob 或判定口径坏了会让 seen 掉到个位数，那时上面的空列表毫无意义。
+    assert seen >= 30, f"只扫到 {seen} 条元素操作命令，判定口径可能坏了"
+
+
+def test_element_command_summaries_read_like_sentences(editor):
+    """抽样钉死语序：有模板不等于说人话，「把把」「的在」这类病句要在这里拦住。
+
+    四条覆盖四种句式（读取 / 写入 / 状态变更 / 带坐标的拖动），刻意包含一条
+    纯数字插值（拖到 (x,y)）——它最容易因为模板少个括号而拼出「拖到100,200」。
+    """
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "t1",
+                "command": "desktop.getText",
+                "with": {"elementId": "AI搜索框"},
+            },
+            {
+                "type": "action",
+                "id": "v1",
+                "command": "browser.setValue",
+                "with": {"selector": "#kw", "value": "东方财富"},
+            },
+            {
+                "type": "action",
+                "id": "c1",
+                "command": "browser.check",
+                "with": {"selector": "#agree", "operation": "uncheck"},
+            },
+            {
+                "type": "action",
+                "id": "d1",
+                "command": "desktop.drag",
+                "with": {"elementId": "滑块", "targetX": 100, "targetY": 200},
+            },
+        ],
+    )
+    assert cards["t1"]["summary"] == "读取AI搜索框的文本", cards["t1"]["summary"]
+    assert cards["v1"]["summary"] == "把东方财富写入#kw", cards["v1"]["summary"]
+    # 枚举走 x-enum-labels：卡片上不该出现 uncheck 这种英文原值。
+    assert cards["c1"]["summary"] == "取消勾选#agree", cards["c1"]["summary"]
+    assert cards["d1"]["summary"] == "把滑块拖到(100,200)", cards["d1"]["summary"]

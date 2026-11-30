@@ -20,7 +20,8 @@
       "maxRows": {"type": "integer", "minimum": 0, "description": "最多抓取行数（0 表示抓取全部行）", "default": 0},
       "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "x-comment": "从%selector%抓取表格"
   },
   "output_schema": {
     "type": "object",

@@ -50,7 +50,18 @@ _RESERVED_ALIAS_ROOTS = set(RESERVED_ALIAS_ROOTS)
 
 
 class WorkflowCompileError(ValueError):
-    pass
+    """编译失败。
+
+    ``node_id`` 是**这条错误能归到哪一个节点**时的节点 id。界面拿它把错误画到那张
+    卡片上，而不是让用户拿一段英文去流程里找。没有单节点可归的错误（能力未授予、
+    流程 inputs 声明非法）留 ``None`` —— 宁可不定位，也不猜一个节点糊上去。
+
+    文本（``str(exc)``）仍是唯一的对外口径：CLI 原样打印，不因为多了属性而变形。
+    """
+
+    def __init__(self, message: str, *, node_id: str | None = None) -> None:
+        super().__init__(message)
+        self.node_id = node_id
 
 
 def _iter_references(value: Any):
@@ -457,6 +468,26 @@ class WorkflowCompiler:
                         ) from exc
 
         def walk(
+            node: WorkflowNode,
+            loop_vars: set[str],
+            error_vars: set[str] | None = None,
+            in_loop: bool = False,
+        ) -> None:
+            """遍历校验，顺手给错误补上**归属节点**。
+
+            引用类错误从 `check_reference` 深处抛出，那里拿不到 node —— 与其给 5 处
+            raise 逐个加参数，不如在遍历上下文兜一层：「错误发生在谁的子树里就归谁」。
+            下层已归好（非 None）的不覆盖，所以递归时归到的是最深的那个节点。
+            这条是界面「错误画到卡片上」的唯一来源，别在别处再拼一份节点名文本。
+            """
+            try:
+                _walk(node, loop_vars, error_vars, in_loop)
+            except WorkflowCompileError as exc:
+                if exc.node_id is None:
+                    exc.node_id = node.id
+                raise
+
+        def _walk(
             node: WorkflowNode,
             loop_vars: set[str],
             error_vars: set[str] | None = None,

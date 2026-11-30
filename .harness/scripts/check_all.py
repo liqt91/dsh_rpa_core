@@ -79,6 +79,10 @@ PURE_FUNCTION_SCRIPTS = (
     # 卡片断点（M116-S3）：Python 侧只证明 argv 里有 --breakpoints，
     # 证明不了卡片上有点、点了会变红、runPaused 能点亮、点运行真把 id 送出去。
     "check_card_breakpoint_ui.mjs",
+    # 编译错误画到卡片上（M117-S1）：Python 侧只证明 `errors[].nodeId` 算对，
+    # 证明不了那个 id 真让对应的卡变红、点错误条目真经 selectCard 跳过去、
+    # 定位不到节点的错误真没把任何卡染红（「诚实层」——瞎指认比不指认更坏）。
+    "check_card_compile_error_ui.mjs",
     # M105 运行期选择器分派（xpath/shadow 前缀）：不扩 page.call 参数面，
     # 所以必须有门禁用真切片证明 domOp.query 真按前缀取到了目标，而不是只写了 if。
     "check_selector_query_kinds.mjs",

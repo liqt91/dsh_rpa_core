@@ -549,7 +549,7 @@
     },
     {
       "id": "card-display-parity",
-      "title": "指令卡片展示对标影刀（M116）：x-comment 摘要 token 直达参数，断点卡片接 --breakpoints；S4 补 ref-only 元素名进摘要；S5 高频 21 条自然语言语序模板",
+      "title": "指令卡片展示对标影刀（M116）：摘要 token 直达参数、断点接 --breakpoints、ref-only 元素名、21 条语序；S6 编译错误落卡、S7 值来源上色＋元素类模板全覆盖",
       "passes": true
     }
   ]

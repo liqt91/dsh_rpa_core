@@ -53,7 +53,8 @@
         "description": "等待元素或赋值超时时间（毫秒，默认 30000）"
       }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "x-comment": "把%value%写入%selector%"
   },
   "output_schema": {
     "type": "object",

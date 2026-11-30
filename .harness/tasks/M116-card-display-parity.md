@@ -89,8 +89,47 @@ rc=3221226505（0xC0000409）非零，单跑即绿、下一次全门禁 `FULL GA
   `.harness/spike/negative_m116_s5_templates.py` 三处注入（文案漂移 / `%field%` 未声明 /
   纯动词形态消失）各精确红一条，另钉一条模板路径期望绿，md5 还原一致。`FULL GATE PASSED`。
 
+## S6：编译错误画到卡片上（对标影刀 `ValidationError`）
+
+- 缺口：`rpa.compileCheck` 只有一整段 `error` 文本。顶栏点「编译」失败后唯一的线索是浮层里
+  一段英文，画布上哪一行坏了得自己拿它去找。影刀那条路是 `BlockViewModel.set_ValidationError`
+  → 错误 Adorner + 定位浮层：错误**挂在块上**。
+- 能力层：`WorkflowCompileError` 增可选 `node_id`；`walk` 在**遍历上下文**兜一层
+  「错误没有归属节点就补成当前节点」，下层已归好的不覆盖 ⇒ 归到最深那个节点。
+  引用类错误从 `check_reference` 深处抛，那里拿不到 node —— 比给 5 处 raise 逐个加参数稳。
+- 接线层：`_compile` 返回 `errors: [{nodeId, message}]`，构造收敛到 `_compile_error`
+  一个出口（模型层错误与编译错误共用「空 = 定位不到」的定义，否则改一处只影响一半）。
+- 前端：`compileErrors` 表 → 卡片 `.invalid`（**左缘红条**，与「待补元素」的外发光红区分：
+  「还没做」和「做了但错了」要采取的动作不同）；错误列表里能定位的做成按钮，点了经
+  `selectCard` 选中并滚进视野（不是直接改 `selected`——参数面板得跟着换）。
+- 探针实测 7/7 类错误可定位（缺参数 / 未知参数 / 未知引用 / break 越界 / 未知命令 /
+  fx 标签 / 重复 id）。模型层校验失败刻意**留空**——瞎指认比不指认更坏。
+- 判据：`tests/contract/test_editor_compile_errors.py`（6 类错误 + 诚实性 + 空列表）+
+  `scripts/check_card_compile_error_ui.mjs`（渲染 / 接线 / 诚实 / 负向 / 样式）。负向 5 注入
+  （删兜底 / 把空值填成 root / 删 class / 删过滤 / 砍红条）各精确命中并逐字节还原。
+
+## S7：摘要 token 按「值从哪来」上色 + 元素类模板全覆盖
+
+- token 增 `tag`：element / variable / expr / python / enum / plain。分类轴与影刀
+  `SpanType`（图标 / 文本 / 底色 / 可点击 / 截断，纯视觉）**不同**——我们分的是值的来源：
+  排错时第一眼要知道「这一步点的是死选择器还是运行期才定的变量」。
+- 判定次序：元素引用（ref-only 下值根本不在 `with_` 里）→ `_exprModes`（运行期唯一真值）
+  → 文本形状（`${`）→ 枚举 → 字面量。前端只约束形态 `/^[a-z]+$/`，不在 JS 里抄一份枚举。
+- 元素操作类 23 条补 `x-comment`（browser 11 + desktop/win32 各 6；同语义两后端**逐字相同**，
+  否则 agent_view 的 divergent 审计会把 8 组合法差异拆成 9 组）。清单从 manifest 自算
+  （参数含 elementId/selector 或 resources 声明 `*.element`），不手抄 id —— 手抄的清单在
+  新增命令那天就过期。这是守住「卡片会丢操作对象」的那一类，不是推翻 S5「不批量铺」的拍板。
+- 判据 +4：tag 全等表、fx 模式优先于文本形状、元素类覆盖率（自维护）、四条语序样例
+  （读取 / 写入 / 状态变更 / 带坐标拖动）。负向 4 注入（分类失效 / 删元素分支 /
+  前端不拼 class / 去掉形态约束）+ 元素类 2 注入（拿掉模板 / 打乱语序）均精确命中并还原。
+
 ## 遗留
 
-- `x-comment` 现铺 24 条，其余 71 条走兼容摘要；低频/调试命令不批量铺。
-- 编译诊断仍未带 nodeId，卡片错误态（影刀 ValidationError）需另立切片。
-- 真机观感（token chip 在 460px 浮层里是否挤、断点按钮是否顺手）未自动截屏复验。
+- `x-comment` 现铺 47 条（原 24 + 元素类 23），非元素类 48 条仍走兼容摘要；
+  低频/调试命令不批量铺（S5 拍板）。
+- 编译错误只报**首条**（编译器首错即抛）。影刀能一次列出多个块的问题；要做需把 20 处
+  `raise` 改成收集式，会动 CLI 报错行为，属另一个量级。
+- 真机观感（token chip 在 460px 浮层里是否挤、断点按钮是否顺手、错误红条是否够显眼）
+  未自动截屏复验。
+- `.harness/spike/` 下 5 个探针（`probe_compile_errloc` / `fill_element_comments` 与三个
+  `nv_*`）留作取证，未进门禁。

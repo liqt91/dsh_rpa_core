@@ -306,6 +306,45 @@ check('样式层：token 有独立 hover/focus 规则（不是继承纯文本的
   assert(/\.card\s+\.sumToken:focus-visible/.test(css), 'token 没有键盘焦点反馈')
 })
 
+check('渲染层：token 的 tag 变成类别 class，老数据仍能渲染', () => {
+  // 类别是「值从哪来」（后端 `_token_tag` 给的 element/variable/expr/python/enum）。
+  const tagged = (tag) => ({
+    ...CARD,
+    summaryTokens: [{ kind: 'field', field: 'selector', label: '操作目标', text: '搜索框', fullText: '搜索框', tag }],
+  })
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(tagged('element'))})`)
+  run('selected = null')
+  run('renderCards()')
+  const chip = nodeById('cards').querySelector('.sumToken')
+  assert(chip.classList.contains('t-element'), '元素引用 token 没带 t-element')
+  assert(chip.title.startsWith('元素引用 · '), `tooltip 没带类别文字：${chip.title}`)
+  assert(/\.card\s+\.sumToken\.t-element\s*\{/.test(css), 'style.css 没有 .sumToken.t-element 规则')
+
+  // 老数据（没有 tag）必须还能渲染 —— 后端升级前落盘的流程不该变成一片「无类别」怪样式。
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(CARD)})`)
+  run('renderCards()')
+  const legacy = nodeById('cards').querySelector('.sumToken')
+  assert(legacy && !/\bt-/.test(legacy.className), '没有 tag 的旧 token 渲染坏了')
+})
+
+check('形态层：非法 tag 不拼 class（前端不抄枚举，也不许造野 class）', () => {
+  const tagged = (tag) => ({
+    ...CARD,
+    summaryTokens: [{ kind: 'field', field: 'selector', label: '操作目标', text: '搜索框', fullText: '搜索框', tag }],
+  })
+  // 大写 / 带空格 / 带引号的 tag 都不许拼进 class：认不出的来源就当普通值，
+  // 而不是造出一个谁都没定义的 class（后半句是「别在 JS 里再抄一份枚举」的兜底）。
+  for (const bad of ['Element', 'bad tag', 'a"b', '']) {
+    run('cards = []')
+    run(`cards.push(${JSON.stringify(tagged(bad))})`)
+    run('renderCards()')
+    const row = nodeById('cards').querySelector('.sumToken')
+    assert(!/\bt-/.test(row.className), `非法 tag ${JSON.stringify(bad)} 拼出了 class：${row.className}`)
+  }
+})
+
 const results = []
 for (const task of tasks) {
   try {
