@@ -64,6 +64,9 @@ class El {
     this.open = false
     this.disabled = false
     this.readOnly = false
+    // 真浏览器的 scrollTop 会在内容被清空时被夹到 0；不模拟这一条，「先记后还原」
+    // 的代码删掉了判据也照样绿（这条是负向验证逼出来的：注入删掉 keepTop 曾经 PASS）。
+    this.scrollTop = 0
     this.style = { setProperty() {} }
     const self = this
     this.classList = {
@@ -82,7 +85,8 @@ class El {
   // 落位判据要量菜单尺寸；其它节点保持 0（见 MENU_W 上面的注释）。
   get offsetWidth() { return hasClass(this, 'libMenu') ? MENU_W : 0 }
   get offsetHeight() { return hasClass(this, 'libMenu') ? MENU_H : 0 }
-  replaceChildren(...nodes) { this.children = [...nodes] }
+  // 与真浏览器一致：清空内容 ⇒ 滚动位置被夹回 0（keepTop 之类必须真的还原）。
+  replaceChildren(...nodes) { this.children = [...nodes]; this.scrollTop = 0 }
   setAttribute(k, v) { this.attributes[k] = v }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
   click() {
@@ -280,6 +284,32 @@ function makeContext() {
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+// 拖拽事件替身：只实现 main.js 真用到的那几个面（types / setData / getData / effect*）。
+// 真实浏览器在 dragover 阶段不给读 data，只给读 types —— 替身必须一样，否则测的不是
+// 用户走的那条路（main.js 正是靠这个原因把名字记在模块变量里）。
+function fakeDrag(mime) {
+  const store = {}
+  const dt = {
+    types: mime ? [mime] : [],
+    effectAllowed: '',
+    dropEffect: '',
+    setData(k, v) {
+      store[k] = v
+      if (!dt.types.includes(k)) dt.types.push(k)
+    },
+    getData(k) { return store[k] ?? '' },
+  }
+  return {
+    dataTransfer: dt,
+    defaultPrevented: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() {},
+    // main.js 只经 event.dataTransfer 读写；这里留一层转发，断言写起来短一点。
+    get types() { return dt.types },
+    getData(k) { return dt.getData(k) },
+  }
+}
 
 // ---------- 1. 结构层 ----------
 check('结构层：捕获元素在搜索行、按图捕获独占图像资产 tab', () => {
@@ -679,6 +709,101 @@ check('树渲染：分组头与资产行同树，折叠组不渲染其子行', (
   assert(rows.length === 2, `资产行数 ${rows.length}（折叠组不该出子行）`)
   assert(rows.some((n) => n.dataset.elemName === 'a'), 'g1 的子行没渲染')
   assert(!rows.some((n) => n.dataset.elemName === 'b'), '折叠组 g2 的子行还在')
+})
+
+// ---------- 元素库交互：保滚动 / 拖拽入分组 ----------
+check('行为层：重绘保住滚动位置，元素多时不再跳回顶部', () => {
+  const { api } = makeContext()
+  const body = nodeById('elemBody')
+  api.setState([], [
+    { name: 'a', kind: 'browser', selector: '#a' },
+    { name: 'b', kind: 'browser', selector: '#b' },
+  ])
+  body.scrollTop = 137
+  api.renderElementsPanel()
+  assert(Number(body.scrollTop) === 137, `重绘后 scrollTop=${body.scrollTop}，被夹回顶部`)
+  // 空清单那条早退分支同样要保住：清空搜索/切到空流程也会走它。
+  api.setState([], [])
+  body.scrollTop = 88
+  api.renderElementsPanel()
+  assert(Number(body.scrollTop) === 88, `空清单重绘后 scrollTop=${body.scrollTop}`)
+})
+
+await checkAsync('行为层：拖资产行到分组头 = 移进那个分组（整行不可拖）', async () => {
+  const { api, calls } = makeContext()
+  const elements = [
+    { name: 'a', kind: 'browser', selector: '#a' },
+    { name: 'b', kind: 'browser', selector: '#b' },
+  ]
+  api.setState([], elements)
+  api.libShim([
+    { id: 'g1', name: '登录相关', order: 0, collapsed: false },
+    { id: null, name: '未分组', order: 1, collapsed: false },
+  ], [])
+  const body = nodeById('elemBody')
+  const rowOf = (name) => walk(body).find((n) => n.dataset && n.dataset.elemName === name)
+  const rowA = rowOf('a')
+  assert(rowA, '没渲染出资产行 a')
+  // 整行 draggable 会跟「点行选中 / 勾选框 / 行内三按钮」抢事件。
+  assert(rowA.draggable !== true, '整行被设成 draggable，点选会被拖拽吃掉')
+  const grip = walk(rowA).find((n) => hasClass(n, 'elemGrip'))
+  assert(grip && grip.draggable === true, '行首把手没接拖拽')
+  const thumb = walk(rowA).find((n) => hasClass(n, 'elemThumb'))
+  assert(thumb && thumb.draggable === true, '缩略图也该能抓（把手只有 10px）')
+
+  // 场景一：没勾选任何行 → 只拖这一行
+  const start = fakeDrag(null)
+  grip.handlers.dragstart[0](start)
+  const MIME = 'application/x-ppx-element'
+  assert(start.types.includes(MIME), `拖拽 MIME ${JSON.stringify(start.types)}`)
+  assert(JSON.parse(start.getData(MIME)).names.join(',') === 'a', '单行载荷不对')
+  assert(hasClass(rowA, 'dragging'), '被拖的行没有视觉反馈')
+
+  const head = walk(body).find((n) => hasClass(n, 'elemGroupRow'))
+  assert(head, '没找到分组头')
+  const over = fakeDrag(MIME)
+  head.handlers.dragover[0](over)
+  assert(over.defaultPrevented, 'dragover 没 preventDefault，浏览器根本不会允许 drop')
+  assert(hasClass(head, 'drop'), '落点没高亮')
+  const drop = fakeDrag(MIME)
+  head.handlers.drop[0](drop)
+  await flush()
+  const move = calls.filter((c) => c.name === 'rpa.moveElementsToGroup').pop()
+  assert(move && move.args.group_id === 'g1' && move.args.names.join(',') === 'a',
+    `移动参数 ${JSON.stringify(move && move.args)}`)
+
+  // 场景二：勾选了两个 → 拖其中一个 = 整批移动，成功后清空选中集
+  // （drop 成功会走 refreshElements，而替身的 listElements 读的是 state.elements，
+  //  所以这里先把清单与分组重新喂一遍，行才回得来。）
+  api.setState([], elements)
+  api.libShim([
+    { id: 'g1', name: '登录相关', order: 0, collapsed: false },
+    { id: null, name: '未分组', order: 1, collapsed: false },
+  ], [])
+  for (const name of ['a', 'b']) {
+    const pick = walk(rowOf(name)).find((n) => hasClass(n, 'elemPick'))
+    pick.checked = true
+    pick.handlers.change[0]()
+  }
+  const rowA2 = rowOf('a')
+  const grip2 = walk(rowA2).find((n) => hasClass(n, 'elemGrip'))
+  const start2 = fakeDrag(null)
+  grip2.handlers.dragstart[0](start2)
+  assert(JSON.parse(start2.getData(MIME)).names.length === 2, '勾选了两项却只拖了一项')
+  const head2 = walk(body).filter((n) => hasClass(n, 'elemGroupRow'))[0]
+  head2.handlers.drop[0](fakeDrag(MIME))
+  await flush()
+  assert(api.getSelected().length === 0, '批量移动成功后选中集该清空')
+
+  // 场景三：画布的节点拖拽不能串进元素库落点（两个 MIME 必须分开）
+  const before = calls.filter((c) => c.name === 'rpa.moveElementsToGroup').length
+  const nodeDrag = fakeDrag('application/x-ppx-node')
+  head2.handlers.dragover[0](nodeDrag)
+  head2.handlers.drop[0](nodeDrag)
+  await flush()
+  assert(!nodeDrag.defaultPrevented, '节点拖拽被元素库落点接管了')
+  assert(calls.filter((c) => c.name === 'rpa.moveElementsToGroup').length === before,
+    '节点拖拽触发了元素移动')
 })
 
 // ---------- M114：清单去掉冗余章节标题 / 菜单贴按钮落位 ----------

@@ -34,6 +34,9 @@ const CONTROL_NODES = [
 
 // 同源 iframe 里 HTML5 DnD 可用；自定义 MIME 避免把 JSON 当普通文本拖进输入框。
 const DND_MIME = 'application/x-ppx-node'
+// 元素库内部拖拽用**另一个** MIME：画布只认 DND_MIME（hasDragPayload），
+// 复用同一个会让「拖元素经过画布」点亮一堆节点落点提示。
+const DND_ELEM_MIME = 'application/x-ppx-element'
 
 /* 版式（拖拽落点、底部 dock）都在 style.css 里，DOM 骨架在 index.html 里。
    ADR 0022-R3 把原型目录改为三分支共享后，不再需要往 main.js 里塞运行时样式。 */
@@ -2034,6 +2037,9 @@ const ELEM_TEXT = {
   unusedNone: '没有未使用的元素',
   menuNewHere: '在这里新建元素',
   menuFold: '折叠 / 展开',
+  dragHint: '拖到分组上可以移动',
+  movedInto: '已把 {count} 项移到「{name}」',
+  groupNameMissing: '没有这个分组：{name}',
   refsTitle: '引用了「{name}」的位置',
   refsZero: '没有流程引用它',
   copiedAs: '已复制为「{name}」',
@@ -3084,6 +3090,13 @@ function assetRow(e) {
   const row = mk('div', 'elemRow asset')
   row.dataset.elemName = e.name
   if (e.name === elemActive) row.classList.add('active')
+  // 行首把手（+ 缩略图）是唯一可抓的地方：整行 draggable 会跟点选、勾选框、
+  // 行内三个按钮抢事件，画布那边为同一个坑把拖拽收进了 .grip。
+  const grip = mk('span', 'elemGrip', '⠿')
+  grip.title = elemText('dragHint')
+  grip.draggable = true
+  grip.addEventListener('dragstart', (event) => beginElemDrag(event, e.name, row))
+  row.append(grip)
   const pick = mk('input', 'elemPick')
   pick.type = 'checkbox'
   pick.checked = elemSelected.has(e.name)
@@ -3093,7 +3106,12 @@ function assetRow(e) {
     renderBatchBar()
   })
   row.append(pick)
-  row.append(assetThumb(e))
+  // 缩略图是第二个抓手：28×28，比 12px 的把手好抓，且它本身没有点击语义。
+  const thumb = assetThumb(e)
+  thumb.draggable = true
+  thumb.title = elemText('dragHint')
+  thumb.addEventListener('dragstart', (event) => beginElemDrag(event, e.name, row))
+  row.append(thumb)
   row.append(mk('span', 'elemName', e.name))
   const bits = []
   if (kindLabel(e.kind)) bits.push(kindLabel(e.kind))
@@ -3316,6 +3334,77 @@ function visibleAssets() {
   return assets
 }
 
+/* ---- 元素库内部拖拽：资产行 → 分组头 -------------------------------------
+ * 影刀那边（`DropTargetAdornerBrush`）说明「拖进分组」是基础交互；我们原来只有
+ * 右键 →「移动到分组」→ 手打组名，打错一个字就静默不动。
+ * ★ 不整行 draggable：整行拖会跟「点行选中 / 勾选框 / 行内三按钮」抢事件——画布
+ *   那边已经踩过（见 .grip 的注释）。可抓的是行首把手与缩略图。
+ * ★ dragover 阶段读不到 dataTransfer 的数据（浏览器只在 drop 时放开），所以拖拽
+ *   中的名字记在模块变量里，与画布 setDragPayload 的处理一致。
+ * ★ 用独立 MIME：画布只认 DND_MIME，复用同一个会让「拖元素经过画布」点亮落点提示。 */
+let dragElemNames = []
+
+function hasElemDrag(event) {
+  const types = (event && event.dataTransfer && event.dataTransfer.types) || []
+  return Array.from(types).includes(DND_ELEM_MIME)
+}
+
+function beginElemDrag(event, name, row) {
+  // 拖「已勾选的一行」= 拖整批；拖没勾选的行 = 只拖这一行（不顺手清掉别人的勾选）。
+  dragElemNames = elemSelected.has(name) && elemSelected.size ? Array.from(elemSelected) : [name]
+  event.stopPropagation?.()
+  if (event.dataTransfer) {
+    event.dataTransfer.setData(DND_ELEM_MIME, JSON.stringify({ names: dragElemNames }))
+    event.dataTransfer.effectAllowed = 'move'
+  }
+  row?.classList?.add('dragging')
+}
+
+function clearElemDrag() {
+  dragElemNames = []
+  for (const node of Array.from(el.elemBody?.children || [])) {
+    node.classList?.remove('dragging')
+    node.classList?.remove('drop')
+  }
+}
+
+// 分组头既是折叠开关，也是拖拽落点。drop 只认元素库自己的 MIME。
+function bindGroupDrop(row, bucket) {
+  row.addEventListener('dragover', (event) => {
+    if (!hasElemDrag(event)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    row.classList.add('drop')
+  })
+  row.addEventListener('dragleave', (event) => {
+    // 光标在组头内部的子节点之间移动也会触发 dragleave；relatedTarget 还在行内就别撤。
+    if (row.contains && row.contains(event.relatedTarget)) return
+    row.classList.remove('drop')
+  })
+  row.addEventListener('drop', (event) => {
+    if (!hasElemDrag(event)) return
+    event.preventDefault()
+    row.classList.remove('drop')
+    dropElementsInto(bucket, dragElemNames.slice())
+  })
+}
+
+async function dropElementsInto(bucket, names) {
+  if (!currentPath || !names.length) return
+  const res = await ppx.call('rpa.moveElementsToGroup', {
+    path: currentPath, names, group_id: bucket.id == null ? null : bucket.id,
+  })
+  if (!res || res.ok === false) {
+    notifyLib(res)
+    return
+  }
+  if (names.length > 1) elemSelected.clear()
+  // 拖进折叠着的分组 = 元素立刻看不见，用户以为「拖没了」；落进去就展开它。
+  if (bucket.collapsed) await toggleGroup(bucket)
+  await refreshElements()
+  notifyLib(res, elemText('movedInto', { count: names.length, name: bucket.name }))
+}
+
 // 纯函数：分组桶顺序 = 服务端分组顺序 + 末尾未分组桶。测试可直接断言，
 // 不依赖 DOM。空分组也保留（影刀允许先建组再拖元素进来）。
 function elementTreeBuckets(groups, elements) {
@@ -3350,10 +3439,16 @@ function groupHeaderRow(bucket) {
     event.preventDefault?.()
     openLibMenu(event, 'group', bucket)
   })
+  // 拖拽落点：往组头上松手 = 把这批元素移进这个分组（未分组桶也接）。
+  bindGroupDrop(row, bucket)
   return row
 }
 
 function renderElementsPanel() {
+  // replaceChildren 会先把内容清空，滚动容器的 scrollTop 随之被夹到 0——与
+  // renderCards 是同一个坑（那边早就 keepTop 了，这里漏了）：元素一多，
+  // 「翻到第 20 行点一下 / 校验一次」都会在重绘后跳回顶部。
+  const keepTop = Number(el.elemBody.scrollTop) || 0
   el.elemBody.replaceChildren()
   el.elemCount.textContent = pickMissing.length ? String(pickMissing.length) : ''
   const assets = visibleAssets()
@@ -3361,6 +3456,7 @@ function renderElementsPanel() {
     el.elemBody.append(mk('div', 'hint',
       elemOnlyUnused ? elemText('unusedNone') : (elemFilterText.trim() ? '没有匹配的元素' : elemText('none'))))
     renderElementDetail()
+    el.elemBody.scrollTop = keepTop
     return
   }
   if (pickMissing.length) {
@@ -3383,6 +3479,7 @@ function renderElementsPanel() {
   if (elemActive && !names.has(elemActive)) elemActive = null
   renderElementDetail()
   renderBatchBar()
+  el.elemBody.scrollTop = keepTop
 }
 
 /* ---- M93：影刀式分组树管理（右键菜单 / 多选批量条） -------------------------
@@ -3544,9 +3641,19 @@ async function moveFlow(names) {
     setStatus(elemText('groupNameEmpty'))
     return
   }
-  libPrompt(elemText('moveTo'), '', async (groupName) => {
-    const group = pickGroups.find((g) => g.name === groupName)
-    if (!group) return
+  // 预填当前分组，省得用户重打一遍；手填「未分组」= 移回未分组桶。
+  const current = (pickElements.find((e) => e.name === names[0]) || {}).groupName || ''
+  libPrompt(elemText('moveTo'), current, async (groupName) => {
+    const wanted = String(groupName || '').trim()
+    const ungrouped = wanted === elemText('ungrouped')
+    const group = ungrouped
+      ? { id: null, name: elemText('ungrouped') }
+      : pickGroups.find((g) => g.name === wanted)
+    // 早先这里是裸 return：组名打错一个字，界面一声不响，用户以为移动过了。
+    if (!group) {
+      setStatus(elemText('groupNameMissing', { name: wanted }))
+      return
+    }
     const res = await ppx.call('rpa.moveElementsToGroup', {
       path: currentPath, names, group_id: group.id,
     })
@@ -4024,7 +4131,12 @@ el.cards.addEventListener('drop', async (event) => {
 el.cards.addEventListener('dragleave', (event) => {
   if (!el.cards.contains(event.relatedTarget)) clearDropHint()
 })
-document.addEventListener('dragend', clearDropHint)
+// 拖拽结束（含被 Esc 取消、拖出窗口松手）统一清状态：元素库那套落点高亮与
+// 画布那套落点提示共用这一次机会。
+document.addEventListener('dragend', () => {
+  clearDropHint()
+  clearElemDrag()
+})
 
 el.save.addEventListener('click', saveParams)
 el.revert.addEventListener('click', revertParams)

@@ -557,6 +557,21 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 .elemRow.asset .elemAct { flex: 0 0 auto; }
 
+/* 拖拽入分组：行首把手 + 缩略图可抓（整行 draggable 会跟点选/勾选抢事件，
+ * 画布那边为同一个坑把拖拽收进了 .grip）。分组头是落点，见 .elemGroupRow.drop。 */
+.elemGrip {
+  flex: 0 0 auto; width: 10px; cursor: grab; user-select: none;
+  color: var(--faint); font-size: 12px; line-height: 1; opacity: .55;
+}
+.elemRow.asset:hover .elemGrip { opacity: 1; }
+.elemRow.asset.dragging { opacity: .5; }
+.elemThumb[draggable="true"] { cursor: grab; }
+.elemGroupRow.drop {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--info);
+  border-radius: 4px;
+}
+
 /* 行内动作默认隐身，hover / 键盘聚焦 / 当前选中时浮现。删除排在最后一个，
  * 且必须先让这一层出现才点得到（手滑删掉的代价太高）。 */
 .elemRowAct {
