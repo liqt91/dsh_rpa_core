@@ -5,7 +5,7 @@
 
 ## 当前任务
 
-- [ ] **管理后台页 console（M118）**（`planned`，2026-11-30）——维护者指出信息板与流程多对多、
+- [ ] **管理后台页 console（M118）**（`wip`，2026-11-30，S1 已落地）——维护者指出信息板与流程多对多、
   不该挂 dock tab，要求独立管理后台（流程列表 / 定时任务 / 信息板）。**这是 ADR 0017 在 PPX
   端的重建**（M27 的 Qt 版 `gui/home.py` 随 Qt 退役删除，决策未作废），新增 ADR 0024。
   已拍板：默认开后台页、定时任务用应用内调度器（关窗即停，PPX 无托盘）。
@@ -14,7 +14,9 @@
   S1 骨架 + 信息板搬家（board_store 与 4 个 RPC 零改动）；S2 流程列表（复用 `WorkflowDirStore`）
   + 运行历史（复用 `run_history`）；S3 定时任务（`WORKSPACE/schedules/<id>.json`，
   走同一 `start_run` 入口，到期有任务在跑记 `skipped`，并给 M112 浮窗接上 `--float` 真实调用方）。
-  细则 `M118-workbench-console.md`。
+  **S1 已交付**：后台骨架 + 信息板搬入独立模块（board_panel 17 条 + console_shell 7 条，
+  负向 9 处注入全命中）；另抓到 xhs 的 `_serve_ppx` 会把后台页当编辑器嵌（已修+身份断言）。
+  剩 S2（流程列表 + 运行历史）、S3（定时任务）。细则 `M118-workbench-console.md`。
 
 - [ ] **流程改名后运行历史归属不跟随**（`planned`，M118 规划时登记）——`run_history.purge_runs`
   按 `workflowId` 匹配，流程 rename 后旧 run 目录里的 workflowId 不变 ⇒ 改名后的流程

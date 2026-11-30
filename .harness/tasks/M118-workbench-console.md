@@ -187,9 +187,34 @@ vite 需显式配置 `build.rollupOptions.input = { console: 'index.html', edito
   `console.js`、`boards/panel.js` 均可加载。
 - 四个 board RPC 真实链路（建→列→读→存→过期存冲突→不存在）逐项通过。
 - 构建产物：编辑器 JS 241KB → 108KB（Tabulator 归后台），后台 130KB。
+- 全量门禁：pytest 1433 passed / 20 skipped / 2 xfailed；ruff 全绿；12 条静态门禁全绿；
+  xhs 工作台 213 条 collected + wiring ok；node 判据 board_panel 17 / console_shell 7 /
+  bottom_dock 14 / element_library 48 / pick_ui 45 / param_form 22 全绿。
 
 偏差与备注：
 - 流程列表/运行历史在 S1 是**带说明的空态**，不是可点死的按钮；定时任务的「新建任务」
   按钮 disabled，避免用户点了没反应。S2/S3 填实现。
 - `ppx dev` 若报「端口 5173 已被占用」，多半是上一轮 timeout 留下的 vite 残留
   （`--strictPort` 不会自动换端口）：`netstat -ano | grep :5173` 找 PID 杀掉再跑。
+
+## 9. 连带面补漏（2026-11-30，提交 f8b60a2）
+
+第一笔只改了 `scripts/` 下 5 个判据，全量门禁抓到 `apps/xhs-workbench/` 里还有一批：
+`server.py:_serve_ppx` 与三个 `test_editor_*`。这说明**入口改名的影响面不能只靠
+「我记得哪些文件读它」**——必须 `grep -rn "index.html"` 全仓扫，含 apps/ 下别的子应用。
+
+其中最危险的是 `_serve_ppx`：它把 PPX dist 嵌进小红书工作台，继续读 index.html 会把
+**管理后台**当编辑器嵌进去，页面看起来正常、画布却不在。已改读 editor.html，
+并在 `test_server.py` 加身份断言（必须有 #cards、不得有 #consoleNav）——只断言标题不够，
+标题是两页都能替换的。
+
+### 全量门禁的假红（本轮反复出现，登记备查）
+
+`test_ext_bridge.py::test_extension_eof_shuts_host_down_and_removes_endpoint` 在全量跑时
+报 `proc.wait(timeout=10)` 返回 3221226505（0xC0000409，Windows 快速失败），
+**单跑 33 条全绿**；`test_desktop_contract.py::test_win32_attach_timeout_reports_element_not_found`
+同类。两者都是子进程/计时敏感型，与本里程碑的改动面（纯前端 + xhs 路由）无关。
+
+**后果要知道**：`check_all.py` 首条 pytest 非零会遮住后面全部静态门禁，
+所以「全量红了」不等于「只有红的这几条要管」——必须逐条补跑静态门禁与 node 判据。
+本轮已逐条补跑并全绿。
