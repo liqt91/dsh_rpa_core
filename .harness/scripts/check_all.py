@@ -89,7 +89,8 @@ PURE_FUNCTION_SCRIPTS = (
     # 元素捕获 UI 判据（M68）：文案禁词 / 样式命中区 / 结构单按钮 /
     # 最小 DOM shim 真跑「点一下→弹编辑框→确认才入库→取消就丢弃→详情改名」。
     "check_element_pick_ui.mjs",
-    # 编辑器底栏（元素资产 / 全局参数 / 运行日志）：ADR 0022-R3 后 DOM 在 editor.html（M118 起 index.html 是后台）、
+    # 编辑器底栏（元素资产 / 全局参数 / 运行日志）：ADR 0022-R3 后 DOM 在 editor.html
+    # （M118 起 index.html 是管理后台）、
     # 版式在 style.css、行为在 main.js；只读源码证明不了三个 tab 真挂上去、
     # 原 details 真搬过去、全局参数真能保存 ⇒ 用最小 DOM shim 真跑一遍绑定与保存。
     "check_editor_bottom_dock.mjs",

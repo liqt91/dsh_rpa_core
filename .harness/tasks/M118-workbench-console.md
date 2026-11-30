@@ -1,6 +1,6 @@
 # M118：管理后台页（console）—— 流程 / 定时任务 / 信息板
 
-Status: `planned`
+Status: `wip`
 
 > 依据：2026-11-30 会话。维护者指出「信息板和流程不是一对一，不该挂在 dock 的 tab 上」，
 > 要求单独的管理后台页面，含流程列表、定时任务列表、信息板三个入口。
@@ -157,3 +157,39 @@ vite 需显式配置 `build.rollupOptions.input = { console: 'index.html', edito
 信息板搬家属于「改宿主不改逻辑」，负向重点是**判据有没有跟着搬**：
 把 `check_board_panel.mjs` 的源码指向改回旧路径应当变红（旧路径已无 boards 代码）。
 真机验证：`ppx dev` 起后台 → 建板 → 编辑器里跑 `board.append` → 回后台看到新行。
+
+## 8. S1 实施记录（2026-11-30，提交 9a73485）
+
+已交付：入口对调（index.html=后台 / editor.html=编辑器）、vite 双入口、
+后台四视图导航（流程 / 定时任务 / 信息板 / 运行历史，其中流程与历史是 S2 的占位空态）、
+信息板整体搬入并抽成 `src/boards/panel.js`、编辑器顶栏「← 返回工作台」。
+
+实施中的取舍：
+
+- **boards 抽成「全注入」模块**而不是继续塞在 main.js：原判据是把 5000 行 main.js
+  灌进 vm 跑的，搬家后这么做会连编辑器一起拖进后台的判据里。改成 DOM/ppx/Tabulator
+  全由调用方注入后，判据只跑 panel.js 一个文件（剥 `export ` 前缀），
+  17 条用例原样保留，还多拿到一个 `isDirty()` 给后台切页拦截用。
+- **新增「防倒退」判据**：编辑器 HTML/JS 里不许再留 boards tab、容器、绑定、
+  saveBoard 调用。少了这条，搬家很容易退化成「两处都能写同一块板」，revision 会乱。
+- **`check_console_shell.mjs`（7 条）进 `PURE_FUNCTION_SCRIPTS`**：入口拓扑、
+  vite 双入口产物（`dist/` 下两个 html 都在）、导航↔面板一一对应、
+  定时任务「仅在应用运行时执行」提示、返回链接相对路径、切页前脏数据拦截。
+- 5 个判据脚本的编辑器事实源改指 `editor.html`（含中文注释里的旧入口名，
+  注释不改会误导后来者）；`docs/desktop_backends.md` 的按图捕获入口同步更正。
+
+验证：
+- 负向 `.harness/spike/negative_m118_s1.py`：9 处注入（XSS formatter / 丢 base_revision /
+  截断板放开编辑 / 编辑器偷留 boards 状态 / 后台删信息板面板 / vite 漏 editor 入口 /
+  返回链接改绝对路径 / 删掉关窗提示 / 切页不再问脏数据）全部命中、无语法错假红、
+  md5 逐字节还原，前后各一次对照跑均绿。
+- 真机 `ppx dev` 起到 pywebview `loaded`；`/` 与 `/editor.html` 内容分别正确，
+  `console.js`、`boards/panel.js` 均可加载。
+- 四个 board RPC 真实链路（建→列→读→存→过期存冲突→不存在）逐项通过。
+- 构建产物：编辑器 JS 241KB → 108KB（Tabulator 归后台），后台 130KB。
+
+偏差与备注：
+- 流程列表/运行历史在 S1 是**带说明的空态**，不是可点死的按钮；定时任务的「新建任务」
+  按钮 disabled，避免用户点了没反应。S2/S3 填实现。
+- `ppx dev` 若报「端口 5173 已被占用」，多半是上一轮 timeout 留下的 vite 残留
+  （`--strictPort` 不会自动换端口）：`netstat -ano | grep :5173` 找 PID 杀掉再跑。

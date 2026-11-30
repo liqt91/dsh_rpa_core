@@ -565,6 +565,9 @@ def test_http_editor_ppx_page_rewrites_assets_and_injects_bridge(tmp_path: Path)
     assert '"/assets/' not in html
     assert '<script src="/editor-ppx/bridge.js"></script>' in html
     assert "小红书工作台" in html and "RPA Probe · PPX" not in html
+    # M118：index.html 已变成管理后台，本路由必须嵌编辑器（editor.html）。
+    assert 'id="cards"' in html, "嵌进来的不是编辑器：_serve_ppx 读错入口了"
+    assert 'id="consoleNav"' not in html, "把管理后台页当编辑器嵌进来了"
     assert "window.pywebview" in bridge and "/editor-ppx-rpc" in bridge
 
 

@@ -362,21 +362,26 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _serve_ppx(self, path: str) -> None:
-        """托管 PPX 编辑器 dist：index.html 改写 asset 路径并注入 bridge.js。"""
+        """托管 PPX 编辑器 dist：改写 asset 路径并注入 bridge.js。
+
+        M118 起 dist 里有两个入口：`index.html` 是管理后台、`editor.html` 才是流程编辑器。
+        本路由嵌的是**编辑器**，所以读 `editor.html`；读 index.html 会把后台页嵌进来，
+        画布、参数面板全没有，而页面看起来「正常打开了」——最难查的一种错。
+        """
         dist = ppx_bridge.PPX_DIST
         if path in ("/editor-ppx", "/editor-ppx/"):
             try:
-                html = (dist / "index.html").read_text(encoding="utf-8")
+                html = (dist / "editor.html").read_text(encoding="utf-8")
             except OSError:
-                self._send(503, {"error": f"PPX 编辑器构建产物不在：{dist}"})
+                self._send(503, {"error": f"PPX 编辑器构建产物不在：{dist}/editor.html"})
                 return
             html = html.replace('src="/assets/', 'src="/editor-ppx/assets/').replace(
                 'href="/assets/', 'href="/editor-ppx/assets/'
             )
-            # 标题按工作台语境改写：原型那份叫「RPA Probe · PPX」，出现在浏览器标签上
-            # 是原型身份，会被当成另一个产品。只改这份托管副本，不动原型构建产物。
+            # 标题按工作台语境改写：编辑器产物那份叫「流程编辑器 · RPA」，
+            # 出现在浏览器标签上要带上工作台身份。只改这份托管副本，不动构建产物。
             html = html.replace(
-                "<title>RPA Probe · PPX</title>", "<title>小红书工作台 · 流程编辑器</title>"
+                "<title>流程编辑器 · RPA</title>", "<title>小红书工作台 · 流程编辑器</title>"
             )
             html = html.replace(
                 "<head>", '<head>\n  <script src="/editor-ppx/bridge.js"></script>', 1

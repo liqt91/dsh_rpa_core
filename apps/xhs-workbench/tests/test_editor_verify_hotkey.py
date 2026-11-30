@@ -19,7 +19,7 @@ APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parents[1]
 GUI = ROOT / "apps" / "editor" / "gui"
 MAIN_JS = GUI / "src" / "main.js"
-INDEX_HTML = GUI / "index.html"
+INDEX_HTML = GUI / "editor.html"
 
 
 def _call(method: str, **params: Any) -> dict[str, Any]:

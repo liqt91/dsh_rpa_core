@@ -2,7 +2,8 @@
 
 全局参数的真值源是 ``workflow.inputs``；写入 RPC 复用
 ``rpa_core.model.inputs`` 的权威校验，不另写一套标识符规则。
-ADR 0022-R3 后 DOM 在 index.html、版式在 style.css、行为在 main.js；
+ADR 0022-R3 后 DOM 在 editor.html（M118 起 index.html 是管理后台）、
+版式在 style.css、行为在 main.js；
 三处是否真接上，靠 ``scripts/check_editor_bottom_dock.mjs`` 用最小 DOM shim 真跑一遍。
 负向验证见 ``.harness/spike/negative_globals_dock.py``。
 """
@@ -24,7 +25,7 @@ from src import ppx_bridge as pb
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parents[1]
 MAIN_JS = ROOT / "apps" / "editor" / "gui" / "src" / "main.js"
-INDEX_HTML = ROOT / "apps" / "editor" / "gui" / "index.html"
+INDEX_HTML = ROOT / "apps" / "editor" / "gui" / "editor.html"
 STYLE_CSS = ROOT / "apps" / "editor" / "gui" / "src" / "style.css"
 API_PY = ROOT / "apps" / "editor" / "api" / "api.py"
 DIST_DIR = ROOT / "apps" / "editor" / "gui" / "dist" / "assets"
@@ -176,7 +177,7 @@ def test_frontend_wires_globals_panel_to_rpc() -> None:
         'id="globalsRows"',
         'id="globalsSave"',
     ):
-        assert needle in html, f"index.html 缺 {needle}"
+        assert needle in html, f"editor.html 缺 {needle}"
     for needle in (
         "grid-template-rows: minmax(0, 1fr) auto",
         "grid-column: 1 / -1",
@@ -221,7 +222,7 @@ def test_editor_dir_is_shared_runtime() -> None:
     import check_branch_scope as gate
 
     for rel in (
-        "gui/index.html",
+        "gui/editor.html",
         "gui/src/style.css",
         "api/api.py",
         "gui/src/main.js",

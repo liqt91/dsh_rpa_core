@@ -25,7 +25,7 @@ from src import ppx_bridge as pb
 APP = Path(__file__).resolve().parents[1]
 ROOT = APP.parents[1]
 MAIN_JS = ROOT / "apps" / "editor" / "gui" / "src" / "main.js"
-INDEX_HTML = ROOT / "apps" / "editor" / "gui" / "index.html"
+INDEX_HTML = ROOT / "apps" / "editor" / "gui" / "editor.html"
 STYLE_CSS = ROOT / "apps" / "editor" / "gui" / "src" / "style.css"
 DIST_DIR = ROOT / "apps" / "editor" / "gui" / "dist" / "assets"
 CHECK_ALL = ROOT / ".harness" / "scripts" / "check_all.py"
@@ -329,9 +329,9 @@ def test_frontend_wires_single_button_and_dialog() -> None:
         "elemCapture", "elemDialog", "elemDialogName",
         "elemDialogMeta", "elemDialogNote", "elemDialogSave",
     ):
-        assert f'id="{node_id}"' in html, f"index.html 缺 {node_id}"
+        assert f'id="{node_id}"' in html, f"editor.html 缺 {node_id}"
     for gone in ("elemNewName", "elemNewWhere", "elemNewSelector", "elemNewWrite"):
-        assert f'id="{gone}"' not in html, f"index.html 还留着旧控件 {gone}"
+        assert f'id="{gone}"' not in html, f"editor.html 还留着旧控件 {gone}"
     assert 'id="elemNewNote"' not in html, "元素面板还留着提示位（提示应只在桌面浮窗）"
     for selector in (".imageAssetsPanel {", ".elemCapture {", ".elemAct.danger {", ".modal {"):
         assert selector in css, f"style.css 缺 {selector}"
