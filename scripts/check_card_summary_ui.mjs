@@ -1,0 +1,326 @@
+// 卡片摘要 token 的 UI 契约（M116-S2，进默认门禁）。
+//
+// Python 侧能证明 `summaryTokens` 算对了，但证明不了两件只在浏览器里发生的事：
+//   1. 卡片真的把 field token 渲染成可点按钮（而不是纯文本拼回一个字符串）；
+//   2. 点击真的经 selectCard 打开浮层并把焦点落到对应参数控件（含折叠分组）。
+// 所以这里用最小 DOM shim 真跑 main.js，不靠源码正则。
+import fs from 'node:fs'
+import vm from 'node:vm'
+import path from 'node:path'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const MAIN = path.join(ROOT, 'apps/editor/gui/src/main.js')
+const CSS = path.join(ROOT, 'apps/editor/gui/src/style.css')
+const mainSrc = fs.readFileSync(MAIN, 'utf8')
+const css = fs.readFileSync(CSS, 'utf8')
+
+const tasks = []
+const check = (name, fn) => tasks.push({ name, fn })
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+class El {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase()
+    this.children = []
+    this.dataset = {}
+    this.style = { setProperty() {} }
+    this.handlers = {}
+    this.className = ''
+    this.textContent = ''
+    this.value = ''
+    this.disabled = false
+    this.hidden = false
+    this.open = false
+    this.parentNode = null
+    this.focused = false
+    this.classList = {
+      add: (c) => {
+        if (!this.classList.contains(c)) this.className = `${this.className} ${c}`.trim()
+      },
+      remove: (c) => {
+        this.className = this.className.split(/\s+/).filter((x) => x && x !== c).join(' ')
+      },
+      contains: (c) => this.className.split(/\s+/).filter(Boolean).includes(c),
+      toggle: (c, on) => {
+        const want = on === undefined ? !this.classList.contains(c) : Boolean(on)
+        if (want) this.classList.add(c)
+        else this.classList.remove(c)
+      },
+    }
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node == null) continue
+      node.parentNode = this
+      this.children.push(node)
+    }
+  }
+  replaceChildren(...nodes) {
+    this.children = []
+    this.append(...nodes)
+  }
+  setAttribute(key, value) {
+    this.dataset[key] = String(value)
+  }
+  addEventListener(type, fn) {
+    ;(this.handlers[type] ||= []).push(fn)
+  }
+  removeEventListener(type, fn) {
+    this.handlers[type] = (this.handlers[type] || []).filter((f) => f !== fn)
+  }
+  dispatch(type) {
+    for (const fn of this.handlers[type] || []) {
+      fn({ target: this, preventDefault() {}, stopPropagation() {} })
+    }
+  }
+  focus() {
+    this.focused = true
+  }
+  select() {}
+  scrollIntoView() {}
+  getBoundingClientRect() {
+    return { left: 10, top: 20, width: 460, height: 300 }
+  }
+  contains(node) {
+    if (node === this) return true
+    return this.children.some((child) => child.contains && child.contains(node))
+  }
+  querySelector(sel) {
+    return this.querySelectorAll(sel)[0] || null
+  }
+  querySelectorAll(sel) {
+    const out = []
+    const walk = (node) => {
+      for (const child of node.children || []) {
+        if (matches(child, sel)) out.push(child)
+        walk(child)
+      }
+    }
+    walk(this)
+    return out
+  }
+}
+
+function matches(node, sel) {
+  if (!node.classList) return false
+  const attr = /\[data-([\w-]+)="([^"]*)"\]$/.exec(sel)
+  let base = sel
+  if (attr) {
+    const key = attr[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+    if (String(node.dataset[key]) !== attr[2]) return false
+    base = sel.slice(0, attr.index)
+  }
+  if (!base) return true
+  if (base.startsWith('.')) {
+    return base.slice(1).split('.').filter(Boolean).every((c) => node.classList.contains(c))
+  }
+  return false
+}
+
+const byId = new Map()
+function nodeById(id) {
+  if (!byId.has(id)) {
+    const node = new El('div')
+    if (id === 'nodeFloat') node.hidden = true
+    byId.set(id, node)
+  }
+  return byId.get(id)
+}
+
+const calls = []
+const FIELD = {
+  key: 'selector',
+  label: '操作目标',
+  type: 'string',
+  typeSource: 'declared',
+  semantic: 'param',
+  declared: true,
+  required: true,
+  set: true,
+  value: '#kw',
+  valueText: '#kw',
+  default: null,
+  hasDefault: false,
+  enum: [],
+  description: '',
+  multiline: false,
+  fx: false,
+  python: false,
+  mode: '',
+  varWrite: false,
+  depends: [],
+  group: '常规',
+  hidden: false,
+}
+
+const sandbox = {
+  document: {
+    createElement: (tag) => new El(tag),
+    createTextNode: (text) => ({ textContent: String(text), parentNode: null }),
+    querySelector: (sel) => (sel.startsWith('#') ? nodeById(sel.slice(1)) : null),
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+    activeElement: null,
+  },
+  ppx: {
+    call: async (name, args) => {
+      calls.push({ name, args })
+      if (name === 'rpa.bootstrap') return { commands: [], flows: [], catalogDigest: '' }
+      if (name === 'rpa.nodeDetail') {
+        return {
+          fields: [FIELD],
+          groups: [{ label: '常规', collapsed: true, fields: ['selector'] }],
+          outputs: [],
+          node: { id: 'n1' },
+        }
+      }
+      return { ok: true }
+    },
+  },
+  console,
+  performance: { now: () => 0 },
+  setInterval: () => 0,
+  clearInterval: () => {},
+  setTimeout: () => 0,
+  clearTimeout: () => {},
+  window: {
+    confirm: () => true,
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener() {},
+    removeEventListener() {},
+  },
+  CSS: { escape: (s) => s },
+  URL,
+  Date,
+  Math,
+  JSON,
+  String,
+  Number,
+  Boolean,
+  Array,
+  Object,
+  Set,
+  Map,
+  Promise,
+  RegExp,
+  Error,
+}
+const ctx = vm.createContext(sandbox)
+vm.runInContext(mainSrc.replace(/^import .*$/gm, ''), ctx, { filename: 'main.js' })
+const run = (expr) => vm.runInContext(expr, ctx)
+
+const CARD = {
+  kind: 'action',
+  id: 'n1',
+  no: 1,
+  label: '点击元素',
+  command: 'browser.click',
+  depth: 0,
+  draft: false,
+  summary: '点击#kw：左键单击',
+  summaryTokens: [
+    { kind: 'text', text: '点击' },
+    {
+      kind: 'field',
+      field: 'selector',
+      label: '操作目标',
+      text: '#kw',
+      fullText: '#kw',
+    },
+    { kind: 'text', text: '：左键单击' },
+  ],
+}
+
+check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文本', () => {
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(CARD)})`)
+  run('selected = null')
+  run('renderCards()')
+  const row = nodeById('cards').querySelector('.card')
+  assert(row, '卡片没渲染出来')
+  const sum = row.querySelector('.sum')
+  assert(sum, '摘要容器没渲染出来')
+  const chips = sum.querySelectorAll('.sumToken')
+  assert(chips.length === 1, `field token 数量不对：${chips.length}`)
+  assert(chips[0].tagName === 'BUTTON', 'token 不是 button，键盘用户 Tab 不到')
+  assert(chips[0].dataset.field === 'selector', 'token 没带 data-field')
+  assert(chips[0].textContent === '#kw', 'token 文案不对')
+  assert(chips[0].title === '操作目标：#kw', 'tooltip 没带字段中文标签')
+})
+
+check('行为层：点 token 经 selectCard 打开浮层并带 focusField', () => {
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(CARD)})`)
+  run('selected = null')
+  run('renderCards()')
+  run('globalThis.__origSelectCard = selectCard')
+  run('globalThis.__selArgs = null')
+  run('selectCard = (card, opts) => { globalThis.__selArgs = [card.id, opts] }')
+  try {
+    const chip = nodeById('cards').querySelector('.sumToken')
+    chip.dispatch('click')
+    const args = run('globalThis.__selArgs')
+    assert(args && args[0] === 'n1', `没把卡片传下去：${JSON.stringify(args)}`)
+    assert(args[1].openFloat === true, '点 token 没有打开浮层')
+    assert(args[1].focusField === 'selector', '点 token 没有带字段名')
+  } finally {
+    // 断言失败也必须把真函数放回去，否则下一条接线判据会假红（状态污染）。
+    run('selectCard = globalThis.__origSelectCard')
+  }
+})
+
+check('接线层：focusField 展开折叠分组并把焦点落进真实控件', async () => {
+  run('currentPath = "workflows/probe/workflow.json"')
+  run('selected = { id: "n1", kind: "action", label: "点击元素" }')
+  run('panelMode = "param"')
+  run('nodeRefs = {}')
+  run('outputs = []')
+  run('pendingUnbinds = new Set()')
+  run('elemCapableKeys = new Set()')
+  run('fields = []')
+  run('groups = []')
+  run('formError = null')
+  run('globalThis.__isDirty = isDirty')
+  run('isDirty = () => false')
+  await run('selectCard({ id: "n1", kind: "action", label: "点击元素" }, { openFloat: true, focusField: "selector" })')
+  run('isDirty = globalThis.__isDirty')
+
+  const form = nodeById('paramForm')
+  const details = form.querySelector('.paramGroup')
+  assert(details, '参数分组没渲染出来')
+  assert(details.open === true, '目标字段在折叠分组里没被展开')
+  const control = form.querySelector('[data-key="selector"]')
+  assert(control, '参数控件没渲染出来')
+  assert(control.focused === true, '控件没拿到焦点')
+  const detailCall = calls.find((c) => c.name === 'rpa.nodeDetail')
+  assert(detailCall && detailCall.args.node_id === 'n1', '没走真实节点详情 RPC')
+})
+
+check('样式层：token 有独立 hover/focus 规则（不是继承纯文本的假高亮）', () => {
+  assert(/\.card\s+\.sumToken\s*\{/.test(css), 'style.css 没有 .sumToken 规则')
+  assert(/\.card\s+\.sumToken:hover/.test(css), 'token 没有 hover 反馈')
+  assert(/\.card\s+\.sumToken:focus-visible/.test(css), 'token 没有键盘焦点反馈')
+})
+
+const results = []
+for (const task of tasks) {
+  try {
+    await task.fn()
+    results.push({ name: task.name, ok: true })
+  } catch (error) {
+    results.push({ name: task.name, ok: false, detail: String(error.message || error) })
+  }
+}
+for (const item of results) {
+  console.log(`${item.ok ? 'PASS' : 'FAIL'} ${item.name}${item.ok ? '' : ' — ' + item.detail}`)
+}
+const failed = results.filter((item) => !item.ok)
+if (failed.length) {
+  console.log(`CARD SUMMARY UI CHECK FAILED (${results.length - failed.length}/${results.length})`)
+  process.exit(1)
+}
+console.log(`CARD SUMMARY UI CHECK PASSED (${results.length}/${results.length})`)

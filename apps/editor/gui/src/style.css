@@ -226,6 +226,15 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font: 12px/1.4 Consolas, "Microsoft YaHei", monospace;
 }
+/* 摘要里的参数 token：视觉上像影刀的变量块，交互上是按钮（点一下直达字段）。 */
+.card .sumToken {
+  margin: 0 2px; padding: 0 4px;
+  border: 1px solid transparent; border-radius: 3px;
+  background: var(--sunken); color: var(--muted);
+  font: inherit; line-height: 1.4; cursor: pointer;
+}
+.card .sumToken:hover { background: var(--selected); border-color: var(--info); color: var(--info); }
+.card .sumToken:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 .card .badge {
   margin-left: auto; flex: 0 0 auto;
   padding: 1px 6px; border-radius: 10px;

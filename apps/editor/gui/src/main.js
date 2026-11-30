@@ -554,6 +554,9 @@ let groups = [] // 分组定义（顺序 + 折叠），服务端给
 let outputs = []
 let panelMode = 'param' // param | struct —— 决定保存走哪个 RPC
 let formError = null
+// 从卡片摘要 token 点进来时要聚焦的字段。renderForm 会被元素候选异步重画一次，
+// 焦点不能只在 selectCard 里设一次——记在这里，重画后由 renderForm 自己补回来。
+let pendingFocusField = ''
 // ★ ref-only：被引用参数故意不进 with，参数表里就是「未设置」。真值只在
 // node.elementRefs 里，不渲染出来用户就会以为删除提示是假的、也找不到地方改。
 let nodeRefs = {} // 当前节点的 elementRefs 编辑副本（param → 资产名）
@@ -876,7 +879,31 @@ function renderCards() {
       row.append(grip)
     }
     row.append(mk('span', 'no', String(card.no)), mk('span', 'name', card.label))
-    if (card.summary) row.append(mk('span', 'sum', card.summary))
+    if (card.summaryTokens && card.summaryTokens.length) {
+      const sum = mk('span', 'sum')
+      for (const token of card.summaryTokens) {
+        if (token.kind !== 'field') {
+          sum.append(document.createTextNode(token.text))
+          continue
+        }
+        // token 是「点到参数」的入口，不只是高亮：button 让键盘用户也能 Tab 到。
+        const chip = mk('button', 'sumToken', token.text)
+        chip.type = 'button'
+        chip.dataset.field = token.field
+        chip.title = token.fullText && token.fullText !== token.text
+          ? `${token.label || token.field}：${token.fullText}（已截断）`
+          : `${token.label || token.field}：${token.text}`
+        chip.addEventListener('click', (event) => {
+          event.stopPropagation()
+          selectCard(card, { openFloat: true, focusField: token.field })
+        })
+        chip.addEventListener('dblclick', (event) => event.stopPropagation())
+        sum.append(chip)
+      }
+      row.append(sum)
+    } else if (card.summary) {
+      row.append(mk('span', 'sum', card.summary))
+    }
     if (card.command) row.append(mk('span', 'badge', card.command.split('.')[0]))
     if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
     if (!card.draft) {
@@ -1511,6 +1538,28 @@ function applyDepends() {
   }
 }
 
+/** 摘要 token → 参数行：展开所在分组、滚到可见处、把焦点放进真实控件。 */
+function focusFieldControl(field) {
+  if (!field || !el.form) return false
+  const wrap = el.form.querySelector(`.field[data-field="${CSS.escape(field)}"]`)
+  if (!wrap) return false
+  let holder = wrap.parentNode
+  while (holder && holder !== el.form) {
+    if (holder.tagName === 'DETAILS') {
+      holder.open = true
+      break
+    }
+    holder = holder.parentNode
+  }
+  const control = wrap.querySelector(`[data-key="${CSS.escape(field)}"]`)
+  if (control && !control.disabled) {
+    control.focus?.({ preventScroll: true })
+    control.select?.()
+  }
+  wrap.scrollIntoView?.({ block: 'nearest' })
+  return true
+}
+
 function renderForm() {
   // 能引用元素的参数集合只在内核定义；异步取一次，回来再重画一次表单。
   // 成功/失败都赋值，避免 RPC 一直失败时每次 renderForm 都发起新请求。
@@ -1566,9 +1615,14 @@ function renderForm() {
   if (orphans) el.form.append(orphans)
   applyDepends()
   refreshDirty()
+  if (pendingFocusField) {
+    const field = pendingFocusField
+    pendingFocusField = ''
+    focusFieldControl(field)
+  }
 }
 
-async function selectCard(card, { openFloat = false } = {}) {
+async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
   if (isDirty() && !window.confirm('当前改动还没保存，切换会丢弃。继续？')) return
   // 编辑框默认不展示：仅双击指令（openFloat=true）或浮层本已展开时才同步打开/刷新。
   // 先开浮层再填内容：`hidden=false` 之后才量得到真实宽度，落位才不会算错。
@@ -1601,6 +1655,7 @@ async function selectCard(card, { openFloat = false } = {}) {
   }
   const rpc = card.kind === 'action' ? 'rpa.nodeDetail' : 'rpa.structuralDetail'
   panelMode = card.kind === 'action' ? 'param' : 'struct'
+  pendingFocusField = focusField
   const t0 = performance.now()
   try {
     const res = await ppx.call(rpc, { path: currentPath, node_id: card.id })
