@@ -82,7 +82,7 @@ def main() -> int:
 
         # 回退侧：没有 x-comment 的命令不再摆元素。
         API.write_bytes(api0.replace(anchors["fallback"], b"    for field in ():  # NEG\n", 1))
-        _expect_red("回退侧：waitFor/hover 摘要不摆元素", NODE)
+        _expect_red("回退侧：getPosition 摘要不摆元素", NODE)
         # 钉一条期望绿：模板路径不该被回退注入误伤。
         _expect_green("模板路径仍绿", "test_declared_template_renders_natural_summary_with_tokens")
         API.write_bytes(api0)

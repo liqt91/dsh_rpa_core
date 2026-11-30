@@ -9,7 +9,9 @@
   "resources": ["browser.session"],
   "stability": "stable",
   "effect": {"kind": "idempotent-write", "replay": "idempotent", "idempotency": "derived"},
-  "input_schema": {"type": "object", "required": ["savePath"], "properties": {"sessionId": {"type": "string", "description": "目标网页对象（留空默认作用于当前激活网页）"}, "area": {"type": "string", "enum": ["viewport", "element", "fullPage"], "x-enum-labels": {"viewport": "当前可见区", "element": "指定元素", "fullPage": "完整网页"}, "description": "截图区域：viewport=当前可见标签页视口（默认）；element=按选择器裁剪指定元素；fullPage=完整网页整页截图", "default": "viewport"}, "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "目标元素选择器（仅 area=element 时生效）"}, "savePath": {"type": "string", "minLength": 1, "description": "截图保存路径"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}}, "additionalProperties": false, "x-param-groups": [{"label": "常规", "auto": true}], "x-depends": {"selector": {"area": "element"}}},
+  "input_schema": {"type": "object", "required": ["savePath"], "properties": {"sessionId": {"type": "string", "description": "目标网页对象（留空默认作用于当前激活网页）"}, "area": {"type": "string", "enum": ["viewport", "element", "fullPage"], "x-enum-labels": {"viewport": "当前可见区", "element": "指定元素", "fullPage": "完整网页"}, "description": "截图区域：viewport=当前可见标签页视口（默认）；element=按选择器裁剪指定元素；fullPage=完整网页整页截图", "default": "viewport"}, "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "目标元素选择器（仅 area=element 时生效）"}, "savePath": {"type": "string", "minLength": 1, "description": "截图保存路径"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}}, "additionalProperties": false, "x-param-groups": [{"label": "常规", "auto": true}], "x-depends": {"selector": {"area": "element"}},
+    "x-comment": "截图保存到%savePath%"
+  },
   "output_schema": {"type": "object", "required": ["filePath"], "properties": {"filePath": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "filePath": {"label": "截图路径", "primary": true}

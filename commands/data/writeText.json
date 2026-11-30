@@ -21,8 +21,9 @@
       "text": {"type": "string"},
       "lines": {"type": "array", "items": {"type": "string"}}
     },
-    "additionalProperties": false
-  },
+    "additionalProperties": false,
+      "x-comment": "把%text%写入文件%path%"
+    },
   "output_schema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "path": {"label": "文件路径", "primary": true}

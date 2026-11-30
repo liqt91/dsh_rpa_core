@@ -29,8 +29,9 @@
         "description": "日志级别（仅作标记，便于在运行日志里区分）"
       }
     },
-    "additionalProperties": false
-  },
+    "additionalProperties": false,
+      "x-comment": "记录日志：%message%"
+    },
   "output_schema": {
     "type": "object",
     "required": ["message"],

@@ -75,6 +75,7 @@ def _cards(editor, nodes) -> dict[str, dict]:
 def test_all_x_comment_fields_are_declared(editor):
     """`x-comment` 是展示契约：引用不存在字段必须红，不许静默显示 `%field%`。"""
     declared: set[str] = set()
+    verb_only: set[str] = set()
     for path in sorted((ROOT / "commands").rglob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         schema = data.get("input_schema") or {}
@@ -83,14 +84,18 @@ def test_all_x_comment_fields_are_declared(editor):
         template = schema["x-comment"]
         assert isinstance(template, str) and template.strip(), path
         fields = editor._COMMENT_FIELD.findall(template)
-        assert fields, (path, "模板没有 %field% 占位符")
         properties = schema.get("properties") or {}
         for field in fields:
             assert field in properties, (path, field, "模板引用了未声明字段")
+        # 「激活窗口」「获取当前时间」这类命令没有参数可摊，纯动词模板是合法形态。
+        if not fields:
+            verb_only.add(data["id"])
         declared.add(data["id"])
 
     # 至少三条高频指令走模板；否则「有解析器但没人声明」等于没接上。
     assert {"browser.navigate", "browser.click", "browser.input"} <= declared, declared
+    # 纯动词模板也得真的存在，别让「模板只是非空串」成为空过判据。
+    assert {"desktop.win32.activateWindow", "data.datetimeNow"} <= verb_only, verb_only
 
 
 def test_declared_template_renders_natural_summary_with_tokens(editor):
@@ -185,18 +190,102 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
                 "with": {"state": "visible"},
                 "elementRefs": {"selector": "AI搜索框关闭按钮"},
             },
+            {
+                "type": "action",
+                "id": "pos1",
+                "command": "browser.getPosition",
+                "with": {"timeoutMs": 1000},
+                "elementRefs": {"selector": "AI搜索框关闭按钮"},
+            },
         ],
     )
     assert cards["in1"]["summary"] == "在小红书输入框1输入东方财富", cards["in1"]
     assert cards["clk1"]["summary"] == "点击AI搜索框关闭按钮：左键单击（元素中心）", cards["clk1"]
-    assert cards["wait1"]["summary"].startswith("AI搜索框关闭按钮 "), cards["wait1"]
-    assert "可见" in cards["wait1"]["summary"], cards["wait1"]
-    for card_id in ("in1", "clk1", "wait1"):
+    # waitFor 已有模板；回退路径改用一个仍没声明 x-comment 的元素命令验证。
+    assert cards["wait1"]["summary"] == "等待AI搜索框关闭按钮变为可见", cards["wait1"]
+    assert cards["pos1"]["summary"].startswith("AI搜索框关闭按钮 "), cards["pos1"]
+    assert "1000" in cards["pos1"]["summary"], cards["pos1"]
+    for card_id in ("in1", "clk1", "wait1", "pos1"):
         token = next(
             t for t in cards[card_id]["summaryTokens"] if t.get("field") == "selector"
         )
         assert token["kind"] == "field" and token["text"], (card_id, token)
         assert token["text"] in cards[card_id]["summary"], (card_id, token)
+
+
+@pytest.mark.parametrize(
+    ("command", "with_", "refs", "expected"),
+    [
+        ("browser.hover", {"timeoutMs": 1000}, {"selector": "搜索框"}, "悬停在搜索框"),
+        (
+            "browser.waitFor",
+            {"state": "visible"},
+            {"selector": "弹窗关闭按钮"},
+            "等待弹窗关闭按钮变为可见",
+        ),
+        ("browser.scroll", {"position": "bottom"}, {"selector": "列表"}, "列表滚动到底部"),
+        ("browser.select", {"value": "A"}, {"selector": "下拉框"}, "在下拉框选择A"),
+        ("browser.getText", {"infoType": "text"}, {"selector": "标题"}, "读取标题的可见文本"),
+        ("browser.screenshot", {"savePath": "shot.png"}, {}, "截图保存到shot.png"),
+        (
+            "browser.upload",
+            {"files": ["a.png"]},
+            {"selector": "文件输入框"},
+            "把a.png上传到文件输入框",
+        ),
+        (
+            "browser.handleDialog",
+            {"action": "accept"},
+            {},
+            "处理弹窗：确定 / 接受",
+        ),
+        (
+            "desktop.click",
+            {"clickType": "single"},
+            {"elementId": "确定按钮"},
+            "点击确定按钮：左键单击（元素中心）",
+        ),
+        (
+            "desktop.win32.click",
+            {"clickType": "single"},
+            {"elementId": "确定按钮"},
+            "点击确定按钮：左键单击（元素中心）",
+        ),
+        (
+            "desktop.input",
+            {"text": "hello"},
+            {"elementId": "用户名输入框"},
+            "在用户名输入框输入hello",
+        ),
+        (
+            "desktop.win32.input",
+            {"text": "hello"},
+            {"elementId": "用户名输入框"},
+            "在用户名输入框输入hello",
+        ),
+        ("desktop.win32.hotkey", {"keys": "Ctrl+C"}, {}, "按下Ctrl+C"),
+        ("desktop.activateWindow", {}, {}, "激活窗口"),
+        ("desktop.win32.activateWindow", {}, {}, "激活窗口"),
+        ("data.setVar", {"varName": "测试变量", "value": 42}, {}, "设 测试变量 = 42"),
+        ("data.log", {"message": "未找到弹窗"}, {}, "记录日志：未找到弹窗"),
+        ("data.readText", {"workspace": "default", "path": "in.txt"}, {}, "读取文件in.txt"),
+        (
+            "data.writeText",
+            {"workspace": "default", "path": "out.txt", "text": "内容"},
+            {},
+            "把内容写入文件out.txt",
+        ),
+        ("data.datetimeNow", {}, {}, "获取当前时间"),
+        ("workflow.sleep", {"seconds": 1}, {}, "等待1秒"),
+    ],
+)
+def test_high_frequency_comments_read_naturally(editor, command, with_, refs, expected):
+    """高频指令的摘要走真实 openFlow 路径，文案逐条钉死，不靠「差不多」判据。"""
+    card = _cards(
+        editor,
+        [{"type": "action", "id": "p1", "command": command, "with": with_, "elementRefs": refs}],
+    )["p1"]
+    assert card["summary"] == expected, (command, card)
 
 
 def test_fallback_summary_uses_field_label_and_enum_label(editor, monkeypatch):

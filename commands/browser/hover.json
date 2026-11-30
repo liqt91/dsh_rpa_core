@@ -9,7 +9,9 @@
   "resources": ["browser.session"],
   "stability": "stable",
   "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector"], "properties": {"sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "description": "鼠标要悬停上去的网页元素"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "等待元素或操作超时时间（毫秒，默认 30000）"}, "injection": {"type": "string", "enum": ["dom", "cdp"], "x-enum-labels": {"dom": "页面内合成事件", "cdp": "调试协议真事件"}, "description": "悬停事件的注入通道。dom=扩展在页面内 dispatchEvent 派发 mouseover/mouseenter/mousemove 合成事件（isTrusted=false，默认）；cdp=经 chrome.debugger 的 Input.dispatchMouseEvent 只派发 mouseMoved（isTrusted=true），能触发 CSS :hover 与真事件监听。需要扩展 0.9.7 及以上", "default": "dom"}, "postDelayMs": {"type": "integer", "minimum": 0, "description": "执行后延迟（毫秒）", "default": 0}}, "additionalProperties": false},
+  "input_schema": {"type": "object", "required": ["selector"], "properties": {"sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "description": "鼠标要悬停上去的网页元素"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "等待元素或操作超时时间（毫秒，默认 30000）"}, "injection": {"type": "string", "enum": ["dom", "cdp"], "x-enum-labels": {"dom": "页面内合成事件", "cdp": "调试协议真事件"}, "description": "悬停事件的注入通道。dom=扩展在页面内 dispatchEvent 派发 mouseover/mouseenter/mousemove 合成事件（isTrusted=false，默认）；cdp=经 chrome.debugger 的 Input.dispatchMouseEvent 只派发 mouseMoved（isTrusted=true），能触发 CSS :hover 与真事件监听。需要扩展 0.9.7 及以上", "default": "dom"}, "postDelayMs": {"type": "integer", "minimum": 0, "description": "执行后延迟（毫秒）", "default": 0}}, "additionalProperties": false,
+    "x-comment": "悬停在%selector%"
+  },
   "output_schema": {"type": "object", "required": ["matchedCount", "sessionId"], "properties": {"matchedCount": {"type": "integer", "minimum": 1}, "sessionId": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "matchedCount": {"label": "匹配数量"},

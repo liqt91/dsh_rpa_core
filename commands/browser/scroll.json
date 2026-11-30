@@ -71,8 +71,9 @@
     "x-depends": {
       "x": {"position": "point"},
       "y": {"position": "point"}
-    }
-  },
+    },
+      "x-comment": "%selector%滚动到%position%"
+    },
   "output_schema": {
     "type": "object",
     "required": [

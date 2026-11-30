@@ -15,8 +15,9 @@
       "workspace": {"type": "string", "minLength": 1},
       "path": {"type": "string", "minLength": 1}
     },
-    "additionalProperties": false
-  },
+    "additionalProperties": false,
+      "x-comment": "读取文件%path%"
+    },
   "output_schema": {
     "type": "object",
     "required": ["text", "path"],

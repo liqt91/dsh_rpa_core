@@ -38,8 +38,9 @@
         "description": "要赋给变量的值，可为任意类型；支持变量引用与 Python 表达式"
       }
     },
-    "additionalProperties": false
-  },
+    "additionalProperties": false,
+      "x-comment": "设 %varName% = %value%"
+    },
   "output_schema": {
     "type": "object",
     "required": ["varName", "value"],
