@@ -250,7 +250,10 @@ def test_editor_wires_html5_drag_and_drop() -> None:
     src = MAIN_JS.read_text(encoding="utf-8")
     assert "const DND_MIME = 'application/x-ppx-node'" in src
     assert src.count("row.draggable = true") == 2  # catalog 分组 + 流程控制分组
-    assert src.count("addEventListener('dragstart'") == 3  # 两处指令行 + grip
+    # 拖拽起点逐个点名：两处指令行 + 画布 grip + 元素库的把手与缩略图。整行永远不
+    # 可拖——会跟「点选 / 勾选 / 行内按钮」抢事件，画布与元素库是同一条结论。
+    assert src.count("addEventListener('dragstart'") == 5
+    assert src.count("beginElemDrag(event, e.name, row)") == 2  # 元素把手 + 缩略图
     assert "setDragPayload(event, { mode: 'move', nodeId: card.id }, 'move')" in src
     assert "grip.draggable = true" in src
     assert src.count("dataset.cardId = card.id || ''") == 2  # 组行 + 普通卡片
@@ -259,7 +262,9 @@ def test_editor_wires_html5_drag_and_drop() -> None:
     assert "el.cards.addEventListener('dragover'" in src
     assert "el.cards.addEventListener('drop'" in src
     assert "el.cards.addEventListener('dragleave'" in src
-    assert "document.addEventListener('dragend', clearDropHint)" in src
+    # dragend 一次清两套状态：画布落点提示 + 元素库落点/拖拽态（拖出窗口松手也要清）
+    assert "document.addEventListener('dragend', () => {" in src
+    assert "clearDropHint()" in src and "clearElemDrag()" in src
     assert "'rpa.moveNode'" in src
     assert "args.explicit = true" in src
     assert "await moveCard(payload.nodeId, target)" in src
@@ -273,6 +278,9 @@ def test_editor_wires_html5_drag_and_drop() -> None:
     if bundles:
         built = "\n".join(p.read_text(encoding="utf-8") for p in bundles)
         assert "application/x-ppx-node" in built
+        # 元素库的 MIME 也钉一下：两个 MIME 必须分开（画布只认 node，否则拖元素
+        # 经过画布会点亮一堆节点落点提示），漏 build 时这条会先红。
+        assert "application/x-ppx-element" in built
         assert "rpa.moveNode" in built
     styles = sorted(DIST_DIR.glob("*.css")) if DIST_DIR.is_dir() else []
     if styles:

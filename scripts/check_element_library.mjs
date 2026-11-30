@@ -264,6 +264,7 @@ function makeContext() {
        pollVerifyHotkey,
        selectCard, saveParams, renderForm,
        elementTreeBuckets, openLibMenu, closeLibMenu, toggleGroup, renderBatchBar,
+       elementMatchesQuery, matchesPinyin, readingsOf,
        getSelected: () => Array.from(elemSelected),
        libShim: (groups, unused, onlyUnused) => {
          pickGroups = groups; pickUnused = unused || []; elemOnlyUnused = !!onlyUnused
@@ -826,6 +827,25 @@ check('行为层：读不出来的资产与正常行不同形，详情/校验禁
   assert(acts.length === 3, `动作数 ${acts.length}`)
   assert(acts.filter((n) => n.disabled).length === 2, '坏资产该禁用详情/校验，只留删除')
   assert(css.includes('.elemRow.asset.broken'), 'style.css 没给坏资产任何视觉区分')
+})
+
+check('拼音检索：shaixuan / sx / xuan 都命中「筛选按钮」，原文搜索不受影响', () => {
+  const { api } = makeContext()
+  const target = { name: '筛选按钮', kind: 'browser', selector: '#f' }
+  // 全拼、首字母、中间起头、边打边窄 —— 用户实际会这么敲
+  for (const q of ['shaixuan', 'sx', 'xuan', 'shai', 'shaix', 'sh', 'anniu']) {
+    assert(api.elementMatchesQuery(target, q), `「${q}」没命中「筛选按钮」`)
+  }
+  assert(!api.elementMatchesQuery(target, 'denglu'), '「denglu」不该命中「筛选按钮」')
+  // 原文搜索的三条来源仍可用（名字 / 选择器 / 分组名）
+  assert(api.elementMatchesQuery({ name: 'x', selector: '#login' }, '#login'), '选择器原文搜索被改道')
+  assert(api.elementMatchesQuery({ name: 'a', groupName: '登录相关' }, '登录'), '分组名搜索被改道')
+  assert(api.elementMatchesQuery(target, '筛选'), '中文查询被改道')
+  // 多音字：重试 = chongshi。只留主音（zhong）就搜不到，这是词表必须保留异读的理由。
+  assert(api.elementMatchesQuery({ name: '重试按钮' }, 'chongshi'), '「重」只认了主音，chongshi 搜不到')
+  assert(api.readingsOf('筛').includes('shai'), '词表里没有「筛」的读音')
+  // 拼音只对纯字母数字查询开：`#f` 这类带符号的查询不该被拆成拼音前缀。
+  assert(!api.matchesPinyin('筛选按钮', '#f'), '带符号的查询进了拼音匹配')
 })
 
 // ---------- M114：清单去掉冗余章节标题 / 菜单贴按钮落位 ----------
