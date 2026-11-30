@@ -556,6 +556,11 @@
       "id": "info-board",
       "title": "信息板 board（M117）：工作区级共享表格，流程用 board.append 写入、底栏直接查看；S1 存储+指令，S2 只读面板+建板，S3 整表编辑+乐观锁",
       "passes": false
+    },
+    {
+      "id": "run-log-print",
+      "title": "打印日志进运行日志：manifest x-log 声明 → logMessage 事件 → 底栏显示正文与级别（信息/警告/错误）",
+      "passes": true
     }
   ]
 }

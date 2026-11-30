@@ -15,7 +15,7 @@
       "message": {
         "type": "string",
         "x-fx": true,
-        "description": "要打印的内容。支持变量引用（如 抓到的标题是 ${title}）；fx 模式下可用 [变量名] 标签与文本混排"
+        "description": "要打印的内容。整串只写 ${变量} 时取变量值；要和其它文本混排（如 抓到的标题是 ${title}）请切到 fx 模式，用 [变量名] 标签插入"
       },
       "level": {
         "type": "string",
@@ -26,12 +26,12 @@
           "warn": "警告",
           "error": "错误"
         },
-        "description": "日志级别（仅作标记，便于在运行日志里区分）"
+        "description": "日志级别：决定运行日志里这一行的着色（信息/警告/错误）"
       }
     },
     "additionalProperties": false,
-      "x-comment": "记录日志：%message%"
-    },
+    "x-comment": "记录日志：%message%"
+  },
   "output_schema": {
     "type": "object",
     "required": ["message"],
@@ -45,6 +45,7 @@
     "message": {"label": "日志内容", "hidden": true},
     "level": {"label": "日志级别", "hidden": true}
   },
+  "x-log": {"message": "message", "level": "level"},
   "errors": ["INVALID_INPUT", "TIMEOUT", "CANCELLED"],
   "implementation": {"handler": "python.worker:log"},
   "default_timeout_seconds": 15,

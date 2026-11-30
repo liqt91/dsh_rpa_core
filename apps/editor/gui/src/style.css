@@ -840,6 +840,12 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .runLog .ev.failed { background: #ffebe9; }
 .runLog .ev.failed .kind, .runLog .ev.failed .body { color: var(--danger); }
 .runLog .ev.final .kind { font-weight: 500; }
+/* 打印日志（data.log）：正文是用户要读的那一句，用正文色而不是 --faint；级别决定底色。 */
+.runLog .ev.logMessage .body { color: var(--text); }
+.runLog .ev.warn { background: #fff8c5; }
+.runLog .ev.warn .kind, .runLog .ev.warn .body { color: var(--warn); }
+.runLog .ev.logError { background: #ffebe9; }
+.runLog .ev.logError .kind, .runLog .ev.logError .body { color: var(--danger); }
 /* 结论块（成功/失败/停止/启动失败）与事件流分开放：一行行事件里混一段结论会看不出来 */
 .runSummary { margin: 8px 12px 4px; border-top: 1px dashed var(--border); padding-top: 6px; }
 .runSummary .ok { color: var(--success); font-size: 12px; }

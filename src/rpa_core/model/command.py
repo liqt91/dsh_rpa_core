@@ -149,6 +149,18 @@ class CommandManifest(BaseModel):
             "把对应运行时量注入到 command_inputs（如 flowDir = 流程目录绝对路径）"
         ),
     )
+    # 运行日志的正文通道。**为什么是声明而不是在 orchestrator 里判命令 id**：
+    # 「这个节点的产物该不该在运行日志里单独成一行」是命令自己的语义（打印日志、未来的
+    # 断点标记/进度行），写死 `if node.command == "data.log"` 会让第二条此类命令必须改内核；
+    # 也与 `x-var-write` 的口径一致——编排层只认声明，不认 id。
+    x_log: dict[str, str] | None = Field(
+        default=None,
+        alias="x-log",
+        description=(
+            "日志输出声明：{\"message\": \"message\", \"level\": \"level\"} 表示该命令"
+            "成功后，把输出字段 message 的文本另发一条 logMessage 事件（level 决定面板着色）"
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_retry_policy(self) -> "CommandManifest":

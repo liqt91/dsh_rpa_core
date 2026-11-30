@@ -5,6 +5,22 @@
 
 ## 当前任务
 
+- [ ] **流程 JSON 写错键名 `expr_modes` 会被静默忽略**（`planned`，2026-11-30 查「打印日志不解析变量」时发现）——
+  `ActionNode.expr_modes` 的 alias 是 `_exprModes`（编辑器写盘用的键）。手写流程时误写成
+  `expr_modes`：`Workflow.model_validate(dict)` 会报 `extra_forbidden`，但**真跑流程走的
+  `Workflow.model_validate_json` 静默丢弃这个键**（pydantic tagged-union 的 JSON 快路径），
+  流程照样成功、字段退回普通模式 ⇒ 表现出来是「fx 变量不生效」，不是报错。
+  实测：`rpa-core run` 一个带 `expr_modes` 的流程 exit=0，读出来 `expr_modes is None`、
+  日志正文是字面的 `抓到的标题是 [标题]`。要收紧得在 Workflow 层加未知键检查（会连带拒绝
+  编辑器写入的其它扩展键），风险不小 ⇒ 先记录。规避：手写流程一律用 `_exprModes`。
+
+- [ ] **`gen_capability_reference.py` 目录搬迁后必崩，且会把邻座改动卷进产物**（`planned`，2026-11-30 实测）——
+  `workbuddy-suite/connector/tools/gen_capability_reference.py` 写完文件后
+  `path.relative_to(CONNECTOR)` 抛 `ValueError`（产物现在落在 `workbuddy-suite/skills/...`，
+  不在 `connector/` 下），退出码 1 —— 文件其实写成功了，但「报错退出」会让人以为没写成。
+  另：它按**当前** `commands/` 全量重生成（89 → 96 条），会把同工作区里别人未提交的 manifest
+  改动卷进文档 diff。修法：`relative_to(REPO)`，并在 `--check` 失败时提示「有未提交的 manifest」。
+
 - [ ] **信息展示架构 board（M117）S4/S5**（`planned`，2026-11-30）——维护者拍板：展示架构做成
   工作区级资产，与流程多对多（节点只存 board id），整表自由编辑，渲染用 Tabulator。
   S1 存储契约（`WORKSPACE/boards/<id>.json`，revision + 原子写 + 坏文件硬失败 + 未知列拒绝）、

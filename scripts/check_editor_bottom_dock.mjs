@@ -391,6 +391,42 @@ await checkAsync('openFlow 真的把 inputs 刷进编辑行，runFlow 会切到�
   assert(/^\s*activateDockTab\('log'\)/m.test(flowSrc), '运行时没自动切到日志 tab')
 })
 
+check('运行日志：打印日志一行显示正文与级别，不是「N 个产出」', () => {
+  // 用户报的缺口：配了「打印日志」，面板只有「节点完成 · 2 个产出」。
+  // 静态层先钉样式落点（只有类名没有规则 = 上了色但看不见差异）。
+  for (const needle of [
+    '.runLog .ev.logMessage .body',
+    '.runLog .ev.warn',
+    '.runLog .ev.logError',
+  ]) {
+    assert(css.includes(needle), `style.css 缺 ${needle}`)
+  }
+  run('el.runLog.replaceChildren()')
+  run(`appendEvents([
+    { seq: 1, type: 'stepStarted', node_id: 'n1', payload: { command: 'data.log' } },
+    { seq: 2, type: 'logMessage', node_id: 'n1', payload: { message: '抓到的标题是 东方财富', level: 'warn', command: 'data.log' } },
+    { seq: 3, type: 'logMessage', node_id: 'n2', payload: { message: '炸了', level: 'error', command: 'data.log' } },
+    { seq: 4, type: 'logMessage', node_id: 'n3', payload: { message: '普通信息', level: 'info', command: 'data.log' } },
+    { seq: 5, type: 'stepCompleted', node_id: 'n1', payload: { attempt: 1, outputs: { message: 'x', level: 'warn' }, effects: [], durationMs: 3 } },
+  ])`)
+  const rows = run('el.runLog.children')
+  assert(rows.length === 5, `事件行数 ${rows.length} != 5`)
+  const colText = (row, cls) => (row.children.find((node) => hasClass(node, cls))?.textContent ?? '')
+  const logRows = rows.filter((row) => hasClass(row, 'logMessage'))
+  assert(logRows.length === 3, `打印日志行 ${logRows.length} != 3（事件类型没认出 logMessage）`)
+  // kind 列是中文名，不是原始事件类型
+  assert(colText(logRows[0], 'kind') === '打印日志', `kind 列是「${colText(logRows[0], 'kind')}」`)
+  // body 列必须就是用户配的那句话
+  assert(colText(logRows[0], 'body') === '抓到的标题是 东方财富', `正文丢了：「${colText(logRows[0], 'body')}」`)
+  // 级别决定底色：warn / error 各自一类，info 不带级别类
+  assert(hasClass(logRows[0], 'warn'), 'warn 级别没上色')
+  assert(hasClass(logRows[1], 'logError'), 'error 级别没上色')
+  assert(!hasClass(logRows[2], 'warn') && !hasClass(logRows[2], 'logError'), 'info 级别被误上色')
+  // 完成行的「N 个产出」保持原样：正文行与完成行各说各的，别互相顶替
+  const doneBody = colText(rows[4], 'body')
+  assert(doneBody.includes('产出'), `节点完成行被改成了「${doneBody}」`)
+})
+
 check('M94 底栏默认高随视口给足，顶边拖拽真改高度、折叠时不拖', () => {
   assert(css.includes('height: clamp(300px, 34vh, 440px)'), '底栏默认高还是钉死的 228px')
   assert(css.includes('.dockResize {'), 'style.css 没有拖拽条样式')

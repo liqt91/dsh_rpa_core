@@ -4328,6 +4328,7 @@ const EVENT_KIND = {
   stepCompleted: '节点完成',
   stepFailed: '节点失败',
   stepRetried: '准备重试',
+  logMessage: '打印日志',
 }
 
 function fmtClock(iso) {
@@ -4353,6 +4354,10 @@ function eventBody(event) {
     }
     case 'stepFailed':
       return [p.error?.code, p.error?.message].filter(Boolean).join('：')
+    // 打印日志（data.log，manifest x-log）：正文就是用户配的那句话，原样放第二列，
+    // 不再数「几个产出」——「看不到打印内容」正是从那里来的。
+    case 'logMessage':
+      return String(p.message ?? '')
     case 'runPaused':
       return `${p.reason || ''}${p.nodeId ? ` @ ${p.nodeId}` : ''}`
     case 'runFinished':
@@ -4365,6 +4370,14 @@ function eventBody(event) {
 function eventClass(event) {
   if (event.type === 'stepFailed') return ' failed'
   if (event.type === 'stepCompleted') return ' done'
+  // 日志级别只影响这一行的底色：warn 琥珀、error 红，info 保持默认。
+  // `logMessage` 本身也留成类名——CSS 用它把正文色从 --faint 提到 --text。
+  if (event.type === 'logMessage') {
+    const level = event.payload?.level
+    if (level === 'warn') return ' logMessage warn'
+    if (level === 'error') return ' logMessage logError'
+    return ' logMessage'
+  }
   if (event.type === 'stepStarted' || event.type === 'stepAttemptStarted') return ' started'
   if (event.type === 'runFinished') {
     return ` final${event.payload?.status === 'succeeded' ? ' done' : ' failed'}`

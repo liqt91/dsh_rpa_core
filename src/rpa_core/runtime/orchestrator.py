@@ -1248,6 +1248,24 @@ class Orchestrator:
             ),
         )
         completed.add(step_key)
+        # 日志正文（manifest x-log）：命令把自己的输出声明成「一行日志」时，另起一条
+        # logMessage 事件——运行日志面板就靠它把用户配的文本原样摆出来。
+        # 不塞进 stepCompleted 的 payload：面板要对着一份 outputs 判断「哪个字段是正文」，
+        # 等于把命令语义复制到 UI 里；而且历史回放时没有 command 可查。
+        log_spec = manifest.x_log if manifest is not None else None
+        if log_spec:
+            log_text = result.outputs.get(log_spec.get("message") or "")
+            if isinstance(log_text, str):
+                log_level = result.outputs.get(log_spec.get("level") or "")
+                await events.append(
+                    "logMessage",
+                    node_id=node.id,
+                    payload={
+                        "message": log_text,
+                        "level": log_level if isinstance(log_level, str) and log_level else "info",
+                        "command": manifest.id,
+                    },
+                )
         await events.append(
             "stepCompleted",
             node_id=node.id,
