@@ -546,6 +546,11 @@
       "id": "node-detail-float-clamp",
       "title": "节点详情浮层（M115）：窗口还原/缩放后按当前视口重新夹回，最大化时拖到最右也不会被留在视口外",
       "passes": true
+    },
+    {
+      "id": "card-display-parity",
+      "title": "指令卡片展示对标影刀（M116）：x-comment 摘要 token 直达参数，断点卡片接 --breakpoints",
+      "passes": true
     }
   ]
 }
