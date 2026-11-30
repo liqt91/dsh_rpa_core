@@ -47,6 +47,9 @@ const apiSrc = fs.readFileSync(API, 'utf8')
 const editDialogSrc = fs.readFileSync(EDIT_DIALOG, 'utf8')
 const selectorTreeSrc = fs.readFileSync(SELECTOR_TREE, 'utf8')
 const BANNED = ['capture', 'browser', 'desktop', 'serve', 'session', 'UIA', '扩展']
+// dock 的 tab/panel key 只有 index.html 一个事实源（替身手写一份会在新增 tab 时静默失联）。
+const DOCK_TAB_KEYS = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
+if (!DOCK_TAB_KEYS.length) throw new Error('index.html 里没解析到 dock tab：替身会整片失联')
 
 // ---------- 1. 文案表 ----------
 function objectLiteral(src, marker) {
@@ -244,12 +247,15 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
   registry.clear()
   const timers = []
   const calls = []
-  const dockTabs = ['elements', 'images', 'globals', 'log'].map((key) => {
+  // ★ tab/panel 的 key 从 index.html 解析，不手写：`bindBottomDock` 有「数量不对就
+  //   整段 return」的守卫，手写一份会在新增 dock tab 时静默失联——判据不红，但所有
+  //   渲染层用例集体「点完没反应」（M117 加 boards tab 时真踩过）。
+  const dockTabs = DOCK_TAB_KEYS.map((key) => {
     const node = new El('button')
     node.dataset.tab = key
     return node
   })
-  const dockPanels = ['elements', 'images', 'globals', 'log'].map((key) => {
+  const dockPanels = DOCK_TAB_KEYS.map((key) => {
     const node = new El('div')
     node.dataset.panel = key
     return node
