@@ -175,6 +175,24 @@ def test_detail_reports_missing_and_broken_json(flow: tuple[str, Path, Any]) -> 
     assert _call("rpa.elementDetail", path=path, name="broken")["code"] == "BAD_JSON"
 
 
+def test_list_elements_reports_broken_asset_by_name(flow: tuple[str, Path, Any]) -> None:
+    """读不出来的资产必须带 ``error`` 出场——界面靠它把这一行标成坏资产。
+
+    影刀对不兼容选择器至少把 ``CanEdit`` 置 false；我们这边原来只回 name/refCount，
+    前端照着正常行渲染，看着像「这个元素没信息」，实际是它坏了、校验也必然报同一个错。
+    """
+    path, target, _ = flow
+    _put_element(target, "good", "#ok")
+    ed = target.parent / "elements"
+    ed.mkdir(parents=True, exist_ok=True)
+    (ed / "broken.json").write_text("{bad json", encoding="utf-8")
+    listed = {e["name"]: e for e in _call("rpa.listElements", path=path)["elements"]}
+    assert set(listed) == {"good", "broken"}, listed
+    assert "error" not in listed["good"], listed["good"]
+    assert listed["broken"]["error"], listed["broken"]
+    assert listed["broken"]["selector"] is None
+
+
 def test_rename_updates_asset_and_every_reference(flow: tuple[str, Path, Any]) -> None:
     path, target, _ = flow
     _put_element(target, "branch_ref", "#branch")

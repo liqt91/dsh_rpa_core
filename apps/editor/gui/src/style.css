@@ -566,6 +566,12 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .elemRow.asset:hover .elemGrip { opacity: 1; }
 .elemRow.asset.dragging { opacity: .5; }
 .elemThumb[draggable="true"] { cursor: grab; }
+/* 读不出来的资产：名字与元信息转危险色、缩略图描边，跟「正常但没信息」区分开。 */
+.elemRow.asset.broken .elemName,
+.elemRow.asset.broken .elemMeta { color: var(--danger); }
+.elemRow.asset.broken .elemThumb { border-color: var(--danger); }
+.elemRow.asset.broken .elemAct:disabled { cursor: not-allowed; opacity: .35; }
+.elemDetailBroken { color: var(--danger); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .elemGroupRow.drop {
   background: var(--hover);
   box-shadow: inset 0 0 0 1px var(--info);

@@ -2053,6 +2053,8 @@ const ELEM_TEXT = {
   detailRefs: '引用',
   detailCaptured: '捕获时间',
   detailNoRefs: '还没被流程引用',
+  // 读不出来的资产：清单里必须与正常资产不同形（影刀对不兼容选择器至少 CanEdit=false）。
+  brokenMeta: '资产文件读不出来',
   // M112：右栏的显式退出口。详情不再是「接管整栏」，随时能回列表。
   detailBack: '返回列表',
 }
@@ -3090,6 +3092,11 @@ function assetRow(e) {
   const row = mk('div', 'elemRow asset')
   row.dataset.elemName = e.name
   if (e.name === elemActive) row.classList.add('active')
+  // 文件读不出来的资产（listElements 的 except 分支只回 name + error）：必须长得跟
+  // 正常资产不一样。影刀对不兼容选择器至少把 CanEdit 置 false；我们原来把它渲染成
+  // 一行空 meta 的正常资产，看着像「这个元素没信息」，实际是它坏了、点校验也没意义。
+  const broken = Boolean(e.error)
+  if (broken) row.classList.add('broken')
   // 行首把手（+ 缩略图）是唯一可抓的地方：整行 draggable 会跟点选、勾选框、
   // 行内三个按钮抢事件，画布那边为同一个坑把拖拽收进了 .grip。
   const grip = mk('span', 'elemGrip', '⠿')
@@ -3114,12 +3121,14 @@ function assetRow(e) {
   row.append(thumb)
   row.append(mk('span', 'elemName', e.name))
   const bits = []
+  if (broken) bits.push(elemText('brokenMeta'))
   if (kindLabel(e.kind)) bits.push(kindLabel(e.kind))
   if (e.processName) bits.push(e.processName)
   if (e.winTitle) bits.push(e.winTitle)
   if (e.selector) bits.push(selectorLine(e.selector))
   const meta = mk('span', 'elemMeta', bits.filter(Boolean).join(' · '))
-  meta.title = selectorText(e.selector)
+  // 坏资产的 tooltip 给后端那句原文（它带读盘失败的细节），正常资产给完整定位。
+  meta.title = broken ? String(e.error || '') : selectorText(e.selector)
   row.append(meta)
   if (e.refCount) row.append(mk('span', 'elemRefs', `${e.refCount} 处引用`))
   const actions = mk('span', 'elemRowAct')
@@ -3129,6 +3138,14 @@ function assetRow(e) {
   verify.addEventListener('click', () => verifyAsset(e.name, meta, verify))
   const remove = mk('button', 'elemAct danger', elemText('remove'))
   remove.addEventListener('click', () => deleteAsset(e.name))
+  // 坏资产只剩「删」有意义：详情打不开、校验必然报同一个读盘错。禁用而不是隐藏，
+  // 位置不跳动，用户还能看出「这里本来有这两个动作」。
+  if (broken) {
+    detail.disabled = true
+    verify.disabled = true
+    detail.title = elemText('brokenMeta')
+    verify.title = elemText('brokenMeta')
+  }
   actions.append(detail, verify, remove)
   row.append(actions)
   // 点行本身 = 选中 / 再点取消；行内按钮与勾选框的点击不算「点行」，否则
@@ -3251,10 +3268,13 @@ function renderElementDetail() {
   const head = mk('div', 'elemDetailHead')
   head.append(mk('div', 'elemDetailName', asset.name))
   const sub = []
+  if (asset.error) sub.push(elemText('brokenMeta'))
   if (kindLabel(asset.kind)) sub.push(kindLabel(asset.kind))
   if (asset.groupName) sub.push(asset.groupName)
   head.append(mk('div', 'elemDetailSub', sub.join(' · ')))
   pane.append(head)
+  // 坏资产把后端那句原文摆出来（带读盘失败细节），别只留一个空定位块。
+  if (asset.error) pane.append(mk('div', 'elemDetailBroken', String(asset.error)))
 
   const shotBox = mk('div', 'elemDetailShot')
   const url = elemShotCache.get(shotKey(asset))

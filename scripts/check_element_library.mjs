@@ -806,6 +806,28 @@ await checkAsync('行为层：拖资产行到分组头 = 移进那个分组（�
     '节点拖拽触发了元素移动')
 })
 
+check('行为层：读不出来的资产与正常行不同形，详情/校验禁用', () => {
+  const { api } = makeContext()
+  api.setState([], [
+    { name: 'good', kind: 'browser', selector: '#q', refCount: 1 },
+    { name: 'broken', refCount: 0, error: '解析失败' },
+  ])
+  api.libShim([], [])
+  const body = nodeById('elemBody')
+  const rowOf = (name) => walk(body).find((n) => n.dataset && n.dataset.elemName === name)
+  const ok = rowOf('good')
+  const bad = rowOf('broken')
+  assert(ok && bad, '两行都要渲染出来')
+  assert(!hasClass(ok, 'broken'), '正常资产被标成了坏资产')
+  assert(hasClass(bad, 'broken'), '坏资产没标记，长得跟正常行一样')
+  const meta = walk(bad).find((n) => hasClass(n, 'elemMeta'))
+  assert(meta && meta.textContent === '资产文件读不出来', `坏资产 meta=${meta && meta.textContent}`)
+  const acts = walk(bad).filter((n) => hasClass(n, 'elemAct'))
+  assert(acts.length === 3, `动作数 ${acts.length}`)
+  assert(acts.filter((n) => n.disabled).length === 2, '坏资产该禁用详情/校验，只留删除')
+  assert(css.includes('.elemRow.asset.broken'), 'style.css 没给坏资产任何视觉区分')
+})
+
 // ---------- M114：清单去掉冗余章节标题 / 菜单贴按钮落位 ----------
 check('清单不再有「已有资产」章节标题：组名与数量已经在分组头上', () => {
   const { api } = makeContext()
