@@ -551,6 +551,11 @@
       "id": "card-display-parity",
       "title": "指令卡片展示对标影刀（M116）：摘要 token 直达参数、断点接 --breakpoints、ref-only 元素名、21 条语序；S6 编译错误落卡、S7 值来源上色＋元素类模板全覆盖",
       "passes": true
+    },
+    {
+      "id": "info-board",
+      "title": "信息板 board（M117）：工作区级共享表格，流程用 board.append 写入、底栏直接查看；S1 存储+指令，S2 只读面板+建板，S3 整表编辑+乐观锁",
+      "passes": false
     }
   ]
 }

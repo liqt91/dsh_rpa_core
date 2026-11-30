@@ -5,11 +5,14 @@
 
 ## 当前任务
 
-- [ ] **信息展示架构 board（M117）S1**（`planned`，2026-11-30）——维护者拍板：展示架构做成
+- [ ] **信息展示架构 board（M117）S4/S5**（`planned`，2026-11-30）——维护者拍板：展示架构做成
   工作区级资产，与流程多对多（节点只存 board id），整表自由编辑，渲染用 Tabulator。
-  S1 只做存储契约（`WORKSPACE/boards/<id>.json`，revision + 原子写 + 未知列拒绝）、
-  `board.append` 指令、运行期 `workspaceDir` 注入与判据；UI 从 S2 起。
-  细则 `M117-info-board-s1.md`。
+  S1 存储契约（`WORKSPACE/boards/<id>.json`，revision + 原子写 + 坏文件硬失败 + 未知列拒绝）、
+  `board.append`、运行期 `workspaceDir` 注入；S2 底栏「信息板」只读面板（listBoards/readBoard/
+  createBoard，Tabulator 6）；S3 整表编辑 + revision 乐观锁（BOARD_CONFLICT 不写盘、截断板只读）
+  **均已落地**。剩：S4 动态 board 选项（`x-options-from`，让节点参数下拉列出当前工作区的板）+
+  列配置界面（类型/宽度/图片列 + `boardAsset` 取 data URL）+ 图片存 `boards/assets/<id>/<hash>`；
+  S5 资产 GC（删行/删板后的孤儿图片）。细则 `M117-info-board-s1.md`。
 
 - [x] **指令卡片展示对标影刀（M116）**（`done`，2026-11-30）——依《影刀指令展示机制报告》按序收口三片：S1 `x-comment` 模板切 token（中文标签/枚举中文/长值留全文，旧命令回退）；S2 token 渲染成可点 button，经 `selectCard` 带 `focusField` 展开折叠分组并聚焦控件；S3 卡片断点按钮 → `startRun --breakpoints`，`runPaused` 点亮 paused 态。三套判据各 3 处负向注入命中并逐字节还原；`FULL GATE PASSED`（1358 passed）。细则 `M116-card-display-parity.md`。只铺 3 条高频模板；编译诊断无 nodeId，错误态未做。
 - [x] **运行时悬浮窗（M112）**（`done`，2026-11-26）——维护者读过《影刀运行时悬浮窗报告》后

@@ -836,6 +836,11 @@ function applyBoard(res) {
 
 async function openBoard(id) {
   if (boardsBusy) return
+  // 切走会丢掉没保存的编辑，先问一句——「点了另一块板，改的东西没了」是最招骂的一种。
+  if (boardsDirty && id !== boardsActiveId) {
+    const go = window.confirm?.('当前编辑还没保存，切换会丢掉。继续？')
+    if (go === false) return
+  }
   boardsActiveId = id
   boardsError = ''
   renderBoardsList()

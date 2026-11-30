@@ -190,3 +190,28 @@ S1 只做 `append`。`update` / `delete` / `clear` 等整表编辑能力在 S4 �
 - `board.create` 只落在 `board_store.create_board()`，没有单独 manifest：S1 的流程只负责
   填数据，建板归 S2/S4 的界面；现在用测试夹具与 CLI 冒烟脚本建板。
 
+## S2 实施进度（2026-11-30）
+
+- 底栏第 5 个 tab `boards`「信息板」：左栏板列表（纯 DOM）+ 右栏表格（Tabulator 6.7.1，
+  `dist` 打包后 JS 237KB→241KB / CSS 65KB）。**含 S3 的编辑能力**，见下。
+- RPC：`rpa.listBoards`（块级容错，坏板单条带 `error`）、`rpa.readBoard`（超 5000 行截断 +
+  显式 `truncated`/`rowTotal`）、`rpa.createBoard`（已存在即拒绝、不覆盖）。
+- 建板入口：左栏「新建」→ 内联表单（板 id + 列名逗号分隔，中英文逗号都认、重名去重）。
+  没有这个入口面板永远是空的——只读面板没法自证。
+- 单元格全部 `plaintext`：board 值可能来自抓取的网页文本，当 HTML 渲染就是 XSS 入口。
+- 编辑器 `start_run` 显式传 `--workspace WORKSPACE`（S1 遗留的接线缺口：不传就落到
+  `~/.rpa-core/workspace`，表现为「流程写了、面板里没有」）。
+
+## S3 实施进度（2026-11-30）
+
+- `board_store.replace_rows`：整表替换，`base_revision` 不匹配抛 `BoardConflict` 且**不写盘**；
+  老行的 `_id`/`_source`/`_at` 留住，新行生成 id 且 `_source=manual`。
+- `rpa.saveBoard`：冲突回 `BOARD_CONFLICT` + `expected`/`actual` 两个版本，**不替用户合并**。
+- 表格列按 `type` 给编辑器（text→input / number→number / boolean→tickCross / select→list+values）；
+  `image` 与 `editable:false` 的列只读，来源/写入时间不给编辑器。
+- 编辑只置本地脏标记，落盘要用户点「保存」；「撤销」= 按磁盘重读（不另存原始快照）。
+- **截断的板整体只读**：保存会把「没显示的那一半」整段删掉，这是最危险的一条。
+- 判据 `scripts/check_board_panel.mjs`（16 条，已进 `PURE_FUNCTION_SCRIPTS`）：纯函数层
+  （列配置/编辑器/plaintext/列名解析）+ 接线层（假 Tabulator 记录 columns/rows/保存参数）+
+  降级层（控件缺失、坏板、截断、冲突）。
+
