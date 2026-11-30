@@ -94,6 +94,22 @@ check('后台导航与面板有样式（.active 不显式 display 的话四页�
   assert(/\.consoleBody\.boardsBody\s*\{[^}]*padding:\s*0/.test(css), '信息板内容区留着 padding，表格顶不到边')
 })
 
+check('导航项文字垂直居中（全局 button{height:26px} 会把文字挤到上缘）', () => {
+  // 规则体里有中文注释、注释里还写着 `button { height: 26px }` 这种代码，
+  // 所以用 [^}]* 会被注释里的 } 提前截断。先剥掉注释再取声明。
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const rule = bare.match(/\.consoleNavItem\s*\{([^}]*)\}/)
+  assert(rule, '缺 .consoleNavItem 规则')
+  const body = rule[1]
+  assert(/display:\s*flex/.test(body), '导航项不是 flex，文字无法垂直居中')
+  assert(/align-items:\s*center/.test(body), '没 align-items:center，带徽标的项会和别项不齐')
+  const height = body.match(/height:\s*(\d+)px/)
+  assert(height && Number(height[1]) >= 30, '导航项高度没显式覆盖全局 26px')
+  // 徽标必须紧跟文字：全局 .count 是 margin-left:auto，会把某项撑得和别项不齐。
+  const count = bare.match(/\.consoleNavItem \.count\s*\{([^}]*)\}/)
+  assert(count && /margin-left:\s*0/.test(count[1]), '徽标没覆盖全局 margin-left:auto')
+})
+
 check('接线：console.js 真按 data-view 切 active，并在信息板脏时拦住跳页', () => {
   const classListOf = (node) => ({
     toggle(c, on) {
@@ -133,6 +149,10 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
     },
     ppx: { call: async (name, args) => { calls.push(name); return { workspace: '/ws' } } },
     createBoardsPanel: () => ({ refresh: async () => {}, isDirty: () => true }),
+    // S2 起后台还建流程/历史两个视图。它们的内部行为由 check_console_views.mjs 管，
+    // 这里只验导航切换，所以给空壳；refresh/loadFlows 必须存在，否则切页时会抛。
+    createFlowsView: () => ({ refresh: async () => {}, render: () => {} }),
+    createRunsView: () => ({ refresh: async () => {}, loadFlows: async () => {} }),
     // import 被剥掉后顶层引用要靠沙箱给：Tabulator 在后台页是**作为参数**传给面板的，
     // 不真建表格（本判据只验导航切换），给个空壳即可。
     Tabulator: function Tabulator() {},

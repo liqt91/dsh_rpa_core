@@ -21,6 +21,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 API = ROOT / "apps" / "editor" / "api" / "api.py"
 MAIN = ROOT / "apps" / "editor" / "gui" / "src" / "main.js"
+# M118 起编辑器不止一个前端入口：管理后台（console.js + console/*.js）与信息板
+# （boards/panel.js）也发 RPC。只扫 main.js 的话，这些文件里参数键写错（camelCase /
+# snake_case 漂移）会一路绿灯到运行时才炸——那正是本判据要拦的事。
+FRONTEND_SOURCES = [
+    MAIN,
+    ROOT / "apps" / "editor" / "gui" / "src" / "console.js",
+    *sorted((ROOT / "apps" / "editor" / "gui" / "src" / "console").glob("*.js")),
+    *sorted((ROOT / "apps" / "editor" / "gui" / "src" / "boards").glob("*.js")),
+]
 XHS_BRIDGE = ROOT / "apps" / "xhs-workbench" / "src" / "ppx_bridge.py"
 XHS_INDEX = ROOT / "apps" / "xhs-workbench" / "static" / "index.html"
 
@@ -273,20 +282,32 @@ def main() -> int:
     if not signatures:
         print("RPC WIRE CHECK FAILED: api.py 里没有解析到任何 @api_method 注册")
         return 1
-    text = MAIN.read_text(encoding="utf-8")
     errors: list[str] = []
     checked = 0
-    skipped_dynamic: list[int] = []
     host_only = 0
-    for line, method, keys in _js_calls(text):
-        if method is None or keys is None:
-            skipped_dynamic.append(line)
+    per_file: list[str] = []
+    dynamic_by_file: dict[str, list[int]] = {}
+    for source in FRONTEND_SOURCES:
+        if not source.is_file():
+            errors.append(f"前端源文件不存在：{source.relative_to(ROOT)}")
             continue
-        if not method.startswith(("rpa.", "studio.")):
-            host_only += 1
-            continue
-        checked += 1
-        _check_call_site("main.js", line, method, keys, signatures, errors)
+        text = source.read_text(encoding="utf-8")
+        label = source.relative_to(ROOT / "apps" / "editor" / "gui" / "src").as_posix()
+        file_checked = 0
+        dynamic: list[int] = []
+        for line, method, keys in _js_calls(text):
+            if method is None or keys is None:
+                dynamic.append(line)
+                continue
+            if not method.startswith(("rpa.", "studio.")):
+                host_only += 1
+                continue
+            checked += 1
+            file_checked += 1
+            _check_call_site(label, line, method, keys, signatures, errors)
+        per_file.append(f"{label}={file_checked}")
+        if dynamic:
+            dynamic_by_file[label] = dynamic
 
     xhs_checked = 0
     xhs_signatures = _xhs_signatures()
@@ -307,9 +328,9 @@ def main() -> int:
         return 1
     print(
         f"RPC WIRE CHECK PASSED（api.py 注册 {len(signatures)} 个方法；"
-        f"main.js 字面量调用校验 {checked} 处、宿主方法 {host_only} 处、"
-        f"xhs 校验 {xhs_checked} 处、动态方法/参数跳过 {len(skipped_dynamic)} 处："
-        f"行 {skipped_dynamic}）"
+        f"前端字面量调用校验 {checked} 处（{', '.join(per_file)}）、宿主方法 {host_only} 处、"
+        f"xhs 校验 {xhs_checked} 处、动态方法/参数跳过 "
+        f"{sum(len(v) for v in dynamic_by_file.values())} 处：{dynamic_by_file}）"
     )
     return 0
 

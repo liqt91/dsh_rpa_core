@@ -33,7 +33,7 @@
           </span>
         </div>
         <div class="consoleBody">
-          <div id="flowsList" class="consoleEmpty">流程列表在 M118-S2 落地：新建 / 打开 / 复制 / 重命名 / 删除 / 导入导出。</div>
+          <div id="flowsList" class="consoleEmpty"></div>
         </div>
       </section>
 
@@ -101,11 +101,12 @@
         <div class="consoleHead">
           <h1>运行历史</h1>
           <span class="consoleHeadBar">
+            <select id="runsFilter" aria-label="按流程筛选"></select>
             <button type="button" id="runsRefresh">刷新</button>
           </span>
         </div>
         <div class="consoleBody">
-          <div id="runsList" class="consoleEmpty">运行历史在 M118-S2 落地：全局列表、按流程筛选、双击进编辑器看时间线。</div>
+          <div id="runsList" class="consoleEmpty"></div>
         </div>
       </section>
     </main>

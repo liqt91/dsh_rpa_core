@@ -11,6 +11,8 @@ import { Tabulator } from 'tabulator-tables'
 import 'tabulator-tables/dist/css/tabulator_simple.min.css'
 import './style.css'
 import { createBoardsPanel } from './boards/panel.js'
+import { createFlowsView } from './console/flows.js'
+import { createRunsView } from './console/runs.js'
 
 const navItems = [...document.querySelectorAll('.consoleNavItem')]
 const panels = {}
@@ -29,7 +31,9 @@ function setStatus(text) {
 }
 
 let boardsPanel = null
-let boardsLoaded = false
+let flowsView = null
+let runsView = null
+const loaded = { boards: false, runs: false }
 let active = 'flows'
 
 function show(view) {
@@ -43,20 +47,29 @@ function show(view) {
   for (const [key, panel] of Object.entries(panels)) {
     panel?.classList.toggle('active', key === view)
   }
-  if (view === 'boards' && !boardsLoaded) {
-    boardsLoaded = true
+  // 每个视图第一次被打开才拉数据：首屏只拉流程列表，别一进后台就打四轮 RPC。
+  if (view === 'boards' && !loaded.boards) {
+    loaded.boards = true
     boardsPanel?.refresh().catch((error) => setStatus(`信息板读取失败：${error.message || error}`))
+  }
+  if (view === 'runs' && !loaded.runs) {
+    loaded.runs = true
+    runsView?.loadFlows().then(() => runsView.refresh())
   }
 }
 
 for (const item of navItems) item.addEventListener('click', () => show(item.dataset.view))
 
-boardsPanel = createBoardsPanel({
+boardsPanel = createBoardsPanel({ document, ppx, tabulator: Tabulator, onStatus: setStatus })
+flowsView = createFlowsView({
   document,
   ppx,
-  tabulator: Tabulator,
   onStatus: setStatus,
+  confirm: (text) => window.confirm(text),
 })
+runsView = createRunsView({ document, ppx, onStatus: setStatus })
+// 流程是默认页，进后台就看到列表；其余视图等点过去再拉。
+flowsView.refresh()
 
 // 顶栏只放工作区路径：它是「这些流程/板到底在哪」的唯一答案，排错时第一句就问它。
 ppx

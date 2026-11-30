@@ -109,7 +109,9 @@ from rpa_core.model.inputs import (  # noqa: E402
     declaration_from_entries,
 )
 from rpa_core.model.ref_rename import rename_python, rename_value  # noqa: E402
+from rpa_core.flowstore import WorkflowDirStore, WorkflowStoreError  # noqa: E402
 from rpa_core.model.workflow import Condition, Workflow  # noqa: E402
+from rpa_core import run_history  # noqa: E402
 from rpa_core.runtime.element_refs import (  # noqa: E402
     element_capable_keys,
     element_kind_for_param_key,
@@ -3711,6 +3713,234 @@ def save_board(
         "boardId": board_id,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
+
+
+# ---------------------------------------------------------------------------
+# 流程库与运行历史（M118-S2，管理后台页）
+#
+# 薄封装 `flowstore.WorkflowDirStore` 与 `run_history`：这两份能力 M27/M25 就在，
+# 不在 api.py 里重写第二套流程清单或删除逻辑（两套 = 必然漂移）。
+# 事实源是 `WORKSPACE/workflows/<name>/workflow.json`，目录名即流程 id。
+# ---------------------------------------------------------------------------
+
+
+def _flow_store() -> WorkflowDirStore:
+    return WorkflowDirStore(WORKSPACE / "workflows")
+
+
+def _flow_summary(name: str, latest: dict[str, Any] | None) -> dict[str, Any]:
+    """一条流程的列表行。读不到/坏文件只让这一行带 error，不拖垮整个列表。"""
+    store = _flow_store()
+    directory = store.directory(name)
+    entry: dict[str, Any] = {
+        "id": name,
+        "path": f"workflows/{name}/workflow.json",
+        "name": name,
+        "title": name,
+        "error": None,
+        "modifiedAt": None,
+        "elementCount": 0,
+        "boardCount": 0,
+        "lastRun": None,
+    }
+    try:
+        document = store.read(name)
+        entry["title"] = document.get("name") or name
+    except (WorkflowStoreError, OSError) as exc:
+        entry["error"] = str(exc)
+    try:
+        entry["modifiedAt"] = (directory / "workflow.json").stat().st_mtime
+    except OSError:
+        pass
+    elements = directory / "elements"
+    if elements.is_dir():
+        entry["elementCount"] = len(list(elements.glob("*.json")))
+    # 引用了哪些信息板：流程里 board.* 指令的 board 参数去重，便于回答「这流程写哪块板」。
+    boards: set[str] = set()
+    try:
+        document = store.read(name)
+        for node in _walk_nodes(document.get("root") or {}):
+            command = node.get("command") or ""
+            if command.startswith("board."):
+                board_id = (node.get("with") or {}).get("board")
+                if isinstance(board_id, str) and board_id:
+                    boards.add(board_id)
+    except (WorkflowStoreError, OSError):
+        pass
+    entry["boards"] = sorted(boards)
+    entry["boardCount"] = len(boards)
+    if latest:
+        entry["lastRun"] = {
+            "runId": latest.get("runId"),
+            "status": latest.get("status"),
+            "startedAt": latest.get("startedAt"),
+            "endedAt": latest.get("endedAt"),
+            "durationMs": latest.get("durationMs"),
+        }
+    return entry
+
+
+def _walk_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """展开 AST（含分支/循环体），供统计 board 引用。"""
+    out = [node]
+    for key in _NESTED:
+        for child in node.get(key) or []:
+            if isinstance(child, dict):
+                out.extend(_walk_nodes(child))
+    return out
+
+
+@api_method("rpa.listFlows")
+def list_flows() -> dict[str, Any]:
+    """流程列表 + 每条最近一次运行摘要。
+
+    运行历史按 `workflowId` 匹配（run_history 的既有口径），与流程目录名一致。
+    """
+    started = time.perf_counter()
+    runs = run_history.list_runs(RUNS, limit=0)
+    latest: dict[str, Any] = {}
+    for item in runs:  # list_runs 已按时间倒序，首个命中即最近一次
+        key = item.get("workflowId") or ""
+        if key and key not in latest:
+            latest[key] = item
+    store = _flow_store()
+    flows = [_flow_summary(name, latest.get(name)) for name in store.list()]
+    return {
+        "ok": True,
+        "flows": flows,
+        "root": str(store.root),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+def _blank_workflow(name: str) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "id": name,
+        "name": name,
+        "inputs": {},
+        "root": {"type": "sequence", "id": "root", "children": []},
+    }
+
+
+@api_method("rpa.createFlow")
+def create_flow(name: str) -> dict[str, Any]:
+    """新建空流程。已存在则拒绝，不覆盖（流程目录里可能已有元素资产）。"""
+    try:
+        store = _flow_store()
+        if store.directory(name).exists():
+            raise WorkflowStoreError(f"workflow already exists: {name}")
+        store.write(name, _blank_workflow(name))
+    except (WorkflowStoreError, OSError) as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "id": name}
+    return {"ok": True, "id": name, "path": f"workflows/{name}/workflow.json"}
+
+
+@api_method("rpa.copyFlow")
+def copy_flow(name: str, new_name: str) -> dict[str, Any]:
+    try:
+        _flow_store().copy_flow(name, new_name)
+    except (WorkflowStoreError, OSError) as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "id": name}
+    return {"ok": True, "id": new_name, "path": f"workflows/{new_name}/workflow.json"}
+
+
+@api_method("rpa.renameFlow")
+def rename_flow(name: str, new_name: str) -> dict[str, Any]:
+    """重命名流程目录。
+
+    正在编辑器里打开的流程拒绝改名：编辑器按旧路径持有 `_flows[path]` 的句柄与 sha，
+    改名后它再保存就会写出一个「旧名字的残留副本」。
+    """
+    if any(key.startswith(f"workflows/{name}/") for key in _flows):
+        return {
+            "ok": False,
+            "code": "FLOW_OPEN",
+            "error": f"流程 {name} 正在编辑器中打开，先关闭再改名",
+            "id": name,
+        }
+    try:
+        _flow_store().rename_flow(name, new_name)
+    except (WorkflowStoreError, OSError) as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "id": name}
+    return {"ok": True, "id": new_name, "path": f"workflows/{new_name}/workflow.json"}
+
+
+@api_method("rpa.deleteFlow")
+def delete_flow(name: str, *, purge: bool = True) -> dict[str, Any]:
+    """删除流程及其附属资产（ADR 0017 §2.4）。
+
+    返回里带 ``removed`` 明细，让界面能把「实际删了什么」显示出来，
+    而不是只说一句「已删除」。历史运行按 workflowId 清（`run_history.purge_runs`）。
+    """
+    if any(key.startswith(f"workflows/{name}/") for key in _flows):
+        return {
+            "ok": False,
+            "code": "FLOW_OPEN",
+            "error": f"流程 {name} 正在编辑器中打开，先关闭再删除",
+            "id": name,
+        }
+    store = _flow_store()
+    try:
+        directory = store.directory(name)
+        elements = len(list((directory / "elements").glob("*.json")))
+        store.delete_flow(name, purge=purge)
+    except (WorkflowStoreError, OSError) as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "id": name}
+    removed_runs = run_history.purge_runs(RUNS, name) if purge else 0
+    return {
+        "ok": True,
+        "id": name,
+        "removed": {"elements": elements, "runs": removed_runs, "assets": bool(purge)},
+    }
+
+
+@api_method("rpa.flowDeletePreview")
+def flow_delete_preview(name: str) -> dict[str, Any]:
+    """删除前的连带范围预览：确认框要列出数量，且默认按钮是「取消」。"""
+    store = _flow_store()
+    try:
+        directory = store.directory(name)
+        if not (directory / "workflow.json").is_file():
+            raise WorkflowStoreError(f"workflow not found: {name}")
+        elements = len(list((directory / "elements").glob("*.json")))
+        runs = [r for r in run_history.list_runs(RUNS, limit=0) if r.get("workflowId") == name]
+        return {
+            "ok": True,
+            "id": name,
+            "elements": elements,
+            "runs": len(runs),
+            "hasData": (directory / "data").is_dir(),
+            "open": any(key.startswith(f"workflows/{name}/") for key in _flows),
+        }
+    except (WorkflowStoreError, OSError) as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "id": name}
+
+
+@api_method("rpa.listRuns")
+def list_runs_rpc(workflow_id: str = "", limit: int = 200) -> dict[str, Any]:
+    """全局运行历史，可按流程筛选。只读，不提供「删除历史」（删除随流程走）。"""
+    started = time.perf_counter()
+    runs = run_history.list_runs(RUNS, limit=0)
+    if workflow_id:
+        runs = [item for item in runs if item.get("workflowId") == workflow_id]
+    return {
+        "ok": True,
+        "runs": runs[: max(1, int(limit or 200))],
+        "total": len(runs),
+        "root": str(RUNS),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.readRun")
+def read_run_rpc(run_id: str) -> dict[str, Any]:
+    """单次运行详情（事件时间线）。给「在编辑器里看这次运行」用。"""
+    try:
+        detail = run_history.read_run(RUNS, run_id)
+    except run_history.RunNotFoundError as exc:
+        return {"ok": False, "code": "RUN_NOT_FOUND", "error": str(exc), "runId": run_id}
+    return {"ok": True, "run": detail}
 
 
 @api_method("rpa.listElements")

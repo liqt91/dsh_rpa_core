@@ -4330,6 +4330,23 @@ async function boot() {
       }),
     )
     el.picker.addEventListener('change', () => openFlow(el.picker.value))
+    // M118：管理后台「打开流程」带 ?flow=<path> 进来，优先于默认演示流程。
+    // 参数值不在列表里时补一项（比如流程是新建的、列表还没刷新），再选中它。
+    // 判据沙箱里没有 location，用 globalThis 探测：缺省就当没带参，走原逻辑。
+    const query = globalThis.location?.search || ''
+    const requested = new URLSearchParams(query).get('flow')
+    if (requested) {
+      if (!flows.some((f) => f.path === requested)) {
+        const option = document.createElement('option')
+        option.value = requested
+        option.textContent = requested
+        el.picker.append(option)
+        flows.push({ path: requested, label: requested })
+      }
+      el.picker.value = requested
+      await openFlow(requested)
+      return
+    }
     const demo = flows.find((f) => f.path.endsWith(DEMO_FLOW_NAME))
     if (demo) {
       el.picker.value = demo.path

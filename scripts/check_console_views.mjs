@@ -1,0 +1,306 @@
+// 管理后台流程列表 / 运行历史判据（M118-S2，进默认门禁）。
+//
+// 这两个视图的风险不在「长什么样」，在**接线**：
+//   - 打开流程跳错地址 ⇒ 编辑器载入失败，用户只看到一个空画布；
+//   - 删除不先预览连带范围 ⇒ 用户以为只删一个 json，实际连历史与元素一起没了；
+//   - 改名/删除不拦「正在编辑器中打开」⇒ 编辑器保存时写出旧名字的残留副本；
+//   - 历史按流程筛选 ⇒ 定时任务跑没跑成全靠这里，筛选键错了就永远查不到。
+// 因此本判据真跑视图模块（剥 export 后进 vm），用假 ppx 记录每一次调用与参数。
+import fs from 'node:fs'
+import vm from 'node:vm'
+import path from 'node:path'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const GUI = path.join(ROOT, 'apps/editor/gui')
+const consoleHtml = fs.readFileSync(path.join(GUI, 'index.html'), 'utf8')
+const css = fs.readFileSync(path.join(GUI, 'src/style.css'), 'utf8')
+const apiSrc = fs.readFileSync(path.join(ROOT, 'apps/editor/api/api.py'), 'utf8')
+
+const results = []
+function check(name, fn) {
+  try {
+    fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error.message || error) })
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error.message || error) })
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+class El {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase()
+    this.children = []
+    this.className = ''
+    this.dataset = {}
+    this.handlers = {}
+    this.textContent = ''
+    this.value = ''
+    this.title = ''
+    this.disabled = false
+    this.type = ''
+    const self = this
+    this.classList = {
+      add(c) { self.className = [...new Set([...self.className.split(/\s+/), c])].filter(Boolean).join(' ') },
+      remove(c) { self.className = self.className.split(/\s+/).filter((x) => x && x !== c).join(' ') },
+      contains(c) { return self.className.split(/\s+/).includes(c) },
+    }
+  }
+  append(...nodes) { this.children.push(...nodes) }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes) }
+  addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
+  click() { for (const fn of this.handlers.click || []) fn({}) }
+  dblclick() { for (const fn of this.handlers.dblclick || []) fn({}) }
+  change() { for (const fn of this.handlers.change || []) fn({}) }
+}
+function walk(node, out = []) {
+  out.push(node)
+  for (const child of node.children || []) walk(child, out)
+  return out
+}
+const textOf = (node) => walk(node).map((n) => n.textContent).filter(Boolean).join(' ')
+const buttonsOf = (node) => walk(node).filter((n) => n.tagName === 'BUTTON')
+const buttonByText = (node, label) => buttonsOf(node).find((b) => b.textContent === label)
+
+function makeView(module, factory, ids, { calls, responses = {}, confirms = [], prompts = [], statuses = [], promptReply = null }) {
+  const nodes = new Map()
+  for (const id of ids) {
+    const node = new El(id === 'runsFilter' ? 'select' : 'div')
+    node.id = id
+    nodes.set(id, node)
+  }
+  const location = { href: '' }
+  const sandbox = {
+    document: {
+      querySelector: (sel) => (sel.startsWith('#') ? nodes.get(sel.slice(1)) || null : null),
+      createElement: (tag) => new El(tag),
+      defaultView: {
+        location,
+        confirm: (text) => { confirms.push(text); return true },
+        prompt: (text, def) => { prompts.push(text); return promptReply ?? def },
+      },
+    },
+    ppx: {
+      call: async (name, args) => {
+        calls.push({ name, args })
+        if (name in responses) {
+          const value = responses[name]
+          return typeof value === 'function' ? value(args) : value
+        }
+        return { ok: true }
+      },
+    },
+    confirm: (text) => { confirms.push(text); return true },
+    onStatus: (text) => statuses.push(text),
+    Date, JSON, String, Number, Array, Object, Set, Map, Promise, console,
+    encodeURIComponent,
+  }
+  const src = fs
+    .readFileSync(path.join(GUI, `src/console/${module}`), 'utf8')
+    .replace(/^export\s+/gm, '')
+  const ctx = vm.createContext(sandbox)
+  vm.runInContext(src, ctx, { filename: module })
+  vm.runInContext(
+    `globalThis.view = ${factory}({ document, ppx, onStatus, confirm })`,
+    ctx,
+  )
+  return { view: sandbox.view, nodes, location, confirms, prompts, statuses }
+}
+
+const FLOWS = {
+  ok: true,
+  flows: [
+    {
+      id: 'demo', path: 'workflows/demo/workflow.json', title: '演示流程',
+      elementCount: 3, boardCount: 1, error: null, lastRun: { status: 'succeeded', runId: 'r1' },
+    },
+    {
+      id: 'broken', path: 'workflows/broken/workflow.json', title: 'broken',
+      elementCount: 0, boardCount: 0, error: 'workflow file is not valid JSON', lastRun: null,
+    },
+  ],
+}
+
+// ---------- 结构层 ----------
+check('结构层：流程/历史面板的容器与筛选器在 HTML 里', () => {
+  for (const id of ['flowsList', 'flowsRefresh', 'flowsNew', 'runsList', 'runsRefresh', 'runsFilter']) {
+    assert(consoleHtml.includes(`id="${id}"`), `index.html 缺 #${id}`)
+  }
+  assert(!consoleHtml.includes('S2 落地'), '还留着占位文案（说明视图没接上）')
+  for (const needle of ['.flowRow', '.flowActions', '.runRow', '.runStatus.failed', '#runsFilter']) {
+    assert(css.includes(needle), `style.css 缺 ${needle}`)
+  }
+})
+
+check('后端 RPC：七个方法都注册，且删除/改名要拦「正在编辑器中打开」', () => {
+  for (const method of ['listFlows', 'createFlow', 'copyFlow', 'renameFlow', 'deleteFlow', 'listRuns', 'readRun', 'flowDeletePreview']) {
+    assert(apiSrc.includes(`@api_method("rpa.${method}")`), `api.py 没注册 rpa.${method}`)
+  }
+  const rename = apiSrc.slice(apiSrc.indexOf('def rename_flow'), apiSrc.indexOf('def delete_flow'))
+  assert(rename.includes('FLOW_OPEN'), '改名没拦正在打开的流程（编辑器会写出旧名残留）')
+  const del = apiSrc.slice(apiSrc.indexOf('def delete_flow'), apiSrc.indexOf('def flow_delete_preview'))
+  assert(del.includes('FLOW_OPEN'), '删除没拦正在打开的流程')
+  assert(del.includes('purge_runs'), '删除没清该流程的运行历史')
+  assert(!apiSrc.includes('def list_flows()') || apiSrc.includes('WorkflowDirStore'), '流程列表没走 WorkflowDirStore')
+})
+
+// ---------- 接线层 ----------
+await checkAsync('流程列表：渲染行 + 点「打开」跳到 editor.html?flow=<path>', async () => {
+  const calls = []
+  const { view, nodes, location } = makeView('flows.js', 'createFlowsView',
+    ['flowsList', 'flowsRefresh', 'flowsNew'], { calls, responses: { 'rpa.listFlows': FLOWS } })
+  await view.refresh()
+  const list = nodes.get('flowsList')
+  const rows = list.children.filter((n) => n.className.includes('flowRow'))
+  assert(rows.length === 2, `应有 2 行，实际 ${rows.length}`)
+  assert(textOf(rows[0]).includes('演示流程'), '没显示流程标题')
+  assert(textOf(rows[0]).includes('3 元素'), '没显示元素数')
+  assert(textOf(rows[0]).includes('最近运行 succeeded'), '没显示最近运行状态')
+  assert(rows[1].className.includes('error'), '坏流程没标 error')
+  assert(textOf(rows[1]).includes('not valid JSON'), '坏流程没显示原因')
+
+  buttonByText(rows[0], '打开').click()
+  assert(
+    location.href === './editor.html?flow=workflows%2Fdemo%2Fworkflow.json',
+    `跳转地址不对：${location.href}`,
+  )
+  assert(!location.href.startsWith('/'), '跳转用了绝对路径，打包态 file:// 会指到盘根')
+})
+
+await checkAsync('新建流程：调 createFlow 并直接打开它', async () => {
+  const calls = []
+  const { view, nodes, location, prompts } = makeView('flows.js', 'createFlowsView',
+    ['flowsList', 'flowsRefresh', 'flowsNew'], {
+      calls,
+      responses: {
+        'rpa.listFlows': FLOWS,
+        'rpa.createFlow': { ok: true, id: 'demo-copy', path: 'workflows/demo-copy/workflow.json' },
+      },
+      promptReply: 'demo-copy',
+    })
+  await view.refresh()
+  nodes.get('flowsNew').click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  const created = calls.filter((c) => c.name === 'rpa.createFlow')
+  assert(created.length === 1, `createFlow 调了 ${created.length} 次`)
+  assert(prompts.length === 1, '没问新流程 id')
+  assert(location.href.includes('demo-copy'), '建完没打开新流程')
+})
+
+await checkAsync('删除：先预览连带范围，确认文案列出元素与历史数量', async () => {
+  const calls = []
+  const { view, nodes, confirms } = makeView('flows.js', 'createFlowsView',
+    ['flowsList', 'flowsRefresh', 'flowsNew'], {
+      calls,
+      responses: {
+        'rpa.listFlows': FLOWS,
+        'rpa.flowDeletePreview': { ok: true, id: 'demo', elements: 3, runs: 12, hasData: true, open: false },
+        'rpa.deleteFlow': { ok: true, id: 'demo', removed: { elements: 3, runs: 12 } },
+      },
+    })
+  await view.refresh()
+  const row = nodes.get('flowsList').children[0]
+  await buttonByText(row, '删除').click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+
+  const preview = calls.filter((c) => c.name === 'rpa.flowDeletePreview')
+  assert(preview.length === 1, '删除前没先取连带范围预览')
+  assert(confirms.length === 1, '没弹确认框')
+  const text = confirms[0]
+  assert(text.includes('3 个元素'), `确认文案没写元素数量：${text}`)
+  assert(text.includes('12 条运行历史'), '确认文案没写历史数量')
+  assert(text.includes('不可恢复'), '确认文案没说明不可恢复')
+  const del = calls.filter((c) => c.name === 'rpa.deleteFlow')
+  assert(del.length === 1 && del[0].args.name === 'demo', '删除参数不对')
+})
+
+await checkAsync('正在编辑器中打开的流程：删除被拦下，不调 deleteFlow', async () => {
+  const calls = []
+  const { view, nodes, statuses } = makeView('flows.js', 'createFlowsView',
+    ['flowsList', 'flowsRefresh', 'flowsNew'], {
+      calls,
+      responses: {
+        'rpa.listFlows': FLOWS,
+        'rpa.flowDeletePreview': { ok: true, id: 'demo', elements: 0, runs: 0, open: true },
+      },
+    })
+  await view.refresh()
+  await buttonByText(nodes.get('flowsList').children[0], '删除').click()
+  await new Promise((r) => setImmediate(r))
+  assert(!calls.some((c) => c.name === 'rpa.deleteFlow'), '打开中的流程被删了')
+  assert(statuses.some((s) => s.includes('正在编辑器中打开')), '没告诉用户为什么删不了')
+})
+
+await checkAsync('运行历史：状态显色、失败原因可见、双击带 runId 进编辑器', async () => {
+  const calls = []
+  const { view, nodes, location } = makeView('runs.js', 'createRunsView',
+    ['runsList', 'runsRefresh', 'runsFilter'], {
+      calls,
+      responses: {
+        'rpa.listFlows': FLOWS,
+        'rpa.listRuns': {
+          ok: true,
+          runs: [
+            { runId: 'r1', workflowId: 'demo', status: 'failed', endedAt: '2026-11-30T08:00:00Z', durationMs: 1200, completedSteps: 4, errorMessage: 'ELEMENT_REF_MISSING: shot' },
+            { runId: 'r2', workflowId: 'demo', status: 'succeeded', endedAt: '2026-11-30T07:00:00Z', durationMs: 300, completedSteps: 5 },
+          ],
+        },
+      },
+    })
+  await view.refresh()
+  const list = nodes.get('runsList')
+  const rows = list.children.filter((n) => n.className.includes('runRow') && !n.className.includes('runHead'))
+  assert(rows.length === 2, `应有 2 行，实际 ${rows.length}`)
+  assert(textOf(rows[0]).includes('失败'), '状态没翻成中文')
+  assert(textOf(rows[0]).includes('ELEMENT_REF_MISSING'), '失败原因没显示出来')
+  assert(textOf(rows[0]).includes('1.2s'), '耗时没格式化')
+  assert(rows[0].children[0].className.includes('failed'), '失败状态没显色')
+
+  rows[0].dblclick()
+  assert(location.href.includes('run=r1'), `双击没带 runId：${location.href}`)
+  assert(location.href.includes('flow=workflows%2Fdemo'), '没带流程路径')
+})
+
+await checkAsync('按流程筛选：下拉来自流程列表，选中后 listRuns 带 workflow_id', async () => {
+  const calls = []
+  const { view, nodes } = makeView('runs.js', 'createRunsView',
+    ['runsList', 'runsRefresh', 'runsFilter'], {
+      calls,
+      responses: { 'rpa.listFlows': FLOWS, 'rpa.listRuns': { ok: true, runs: [] } },
+    })
+  await view.loadFlows()
+  await view.refresh()
+  const filter = nodes.get('runsFilter')
+  assert(filter.children.length === 3, `下拉应有「全部」+2 个流程，实际 ${filter.children.length}`)
+  filter.value = 'demo'
+  filter.change()
+  await new Promise((r) => setImmediate(r))
+  const last = calls.filter((c) => c.name === 'rpa.listRuns').pop()
+  assert(last.args.workflow_id === 'demo', `筛选没传 workflow_id：${JSON.stringify(last.args)}`)
+})
+
+let failed = 0
+for (const item of results) {
+  if (item.ok) console.log(`PASS ${item.name}`)
+  else {
+    failed += 1
+    console.log(`FAIL ${item.name} — ${item.detail}`)
+  }
+}
+if (failed) {
+  console.log(`CONSOLE VIEWS CHECK FAILED (${failed}/${results.length})`)
+  process.exit(1)
+}
+console.log(`CONSOLE VIEWS CHECK PASSED (${results.length}/${results.length})`)
