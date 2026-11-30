@@ -237,16 +237,17 @@ vm.runInContext(src, ctx, { filename: 'main.js' })
 const run = (expr) => vm.runInContext(expr, ctx)
 
 // ---------- 1. 结构层 ----------
-check('index.html 里四个模块各就各位，折叠面板都搬进底栏', () => {
+check('index.html 里五个模块各就各位，折叠面板都搬进底栏', () => {
   assert(html.includes('id="bottomDock"'), 'index.html 没有底栏')
   // 期望集是设计规格，不能从 HTML 自己解析出来的 key 反查 HTML（那样恒绿）。
-  for (const key of ['elements', 'images', 'globals', 'log']) {
+  for (const key of ['elements', 'images', 'globals', 'boards', 'log']) {
     assert(html.includes(`data-tab="${key}"`), `缺 ${key} tab`)
     assert(html.includes(`data-panel="${key}"`), `缺 ${key} panel`)
   }
   for (const id of [
     'elemBox', 'elemBody', 'elemCount', 'runBox', 'runLog', 'runTitle',
     'globalsRows', 'globalsAdd', 'globalsSave', 'globalsRevert', 'globalsNote', 'globalsCount',
+    'boardsList', 'boardsGrid', 'boardsTitle', 'boardsRefresh', 'boardsNote', 'boardsCount',
   ]) {
     assert(html.includes(`id="${id}"`), `index.html 缺 #${id}`)
   }
@@ -260,8 +261,17 @@ check('index.html 里四个模块各就各位，折叠面板都搬进底栏', ()
 check('HTML 的 tab/panel key 与 main.js 的 DOCK_TABS 不漂移', () => {
   const htmlTabs = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
   const htmlPanels = [...html.matchAll(/data-panel="([a-z]+)"/g)].map((m) => m[1])
-  const jsKeys = [...mainSrc.matchAll(/key: '([a-z]+)'/g)].map((m) => m[1])
-  assert(jsKeys.length === 4, `DOCK_TABS 有 ${jsKeys.length} 项，应为 4`)
+  // ★ 只在 `const DOCK_TABS = [...]` 块里抓 key：main.js 别处也有 `key: 'xxx'`
+  //   （boardColumnsFromText 的列声明就是），全文 grep 会把它当成第 6 个 tab。
+  const block = /const DOCK_TABS = \[([\s\S]*?)\n\]/.exec(mainSrc)
+  assert(block, 'main.js 里找不到 DOCK_TABS 定义块')
+  const jsKeys = [...block[1].matchAll(/key: '([a-z]+)'/g)].map((m) => m[1])
+  // 顺序也是规格：写死期望集（不数长度，也不拿 HTML 反查），加 tab 时这里同步。
+  const expected = ['elements', 'images', 'globals', 'boards', 'log']
+  assert(
+    JSON.stringify(jsKeys) === JSON.stringify(expected),
+    `DOCK_TABS 是 ${jsKeys.join('/')}，应为 ${expected.join('/')}`,
+  )
   assert(JSON.stringify(htmlTabs) === JSON.stringify(jsKeys), 'tab key 与 DOCK_TABS 不一致')
   assert(JSON.stringify(htmlPanels) === JSON.stringify(jsKeys), 'panel key 与 DOCK_TABS 不一致')
 })
@@ -284,9 +294,9 @@ check('版式在 style.css，main.js 不再运行时注入样式或 DOM', () => 
 })
 
 // ---------- 2. 行为层 ----------
-check('真跑绑定：四个 tab / panel 都接上，默认展示全局参数', () => {
-  assert(run('Object.keys(dockTabs).length') === 4, 'dockTabs 没绑满')
-  assert(run('Object.keys(dockPanels).length') === 4, 'dockPanels 没绑满')
+check('真跑绑定：五个 tab / panel 都接上，默认展示全局参数', () => {
+  assert(run('Object.keys(dockTabs).length') === run('DOCK_TABS.length'), 'dockTabs 没绑满')
+  assert(run('Object.keys(dockPanels).length') === run('DOCK_TABS.length'), 'dockPanels 没绑满')
   assert(run('dockActive') === 'globals', '默认 tab 不是全局参数')
   assert(tabByKey('globals').classList.contains('active'), 'globals tab 没激活')
   assert(panelByKey('globals').classList.contains('active'), 'globals panel 没激活')

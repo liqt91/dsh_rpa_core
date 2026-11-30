@@ -5,6 +5,12 @@
 
 ## 当前任务
 
+- [ ] **信息展示架构 board（M117）S1**（`planned`，2026-11-30）——维护者拍板：展示架构做成
+  工作区级资产，与流程多对多（节点只存 board id），整表自由编辑，渲染用 Tabulator。
+  S1 只做存储契约（`WORKSPACE/boards/<id>.json`，revision + 原子写 + 未知列拒绝）、
+  `board.append` 指令、运行期 `workspaceDir` 注入与判据；UI 从 S2 起。
+  细则 `M117-info-board-s1.md`。
+
 - [x] **指令卡片展示对标影刀（M116）**（`done`，2026-11-30）——依《影刀指令展示机制报告》按序收口三片：S1 `x-comment` 模板切 token（中文标签/枚举中文/长值留全文，旧命令回退）；S2 token 渲染成可点 button，经 `selectCard` 带 `focusField` 展开折叠分组并聚焦控件；S3 卡片断点按钮 → `startRun --breakpoints`，`runPaused` 点亮 paused 态。三套判据各 3 处负向注入命中并逐字节还原；`FULL GATE PASSED`（1358 passed）。细则 `M116-card-display-parity.md`。只铺 3 条高频模板；编译诊断无 nodeId，错误态未做。
 - [x] **运行时悬浮窗（M112）**（`done`，2026-11-26）——维护者读过《影刀运行时悬浮窗报告》后
   澄清：**页面内执行算调试，下方日志已够，不要浮窗；离开页面 / 定时任务等方式调用流程时

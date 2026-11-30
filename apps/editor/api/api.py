@@ -114,6 +114,7 @@ from rpa_core.runtime.element_refs import (  # noqa: E402
     element_capable_keys,
     element_kind_for_param_key,
 )
+from rpa_core.workers import board_store  # noqa: E402
 
 # 捕获的会话 / 浮窗 / 「无超时」全在 rpa_core.capture_kit 里，ppx 只负责 RPC 与落盘。
 
@@ -3099,6 +3100,10 @@ def start_run(path: str, breakpoints: list[str] | None = None) -> dict[str, Any]
         str(target),
         "--artifacts",
         str(artifacts),
+        # 工作区根 = 编辑器面板看到的那一个：`board.*` 按它寻址，不传就会落到
+        # `~/.rpa-core/workspace`，于是「流程写了、面板里没有」（M117）。
+        "--workspace",
+        str(WORKSPACE),
     ]
     ids = list(dict.fromkeys(str(item) for item in (breakpoints or []) if str(item)))
     if ids:
@@ -3566,6 +3571,100 @@ def missing_elements(path: str) -> dict[str, Any]:
         "missing": missing,
         "resolved": sorted(_present_elements(path)),
         "capabilities": capabilities,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 信息板（board）：工作区级共享资产，跨流程可读可写（M117）
+#
+# 存储与校验都在 `rpa_core.workers.board_store`，这里只负责「读出来给界面看」。
+# 不复制第二份结构定义：board.json 的字段口径只有那一个权威实现。
+# ---------------------------------------------------------------------------
+BOARD_RPC_MAX_ROWS = 5000
+
+
+@api_method("rpa.listBoards")
+def list_boards() -> dict[str, Any]:
+    """列出 `WORKSPACE/boards/*.json` 的摘要，供底栏「信息板」左栏渲染。
+
+    块级容错：某一块板坏了只让该条带 ``error``，面板照常打开——用户得先看见
+    「哪块坏了」，而不是整个入口消失。
+    """
+    started = time.perf_counter()
+    items = board_store.list_boards(WORKSPACE)
+    return {
+        "ok": True,
+        "boards": items,
+        "dir": str(WORKSPACE / "boards"),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.readBoard")
+def read_board(board_id: str) -> dict[str, Any]:
+    """读一块板的完整内容；行数超限时截断并**显式标记**。
+
+    ``truncated`` 由后端给：前端自己按 5000 行截，会变成「界面少了一半却没人说」
+    —— 截断是可见状态，不是静默降级。
+    """
+    started = time.perf_counter()
+    try:
+        obj = board_store.load_board(WORKSPACE, board_id)
+    except board_store.BoardNotFound as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "code": "BOARD_NOT_FOUND",
+            "boardId": board_id,
+        }
+    except board_store.BoardError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "code": "BOARD_CORRUPT",
+            "boardId": board_id,
+        }
+    rows = obj["rows"]
+    truncated = len(rows) > BOARD_RPC_MAX_ROWS
+    return {
+        "ok": True,
+        "board": {**obj, "rows": rows[:BOARD_RPC_MAX_ROWS] if truncated else rows},
+        "truncated": truncated,
+        "rowTotal": len(rows),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.createBoard")
+def create_board(
+    board_id: str,
+    title: str = "",
+    columns: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """新建一块空板。列声明由界面给，缺省一列 ``content``。
+
+    已存在就报错、**不覆盖**：board 是跨流程共享资产，静默覆盖等于删别人的数据。
+    列的类型/宽度/图片等完整配置在 S4 的列配置界面做，这里只收 key(+label/type)。
+    """
+    started = time.perf_counter()
+    try:
+        obj = board_store.create_board(
+            WORKSPACE,
+            board_id,
+            columns or [{"key": "content", "label": "内容", "type": "text"}],
+            title=title or board_id,
+        )
+    except board_store.BoardError as exc:
+        return {
+            "ok": False,
+            "code": "INVALID_INPUT",
+            "error": str(exc),
+            "boardId": board_id,
+        }
+    return {
+        "ok": True,
+        "board": obj,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
 

@@ -332,7 +332,7 @@ check('结构层：捕获元素在搜索行、按图捕获独占图像资产 tab
   assert(JSON.stringify(imgButtons) === JSON.stringify(['elemCaptureImage']),
     `图像资产 tab 按钮：${imgButtons}`)
   assert(imagesPanel.includes('图像资产列表暂未开放'), '图像资产 tab 没占位')
-  for (const key of ['elements', 'images', 'globals', 'log']) {
+  for (const key of ['elements', 'images', 'globals', 'boards', 'log']) {
     assert(html.includes(`data-tab="${key}"`) && html.includes(`data-panel="${key}"`), `缺 ${key} tab/panel`)
   }
 })

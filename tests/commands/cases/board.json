@@ -1,0 +1,148 @@
+{
+  "board.append": {
+    "notes": "工作区级展示板追加。board 必须**先存在**（本命令不自动建板、不自动加列）；未知列与非法 id 都是 INVALID_INPUT。成功路径用 outputs 的 index/rowCount/revision + 磁盘 JSON 双证：只断言 outputs 的话，「写到别处去了」也会绿。flowDir 只影响 _source，不影响行内容。",
+    "variants": [
+      {
+        "name": "first-row-on-empty-board",
+        "setup": {
+          "table": {
+            "path": "ws/boards/customer.json",
+            "data": {
+              "schema_version": 1,
+              "id": "customer",
+              "title": "客户台账",
+              "revision": 0,
+              "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "rows": [],
+              "updated_at": "2026-11-30T00:00:00+00:00"
+            }
+          }
+        },
+        "inputs": {
+          "workspaceDir": "{tmp}/ws",
+          "flowDir": "{tmp}/flows/采集流程",
+          "board": "customer",
+          "row": {"name": "张三"}
+        },
+        "expect": {
+          "outputs": {"index": 1, "rowCount": 1, "revision": 1},
+          "effect": "unsafe-write",
+          "files": [
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"name\": \"张三\""
+            },
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"_source\": \"采集流程\""
+            },
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"revision\": 1"
+            }
+          ]
+        }
+      },
+      {
+        "name": "second-row-increments-revision",
+        "setup": {
+          "table": {
+            "path": "ws/boards/customer.json",
+            "data": {
+              "schema_version": 1,
+              "id": "customer",
+              "title": "客户台账",
+              "revision": 1,
+              "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "rows": [
+                {
+                  "_id": "r-seed0001",
+                  "_source": "flow",
+                  "_at": "2026-11-30T00:00:00+00:00",
+                  "name": "种子"
+                }
+              ],
+              "updated_at": "2026-11-30T00:00:00+00:00"
+            }
+          }
+        },
+        "inputs": {
+          "workspaceDir": "{tmp}/ws",
+          "board": "customer",
+          "row": {"name": "李四"}
+        },
+        "expect": {
+          "outputs": {"index": 2, "rowCount": 2, "revision": 2},
+          "effect": "unsafe-write",
+          "files": [
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"name\": \"李四\""
+            },
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"revision\": 2"
+            }
+          ]
+        }
+      },
+      {
+        "name": "unknown-column-is-rejected-and-file-unchanged",
+        "negative": true,
+        "setup": {
+          "table": {
+            "path": "ws/boards/customer.json",
+            "data": {
+              "schema_version": 1,
+              "id": "customer",
+              "title": "客户台账",
+              "revision": 0,
+              "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "rows": [],
+              "updated_at": "2026-11-30T00:00:00+00:00"
+            }
+          }
+        },
+        "inputs": {
+          "workspaceDir": "{tmp}/ws",
+          "board": "customer",
+          "row": {"name": "张三", "age": 30}
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT",
+          "files": [
+            {
+              "path": "ws/boards/customer.json",
+              "contains": "\"revision\": 0"
+            }
+          ]
+        }
+      },
+      {
+        "name": "missing-workspace-is-rejected",
+        "negative": true,
+        "inputs": {
+          "board": "customer",
+          "row": {"name": "张三"}
+        },
+        "expect": {"errorCode": "INVALID_INPUT"}
+      },
+      {
+        "name": "invalid-board-id-is-rejected",
+        "negative": true,
+        "setup": {
+          "dirs": ["ws"]
+        },
+        "inputs": {
+          "workspaceDir": "{tmp}/ws",
+          "board": "bad id!",
+          "row": {"name": "张三"}
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT",
+          "files": [{"path": "ws/boards", "missing": true}]
+        }
+      }
+    ]
+  }
+}

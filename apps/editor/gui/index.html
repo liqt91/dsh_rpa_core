@@ -41,6 +41,7 @@
           <button type="button" class="dockTab" data-tab="elements">元素资产 <span id="elemCount" class="count"></span></button>
           <button type="button" class="dockTab" data-tab="images">图像资产</button>
           <button type="button" class="dockTab active" data-tab="globals">全局参数 <span id="globalsCount" class="count"></span></button>
+          <button type="button" class="dockTab" data-tab="boards">信息板 <span id="boardsCount" class="count"></span></button>
           <button type="button" class="dockTab" data-tab="log">运行日志 <span id="runTitle"></span></button>
           <span class="dockSpacer"></span>
           <button type="button" class="dockFold">收起</button>
@@ -87,6 +88,35 @@
                 <button type="button" class="primary" id="globalsSave">保存</button>
                 <button type="button" id="globalsRevert">撤销</button>
                 <span class="globalsNote" id="globalsNote"></span>
+              </div>
+            </div>
+          </div>
+          <!-- 信息板（M117）：左栏板列表 + 右栏表格。板是**工作区级**资产，
+               `WORKSPACE/boards/<id>.json`，多个流程可写同一块，所以它不挂在流程下面。
+               表格由 main.js 用 Tabulator 挂到 #boardsGrid，这里只留容器。 -->
+          <div class="dockPanel" data-panel="boards">
+            <div class="boardsPanel">
+              <div class="boardsSide">
+                <div class="boardsBar">
+                  <button type="button" id="boardsRefresh">刷新</button>
+                  <button type="button" id="boardsNew">新建</button>
+                  <span id="boardsNote" class="boardsNote" role="status" aria-live="polite"></span>
+                </div>
+                <!-- 新建板：只有 id 与列名。类型/宽度/图片等列配置在 S4 的列配置界面做，
+                     这里先保证「面板能自己造出第一块板」，否则只读面板永远是空的。 -->
+                <div id="boardsNewForm" class="boardsNewForm" hidden>
+                  <input id="boardsNewId" type="text" autocomplete="off" placeholder="板 id（英文/数字/-_）" aria-label="板 id" />
+                  <input id="boardsNewColumns" type="text" autocomplete="off" placeholder="列名，逗号分隔" aria-label="列名" />
+                  <div class="boardsNewBar">
+                    <button type="button" id="boardsNewConfirm">创建</button>
+                    <button type="button" id="boardsNewCancel">取消</button>
+                  </div>
+                </div>
+                <div id="boardsList" class="boardsList"></div>
+              </div>
+              <div class="boardsMain">
+                <div id="boardsTitle" class="boardsTitle"></div>
+                <div id="boardsGrid" class="boardsGrid"></div>
               </div>
             </div>
           </div>

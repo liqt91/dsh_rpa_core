@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import sys
 from importlib import metadata as importlib_metadata
 from pathlib import Path
@@ -733,6 +734,15 @@ def main() -> int:
             continue
         sub.add_argument("workflow", type=Path)
         sub.add_argument("--artifacts", type=Path, default=Path("run_artifacts"))
+        sub.add_argument(
+            "--workspace",
+            type=Path,
+            default=None,
+            help=(
+                "工作区根（展示板 board 等跨流程资产）；"
+                "默认 RPA_WORKSPACE 或 ~/.rpa-core/workspace"
+            ),
+        )
         if action == "run":
             sub.add_argument("--inputs", type=str, default=None,
                              help="JSON 字符串，覆盖 workflow 默认输入")
@@ -820,7 +830,17 @@ def main() -> int:
             executors["desktop.win32"] = Win32DesktopExecutor()
         registry = ExecutorRegistry(executors)
         try:
-            orchestrator = Orchestrator(catalog, registry, args.artifacts, flow_dir=flow_dir)
+            workspace_dir = args.workspace or Path(
+                os.environ.get("RPA_WORKSPACE")
+                or (Path.home() / ".rpa-core" / "workspace")
+            )
+            orchestrator = Orchestrator(
+                catalog,
+                registry,
+                args.artifacts,
+                flow_dir=flow_dir,
+                workspace_dir=workspace_dir,
+            )
             inputs = None
             if getattr(args, "inputs", None):
                 try:

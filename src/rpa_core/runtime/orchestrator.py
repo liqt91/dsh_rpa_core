@@ -225,6 +225,7 @@ class Orchestrator:
         executors: ExecutorRegistry,
         artifacts_root: Path,
         flow_dir: Path | None = None,
+        workspace_dir: Path | None = None,
     ):
         self.catalog = catalog
         self.executors = executors
@@ -232,6 +233,8 @@ class Orchestrator:
         # 流程目录（workflow.json 所在目录）：供 data.table.* 等命令按 manifest
         # x-runtime.inject 声明注入到 command_inputs
         self._flow_dir = flow_dir
+        # 工作区根：展示板（board）等跨流程资产的基准目录。入口层显式给，能力层不猜。
+        self._workspace_dir = workspace_dir
         # 元素引用读取器（M46/B1）：按 flow_dir/elements 惰性建一次，整个 run 复用
         self._element_reader_cache = None
 
@@ -1004,6 +1007,8 @@ class Orchestrator:
         for runtime_name in (manifest.x_runtime or {}).get("inject", []) or []:
             if runtime_name == "flowDir" and self._flow_dir is not None:
                 command_inputs["flowDir"] = str(self._flow_dir)
+            elif runtime_name == "workspaceDir" and self._workspace_dir is not None:
+                command_inputs["workspaceDir"] = str(self._workspace_dir)
 
         errors = sorted(
             Draft202012Validator(manifest.input_schema).iter_errors(command_inputs),

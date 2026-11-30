@@ -96,6 +96,10 @@ PURE_FUNCTION_SCRIPTS = (
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",
+    # 信息板（board）底栏面板（M117-S2）：列声明→表格配置的纯函数（含 plaintext 防 XSS）
+    # + 切 tab 才拉 listBoards / 点行拉 readBoard 的接线。表格控件用替身，
+    # 缺控件时的降级提示也要可判——「控件没加载就白屏」是最难查的一类静默失败。
+    "check_board_panel.mjs",
     # 捕获高亮框几何（content.js）：框线带必须整条落在元素**之外**、且碰不到指针
     # ±2px 热区（M41「框要躲着鼠标」）。同样是「只在浏览器里跑」的几何——Python
     # 侧读源码只能证明写了 `left - OVERLAY_OUTSET`，证明不了算出来的带落在哪。

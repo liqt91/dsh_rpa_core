@@ -1,0 +1,58 @@
+{
+  "id": "board.append",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "action",
+  "risk": "workflow-edit",
+  "capabilities": [],
+  "resources": [],
+  "stability": "experimental",
+  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
+  "input_schema": {
+    "type": "object",
+    "required": ["board", "row"],
+    "properties": {
+      "workspaceDir": {
+        "type": "string",
+        "x-hidden": true,
+        "description": "工作区根（运行时自动注入）；board 存在 <workspaceDir>/boards/ 下。"
+      },
+      "flowDir": {
+        "type": "string",
+        "x-hidden": true,
+        "description": "流程目录（运行时自动注入）；仅用于把流程名记进行的 _source。"
+      },
+      "board": {
+        "type": "string",
+        "description": "目标展示板 id（工作区 boards/<id>.json）。展示板需先存在，流程只往里填数据。"
+      },
+      "row": {
+        "type": "object",
+        "x-python": true,
+        "description": "一行数据：{列 key: 值}。key 必须在展示板里已声明；未知列会被拒绝，不会自动加列。"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "把一行写入%board%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": ["index", "rowCount", "revision"],
+    "properties": {
+      "index": {"type": "integer", "description": "新行行号（从 1 开始）。"},
+      "rowCount": {"type": "integer", "description": "写入后的总行数。"},
+      "revision": {"type": "integer", "description": "写入后的展示板版本号（乐观锁用）。"}
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "index": {"label": "新行行号"},
+    "rowCount": {"label": "当前总行数"},
+    "revision": {"label": "版本号"}
+  },
+  "x-runtime": {"inject": ["workspaceDir", "flowDir"]},
+  "errors": ["INVALID_INPUT", "PERSISTENCE_FAILED", "TIMEOUT", "CANCELLED"],
+  "implementation": {"handler": "python.worker:board_append"},
+  "default_timeout_seconds": 15,
+  "retryable": false
+}

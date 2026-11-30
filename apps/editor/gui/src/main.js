@@ -1,4 +1,10 @@
 import { ppx } from 'ppx-js'
+// 信息板表格（M117-S2）：Tabulator 6，MIT、零框架。只用它的网格渲染，
+// 「多维表格」的字段类型 / 视图语义由 board.json 的 columns 自己定义。
+// 判据脚本会剥掉所有 import 行并在沙箱里注入替身，所以这里**只允许在函数体内引用**，
+// 顶层不许 new —— 否则剥掉 import 后整个 main.js 在 vm 里 ReferenceError。
+import { Tabulator } from 'tabulator-tables'
+import 'tabulator-tables/dist/css/tabulator.min.css'
 import './style.css'
 
 const DEPTH = ['#0969da', '#1a7f37', '#9a6700', '#8250df', '#bc4c00', '#0598bc']
@@ -114,6 +120,19 @@ const el = {
   globalsSave: document.querySelector('#globalsSave'),
   globalsRevert: document.querySelector('#globalsRevert'),
   globalsNote: document.querySelector('#globalsNote'),
+  // 信息板（M117）：左栏列表 + 右栏表格，id 与 index.html 一一对应。
+  boardsCount: document.querySelector('#boardsCount'),
+  boardsRefresh: document.querySelector('#boardsRefresh'),
+  boardsNew: document.querySelector('#boardsNew'),
+  boardsNewForm: document.querySelector('#boardsNewForm'),
+  boardsNewId: document.querySelector('#boardsNewId'),
+  boardsNewColumns: document.querySelector('#boardsNewColumns'),
+  boardsNewConfirm: document.querySelector('#boardsNewConfirm'),
+  boardsNewCancel: document.querySelector('#boardsNewCancel'),
+  boardsList: document.querySelector('#boardsList'),
+  boardsTitle: document.querySelector('#boardsTitle'),
+  boardsGrid: document.querySelector('#boardsGrid'),
+  boardsNote: document.querySelector('#boardsNote'),
 }
 
 /* ---- 底部 dock：元素资产 / 图像资产 / 全局参数 / 运行日志 -------------------
@@ -126,6 +145,7 @@ const DOCK_TABS = [
   { key: 'elements', label: '元素资产' },
   { key: 'images', label: '图像资产' },
   { key: 'globals', label: '全局参数' },
+  { key: 'boards', label: '信息板' },
   { key: 'log', label: '运行日志' },
 ]
 const GLOBAL_KINDS = [
@@ -143,6 +163,16 @@ let globalsRows = []
 let globalsDirty = false
 let globalsError = ''
 let globalsBusy = false
+// 信息板状态必须在这里声明：`bindBottomDock()` 在模块顶层就调用（早于下面那些
+// 函数定义的执行顺序），状态放在函数区会撞 TDZ——`Cannot access before initialization`。
+let boardsItems = []
+let boardsActiveId = null
+let boardsError = ''
+let boardsBusy = false
+let boardsLoaded = false
+let boardsGrid = null
+// 表格实例认的是**容器**：容器换掉（重建面板）时必须跟着重建，否则数据写进旧节点。
+let boardsGridHost = null
 
 function activateDockTab(key) {
   if (!DOCK_TABS.some((tab) => tab.key === key)) return
@@ -368,6 +398,7 @@ function bindBottomDock() {
   const elemBox = document.querySelector('#elemBox')
   if (elemBox) elemBox.open = true
   bindGlobalsPanel()
+  bindBoardsPanel()
   bindElementTools()
   activateDockTab(dockActive)
   renderGlobals()
@@ -605,6 +636,255 @@ function mk(tag, cls, text) {
   if (cls) n.className = cls
   if (text != null) n.textContent = text
   return n
+}
+
+/* ---- 信息板（board）：工作区级共享表格，只读展示（M117-S2）-----------------
+ * board 不属于任何流程：`WORKSPACE/boards/<id>.json`，多个流程可以写同一块，
+ * 流程节点只存 board id。底栏这一栏只负责「看」：写入靠流程里的 board.append，
+ * 整表编辑（含 revision 冲突）在 S3。
+ *
+ * 表格用 Tabulator；控件不可用时给一条明确提示，不留白屏——静默失败最难查。
+ * 所有单元格一律 `plaintext`：board 里的值可能来自抓取的网页文本，当 HTML 渲染
+ * 就是 XSS 入口。
+ * 状态（boardsItems / boardsGrid 等）在 DOCK_TABS 下方声明，那里早于 bindBottomDock。
+ */
+const BOARD_ALIGN = { number: 'right', boolean: 'center', date: 'center' }
+
+/** board.json 的列声明 → Tabulator 列配置（纯函数，判据直接调）。 */
+function boardColumns(columns) {
+  const out = (columns || []).map((col) => {
+    const item = {
+      title: col.label || col.key,
+      field: col.key,
+      width: col.width,
+      hozAlign: BOARD_ALIGN[col.type],
+      sorter: col.type === 'number' ? 'number' : 'string',
+      formatter: 'plaintext',
+    }
+    // 图片列 S2 只占位：真正的缩略图要 boardAsset + assets 目录，S4 一起做。
+    if (col.type === 'image') item.formatter = () => '[图片]'
+    return item
+  })
+  // 下划线开头的是行结构键（写入方 / 写入时间），排在业务列之后，方便核对来源。
+  out.push({ title: '来源', field: '_source', width: 110, formatter: 'plaintext' })
+  out.push({ title: '写入时间', field: '_at', width: 170, formatter: 'plaintext' })
+  return out
+}
+
+/** 「姓名, 年龄」→ 列声明；中文逗号也认，重名去重（后端会拒重复 key）。 */
+function boardColumnsFromText(text) {
+  const keys = String(text || '')
+    .split(/[,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const unique = [...new Set(keys)]
+  if (!unique.length) return [{ key: 'content', label: '内容', type: 'text' }]
+  return unique.map((key) => ({ key, label: key, type: 'text' }))
+}
+
+function renderBoardsNote() {
+  if (el.boardsNote) {
+    el.boardsNote.className = boardsError ? 'boardsNote error' : 'boardsNote'
+    el.boardsNote.textContent = boardsBusy ? '读取中…' : boardsError
+  }
+  if (el.boardsCount) {
+    el.boardsCount.textContent = boardsItems.length ? String(boardsItems.length) : ''
+  }
+  if (el.boardsRefresh) el.boardsRefresh.disabled = boardsBusy
+}
+
+function renderBoardsList() {
+  if (!el.boardsList) return
+  el.boardsList.replaceChildren()
+  if (!boardsItems.length) {
+    el.boardsList.append(
+      mk(
+        'div',
+        'boardsEmpty',
+        '工作区里还没有信息板。点「新建」造一块，或在流程里用 board.append 写入。',
+      ),
+    )
+    renderBoardsNote()
+    return
+  }
+  for (const item of boardsItems) {
+    const row = mk('button', 'boardRow')
+    row.type = 'button'
+    row.dataset.boardId = item.id
+    if (item.id === boardsActiveId) row.classList.add('active')
+    if (item.error) row.classList.add('error')
+    row.append(mk('span', 'boardRowTitle', item.title || item.id))
+    row.append(
+      mk(
+        'span',
+        'boardRowMeta',
+        item.error ? '读取失败' : `${item.rowCount} 行 · ${item.columnCount} 列`,
+      ),
+    )
+    // 坏板也能点：点了看具体报错，比「列表里静默少一条」好查。
+    row.addEventListener('click', () => openBoard(item.id))
+    el.boardsList.append(row)
+  }
+  renderBoardsNote()
+}
+
+function showBoardEmpty(text) {
+  if (boardsGrid) {
+    boardsGrid.destroy?.()
+    boardsGrid = null
+    boardsGridHost = null
+  }
+  if (el.boardsGrid) el.boardsGrid.replaceChildren(mk('div', 'boardsEmpty', text))
+}
+
+function ensureBoardGrid() {
+  if (!el.boardsGrid) return null
+  if (boardsGrid && boardsGridHost === el.boardsGrid) return boardsGrid
+  // 判据脚本剥掉 import 后在沙箱里跑，这里靠 typeof 探测；浏览器里永远有值。
+  if (typeof Tabulator === 'undefined') return null
+  boardsGrid = new Tabulator(el.boardsGrid, {
+    height: '100%',
+    layout: 'fitDataStretch',
+    index: '_id',
+    placeholder: '这块板还没有数据',
+    // 只读：S2 不给编辑入口，避免「能改但存不下」的半成品。
+    selectableRows: false,
+    reactiveData: false,
+  })
+  boardsGridHost = el.boardsGrid
+  return boardsGrid
+}
+
+function applyBoard(res) {
+  const board = res.board || {}
+  const total = res.rowTotal ?? (board.rows || []).length
+  if (el.boardsTitle) {
+    const bits = [board.title || board.id, `${total} 行`, `r${board.revision}`]
+    // 截断必须写在脸上：少显示一半却不说，比慢更糟。
+    if (res.truncated) bits.push(`只显示前 ${(board.rows || []).length} 行`)
+    el.boardsTitle.textContent = bits.join(' · ')
+    el.boardsTitle.className = res.truncated ? 'boardsTitle warn' : 'boardsTitle'
+  }
+  const grid = ensureBoardGrid()
+  if (!grid) {
+    showBoardEmpty('表格控件未加载：重新构建前端产物后再试。')
+    return
+  }
+  grid.setColumns(boardColumns(board.columns))
+  grid.setData(board.rows || [])
+}
+
+async function openBoard(id) {
+  if (boardsBusy) return
+  boardsActiveId = id
+  boardsError = ''
+  renderBoardsList()
+  boardsBusy = true
+  renderBoardsNote()
+  try {
+    const res = await ppx.call('rpa.readBoard', { board_id: id })
+    if (!res || res.ok === false) {
+      boardsError = `${res?.code || 'READ_FAILED'}：${res?.error || '读取失败'}`
+      showBoardEmpty(boardsError)
+      renderBoardsList()
+      return
+    }
+    applyBoard(res)
+  } catch (error) {
+    boardsError = `${error?.code || '读取失败'}：${String(error?.message || error)}`
+    showBoardEmpty(boardsError)
+  } finally {
+    boardsBusy = false
+    renderBoardsNote()
+  }
+}
+
+async function refreshBoards() {
+  if (boardsBusy) return
+  boardsBusy = true
+  boardsError = ''
+  renderBoardsNote()
+  let target = null
+  try {
+    const res = await ppx.call('rpa.listBoards', {})
+    boardsItems = (res && res.boards) || []
+    boardsLoaded = true
+    if (!boardsItems.some((item) => item.id === boardsActiveId)) {
+      boardsActiveId = boardsItems.length ? boardsItems[0].id : null
+    }
+    target = boardsActiveId
+    renderBoardsList()
+  } catch (error) {
+    boardsError = `${error?.code || '读取失败'}：${String(error?.message || error)}`
+    renderBoardsList()
+  } finally {
+    boardsBusy = false
+    renderBoardsNote()
+  }
+  if (target) await openBoard(target)
+  else if (!boardsError) showBoardEmpty('工作区里还没有信息板。')
+}
+
+function toggleBoardsNew(show) {
+  if (!el.boardsNewForm) return
+  el.boardsNewForm.hidden = !show
+  if (!show) return
+  boardsError = ''
+  renderBoardsNote()
+  if (el.boardsNewId) el.boardsNewId.value = ''
+  if (el.boardsNewColumns) el.boardsNewColumns.value = ''
+  el.boardsNewId?.focus?.()
+}
+
+async function submitBoardsNew() {
+  if (boardsBusy) return
+  const id = String(el.boardsNewId?.value || '').trim()
+  if (!id) {
+    // 本地先拦：id 格式由后端 `validate_board_id` 判，空值没必要走一趟 RPC。
+    boardsError = '板 id 不能为空'
+    renderBoardsNote()
+    return
+  }
+  boardsBusy = true
+  boardsError = ''
+  renderBoardsNote()
+  try {
+    const res = await ppx.call('rpa.createBoard', {
+      board_id: id,
+      columns: boardColumnsFromText(el.boardsNewColumns?.value),
+    })
+    if (!res || res.ok === false) {
+      boardsError = `${res?.code || 'CREATE_FAILED'}：${res?.error || '创建失败'}`
+      return
+    }
+    toggleBoardsNew(false)
+    boardsActiveId = res.board?.id || id
+    boardsLoaded = false
+  } catch (error) {
+    boardsError = `${error?.code || '创建失败'}：${String(error?.message || error)}`
+  } finally {
+    boardsBusy = false
+    renderBoardsNote()
+  }
+  // 失败时表单留在原地（改个名再试）；成功才重拉列表。
+  if (!boardsError) await refreshBoards()
+}
+
+function bindBoardsPanel() {
+  if (el.boardsRefresh) el.boardsRefresh.addEventListener('click', () => refreshBoards())
+  if (el.boardsNew) {
+    // 再点一次收起：同一个按钮既开也关，省一个「取消」按钮的心智负担。
+    el.boardsNew.addEventListener('click', () => toggleBoardsNew(el.boardsNewForm?.hidden !== false))
+  }
+  if (el.boardsNewCancel) el.boardsNewCancel.addEventListener('click', () => toggleBoardsNew(false))
+  if (el.boardsNewConfirm) {
+    el.boardsNewConfirm.addEventListener('click', () => submitBoardsNew())
+  }
+  // 第一次切到这一栏才拉数据：bootstrap 阶段多一次 RPC 没有意义。
+  dockTabs.boards?.addEventListener('click', () => {
+    if (!boardsLoaded) refreshBoards()
+  })
+  renderBoardsList()
 }
 
 /* 顶栏状态是单行省略的。长句会被夹断，所以「显示一行短的 + 全文进 tooltip」必须
