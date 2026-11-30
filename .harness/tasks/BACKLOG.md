@@ -5,21 +5,28 @@
 
 ## 当前任务
 
-- [ ] **流程 JSON 写错键名 `expr_modes` 会被静默忽略**（`planned`，2026-11-30 查「打印日志不解析变量」时发现）——
-  `ActionNode.expr_modes` 的 alias 是 `_exprModes`（编辑器写盘用的键）。手写流程时误写成
-  `expr_modes`：`Workflow.model_validate(dict)` 会报 `extra_forbidden`，但**真跑流程走的
-  `Workflow.model_validate_json` 静默丢弃这个键**（pydantic tagged-union 的 JSON 快路径），
-  流程照样成功、字段退回普通模式 ⇒ 表现出来是「fx 变量不生效」，不是报错。
-  实测：`rpa-core run` 一个带 `expr_modes` 的流程 exit=0，读出来 `expr_modes is None`、
-  日志正文是字面的 `抓到的标题是 [标题]`。要收紧得在 Workflow 层加未知键检查（会连带拒绝
-  编辑器写入的其它扩展键），风险不小 ⇒ 先记录。规避：手写流程一律用 `_exprModes`。
+- [x] **流程 JSON 写错键名 `expr_modes` 会被静默忽略**（`done`，2026-11-30 发现并修）——
+  pydantic 的 JSON 快路径把「恰好等于 Python 字段名、但别名不同」的键（`with_` / `expr_modes` /
+  `element_refs` / `otherwise`）当已知键跳过，`extra="forbid"` 也不判 ⇒ `rpa-core run` exit=0、
+  参数等于没填，表现成「fx 不生效」。修法不是加「未知键黑名单」（会连带拒绝编辑器扩展键），
+  而是让 `cli._load_workflow`（`run`/`validate`/`compile` 共用）改走 `json.loads` + dict 校验，
+  与编辑器 `api.py` 同一条路；`_validation_summary` 再用 `ALIASED_FIELD_NAMES` 补一句「该写的别名」。
+  判据 `tests/unit/test_workflow_alias_keys.py`（9 条，含真 CLI 子进程 exit=2 + 结构化错误），
+  负向 2 处注入命中并 md5 还原。文档：`docs/api-usage.md` 的加载示例改成同一条路；
+  手写键名的正式说明在 plugin-only 的 `references/workflow-format.md`（那目录归它）。
 
-- [ ] **`gen_capability_reference.py` 目录搬迁后必崩，且会把邻座改动卷进产物**（`planned`，2026-11-30 实测）——
-  `workbuddy-suite/connector/tools/gen_capability_reference.py` 写完文件后
-  `path.relative_to(CONNECTOR)` 抛 `ValueError`（产物现在落在 `workbuddy-suite/skills/...`，
-  不在 `connector/` 下），退出码 1 —— 文件其实写成功了，但「报错退出」会让人以为没写成。
-  另：它按**当前** `commands/` 全量重生成（89 → 96 条），会把同工作区里别人未提交的 manifest
-  改动卷进文档 diff。修法：`relative_to(REPO)`，并在 `--check` 失败时提示「有未提交的 manifest」。
+- [x] **`gen_capability_reference.py` 目录搬迁后必崩，且会把邻座改动卷进产物**（`done`，2026-11-30 修）——
+  写完文件后 `path.relative_to(CONNECTOR)` 抛 `ValueError`（产物在 `workbuddy-suite/skills/...`），
+  退出码 1 而文件其实写成了。改成 `_display()`（相对 `REPO`，仓库外退化成绝对路径）；
+  `--check` 报不一致时用 `_dirty_manifests()` 列出 `commands/` 下未提交的 manifest。
+  **这个文件是 plugin-only 独占域**，所以修复提交在那条分支（`acb5a14`，与
+  `workflow-format.md` 的「键名用别名」一节、2 条契约判据同一笔），本分支不留。
+
+- [ ] **`commands-reference.md` 的 xhs 侧改动还没回落到 plugin-only**（`planned`，2026-11-30 分支闸抓到）——
+  上一笔 `268e4d2` 把 `workbuddy-suite/skills/workflow-studio/references/commands-reference.md`
+  （data.log 的 `${}` 文案更正）提交在了 xhs-workbench，而 `workbuddy-suite/` 归 plugin-only ⇒ 越界。
+  已按内容还原（分支闸转绿），正解是在 plugin-only 侧重新生成；但 `commands/data/log.json`
+  的 `x-log` 声明与文案改动在本分支，属跨分支数据流 ⇒ 等同步/合并后再生成，别手改生成物。
 
 - [ ] **信息展示架构 board（M117）S4/S5**（`planned`，2026-11-30）——维护者拍板：展示架构做成
   工作区级资产，与流程多对多（节点只存 board id），整表自由编辑，渲染用 Tabulator。

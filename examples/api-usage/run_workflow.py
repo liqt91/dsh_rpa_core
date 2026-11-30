@@ -22,9 +22,10 @@ ARTIFACTS = EXAMPLE_DIR / "artifacts"
 
 
 async def main() -> int:
-    workflow = Workflow.model_validate_json(
-        (EXAMPLE_DIR / "workflow.json").read_text(encoding="utf-8")
-    )
+    # 走 json.loads + model_validate，不用 model_validate_json：pydantic 的 JSON 快路径
+    # 会把「等于 Python 字段名、但别名不同」的键（with_ / expr_modes 等）静默丢弃。
+    payload = json.loads((EXAMPLE_DIR / "workflow.json").read_text(encoding="utf-8"))
+    workflow = Workflow.model_validate(payload)
     catalog = load_catalog(REPO / "commands")
     plan = WorkflowCompiler(catalog).compile(workflow, {"workspace.write"})
 

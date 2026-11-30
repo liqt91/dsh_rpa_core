@@ -4419,7 +4419,13 @@ function appendEvents(events) {
   if (!events || !events.length) return
   // 只在用户本来就贴着底部时才自动滚：否则等于抢走他正在翻的历史
   const atBottom = el.runLog.scrollTop + el.runLog.clientHeight >= el.runLog.scrollHeight - 24
-  for (const event of events) el.runLog.append(eventRow(event))
+  for (const event of events) {
+    // 首轮「尝试开始」和「节点开始」说的是同一件事：事件流分两层是给重试留位置
+    // （stepStarted 带输入摘要、stepAttemptStarted 带 attempt/timeout），面板照着画
+    // 就变成每条指令两行开头。第 2 次起才画——那时它才带着「重试到了第几次」的信息。
+    if (event.type === 'stepAttemptStarted' && (event.payload?.attempt ?? 1) <= 1) continue
+    el.runLog.append(eventRow(event))
+  }
   while (el.runLog.children.length > 400) el.runLog.firstElementChild.remove()
   if (atBottom) el.runLog.scrollTop = el.runLog.scrollHeight
 }

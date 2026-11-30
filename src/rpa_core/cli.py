@@ -26,7 +26,7 @@ from rpa_core.control_channel import (
 )
 from rpa_core.crash_guard import install_crash_guard
 from rpa_core.model.runtime import RunResult
-from rpa_core.model.workflow import Workflow
+from rpa_core.model.workflow import ALIASED_FIELD_NAMES, Workflow
 from rpa_core.run_log import RunLogger
 from rpa_core.runtime import Orchestrator, RunHandle
 from rpa_core.runtime.checkpoint import CheckpointError
@@ -40,7 +40,21 @@ from rpa_core.stuck_check import StuckWatcher
 
 
 def _load_workflow(path: Path) -> Workflow:
-    return Workflow.model_validate_json(path.read_text(encoding="utf-8"))
+    """流程反序列化的**唯一入口**（`run` / `validate` / `compile` 都从这里进）。
+
+    为什么不用 `model_validate_json`：pydantic 的 JSON 快路径把「恰好等于 Python 字段名、
+    但别名不同」的键（`with_` / `expr_modes` / `element_refs` / `otherwise`）当已知键跳过，
+    `extra="forbid"` 也不判 ⇒ 手写流程写成 `expr_modes` 会**静默丢弃**（流程跑成功、参数没填，
+    表现成「fx 配了不生效」而不是报错，2026-11-30 实测）。改走 dict 校验后与编辑器
+    `api.py` 同一条路：未知键直接 `extra_forbidden`；JSON 语法错仍交给 pydantic 报，
+    错误文案与既有契约一致。
+    """
+    text = path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return Workflow.model_validate_json(text)
+    return Workflow.model_validate(data)
 
 
 def _cli_fail(code: str, message: str) -> None:
@@ -56,7 +70,14 @@ def _validation_summary(exc: ValidationError) -> str:
     parts = []
     for error in exc.errors()[:3]:
         location = ".".join(str(item) for item in error.get("loc", ())) or "<root>"
-        parts.append(f"{location}: {error.get('msg', 'invalid')}")
+        message = f"{location}: {error.get('msg', 'invalid')}"
+        # 额外字段的末级键正好是 Python 字段名 ⇒ 手写流程写错了键名，把正确别名一起说出来
+        # （只说 extra_forbidden 的话，用户仍然不知道该写 `_exprModes`）。
+        if error.get("type") == "extra_forbidden":
+            hint = ALIASED_FIELD_NAMES.get(str(error.get("loc", ("",))[-1]))
+            if hint:
+                message += f"（JSON 键名应写成 `{hint}`）"
+        parts.append(message)
     return "；".join(parts) or "工作流 JSON 不符合 schema"
 
 

@@ -134,6 +134,25 @@ type WorkflowNode = Annotated[
 ]
 
 
+def _aliased_field_names() -> dict[str, str]:
+    """收集「Python 字段名 → JSON 别名」不一致的键（含子类，按类树遍历不写死）。"""
+    found: dict[str, str] = {}
+    todo = [NodeBase]
+    while todo:
+        cls = todo.pop()
+        todo.extend(cls.__subclasses__())
+        for name, field in cls.model_fields.items():
+            if field.alias and field.alias != name:
+                found[name] = field.alias
+    return found
+
+
+# 手写流程最容易踩的坑：JSON 里写成 Python 字段名（`expr_modes` / `with_` / `element_refs`
+# / `otherwise`）。pydantic 的 JSON 快路径会把这些键当「已知但可忽略」丢掉（详见
+# `cli._load_workflow`），所以加载侧改走 dict 校验 + 用这张表把正确别名写进报错。
+ALIASED_FIELD_NAMES: dict[str, str] = _aliased_field_names()
+
+
 class Workflow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -427,6 +427,36 @@ check('运行日志：打印日志一行显示正文与级别，不是「N 个�
   assert(doneBody.includes('产出'), `节点完成行被改成了「${doneBody}」`)
 })
 
+check('运行日志：首轮「尝试开始」不重复画，重试的第 2 次起才单列', () => {
+  // 用户反馈：每条指令都留下「节点开始」+「尝试开始」两行，看着重复。
+  // 事件流保留两层（stepStarted 带输入摘要、stepAttemptStarted 带 attempt/timeout），
+  // 面板只折叠首轮，重试的第 2 次起照画——那里才带着「重试到第几次」的信息。
+  run('el.runLog.replaceChildren()')
+  run(`appendEvents([
+    { seq: 1, type: 'stepStarted', node_id: 'n1', payload: { command: 'browser.click', inputs: {} } },
+    { seq: 2, type: 'stepAttemptStarted', node_id: 'n1', payload: { command: 'browser.click', attempt: 1, timeout: 15 } },
+    { seq: 3, type: 'stepCompleted', node_id: 'n1', payload: { attempt: 1, outputs: {}, effects: [], durationMs: 2 } },
+    { seq: 4, type: 'stepStarted', node_id: 'n2', payload: { command: 'browser.type', inputs: {} } },
+    { seq: 5, type: 'stepAttemptStarted', node_id: 'n2', payload: { command: 'browser.type', attempt: 1, timeout: 15 } },
+    { seq: 6, type: 'stepFailed', node_id: 'n2', payload: { attempt: 1, error: { code: 'TIMEOUT', message: '超时' } } },
+    { seq: 7, type: 'stepRetried', node_id: 'n2', payload: { attempt: 1, nextAttempt: 2, backoffSeconds: 0.2 } },
+    { seq: 8, type: 'stepAttemptStarted', node_id: 'n2', payload: { command: 'browser.type', attempt: 2, timeout: 15 } },
+    { seq: 9, type: 'stepCompleted', node_id: 'n2', payload: { attempt: 2, outputs: {}, effects: [], durationMs: 2 } },
+  ])`)
+  const rows = run('el.runLog.children')
+  const kindOf = (row) => (row.children.find((node) => hasClass(node, 'kind'))?.textContent ?? '')
+  const bodyOf = (row) => (row.children.find((node) => hasClass(node, 'body'))?.textContent ?? '')
+  const kinds = rows.map(kindOf)
+  // 9 条事件里只有「第 2 次尝试」那一条该留下
+  assert(rows.length === 7, `${kinds.join('|')} —— 事件行数 ${rows.length} != 7（首轮尝试被折叠掉两条？）`)
+  const attempts = rows.filter((row) => kindOf(row) === '尝试开始')
+  assert(attempts.length === 1, `「尝试开始」行 ${attempts.length} != 1`)
+  assert(bodyOf(attempts[0]).includes('第 2 次'), `留下的尝试行是「${bodyOf(attempts[0])}」，不是第 2 次`)
+  // 折叠不能把「节点开始」也吃掉：两个节点各留一行
+  assert(kinds.filter((kind) => kind === '节点开始').length === 2, `节点开始行数不对：${kinds.join('|')}`)
+})
+
+
 check('M94 底栏默认高随视口给足，顶边拖拽真改高度、折叠时不拖', () => {
   assert(css.includes('height: clamp(300px, 34vh, 440px)'), '底栏默认高还是钉死的 228px')
   assert(css.includes('.dockResize {'), 'style.css 没有拖拽条样式')

@@ -559,7 +559,12 @@
     },
     {
       "id": "run-log-print",
-      "title": "打印日志进运行日志：manifest x-log 声明 → logMessage 事件 → 底栏显示正文与级别（信息/警告/错误）",
+      "title": "打印日志进运行日志：x-log 声明 → logMessage 事件 → 底栏显示正文与级别；首轮「尝试开始」不再重复画（重试第 2 次起单列）",
+      "passes": true
+    },
+    {
+      "id": "workflow-alias-key-guard",
+      "title": "流程 JSON 键名守卫：写成 Python 字段名（expr_modes/with_ 等）直接 INVALID_WORKFLOW 并指出该写的别名，不再静默丢弃",
       "passes": true
     }
   ]

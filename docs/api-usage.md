@@ -24,9 +24,11 @@ async def main() -> int:
     catalog = load_catalog(REPO / "commands")
 
     # 2) 编译：静态校验引用 / 能力 / unsafe-retry，产出冻结的 ExecutionPlan
-    workflow = Workflow.model_validate_json(
-        (REPO / "examples/api-usage/workflow.json").read_text(encoding="utf-8")
-    )
+    #    载入流程走 json.loads + model_validate，别用 model_validate_json：
+    #    pydantic 的 JSON 快路径会把「等于 Python 字段名、别名不同」的键
+    #    （with_ / expr_modes / element_refs / otherwise）当已知键静默丢弃。
+    payload = json.loads((REPO / "examples/api-usage/workflow.json").read_text(encoding="utf-8"))
+    workflow = Workflow.model_validate(payload)
     plan = WorkflowCompiler(catalog).compile(workflow, {"workspace.write"})
 
     # 3) 组装执行器（调用方持有生命周期，结束时 close）
