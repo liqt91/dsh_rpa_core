@@ -549,7 +549,7 @@
     },
     {
       "id": "card-display-parity",
-      "title": "指令卡片展示对标影刀（M116）：x-comment 摘要 token 直达参数，断点卡片接 --breakpoints",
+      "title": "指令卡片展示对标影刀（M116）：x-comment 摘要 token 直达参数，断点卡片接 --breakpoints；S4 补 ref-only 元素名进摘要（with 被引用字段为空时不再丢操作对象）",
       "passes": true
     }
   ]

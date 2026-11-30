@@ -709,9 +709,14 @@ def _field_token(
     *,
     limit: int,
     prefix: str = "",
+    element_refs: dict[str, str] | None = None,
 ) -> dict[str, str]:
     prop = properties.get(field) or {}
     value = with_.get(field)
+    # ref-only：被引用参数不进 with_，元素名只存在 elementRefs。摘要必须认这个
+    # 唯一真值源，否则「在输入框输入」这类卡片会把操作对象整个丢掉。
+    if value is None and element_refs and field in element_refs:
+        value = element_refs[field]
     if value is None and "default" in prop:
         value = prop.get("default")
     full = _summary_value(prop, value)
@@ -726,8 +731,16 @@ def _field_token(
     }
 
 
-def _summary_tokens(command: str, with_: dict[str, Any]) -> tuple[list[dict[str, str]], str]:
-    """返回 `(tokens, summary)`；这条函数是卡片摘要的唯一事实源。"""
+def _summary_tokens(
+    command: str,
+    with_: dict[str, Any],
+    element_refs: dict[str, str] | None = None,
+) -> tuple[list[dict[str, str]], str]:
+    """返回 `(tokens, summary)`；这条函数是卡片摘要的唯一事实源。
+
+    `element_refs` 是节点的 `elementRefs`（参数名 → 元素资产名）：ref-only 契约下
+    被引用字段不在 `with_` 里，展示层必须从同一份引用取回操作对象。
+    """
     manifest = _catalog_snapshot().get(command)
     schema = dict(getattr(manifest, "input_schema", None) or {})
     properties = dict(schema.get("properties") or {})
@@ -742,7 +755,12 @@ def _summary_tokens(command: str, with_: dict[str, Any]) -> tuple[list[dict[str,
                 tokens.append({"kind": "text", "text": literal, "fullText": literal})
             field = match.group(1)
             token = _field_token(
-                command, properties, field, with_, limit=_SUMMARY_TEMPLATE_LIMIT
+                command,
+                properties,
+                field,
+                with_,
+                limit=_SUMMARY_TEMPLATE_LIMIT,
+                element_refs=element_refs,
             )
             # 可选字段没填就整段省掉，别把「待设置」拼进自然语言摘要。
             if token["text"]:
@@ -756,6 +774,19 @@ def _summary_tokens(command: str, with_: dict[str, Any]) -> tuple[list[dict[str,
 
     parts: list[dict[str, str]] = []
     keys = [k for k in with_ if not str(k).startswith("_")]
+    # 没声明 x-comment 的元素操作（waitFor/hover 等）也得看见操作对象；
+    # 元素 token 放最前，后面仍是最多两个参数 + 余数，别让元素把参数挤掉。
+    for field in element_refs or {}:
+        token = _field_token(
+            command,
+            properties,
+            str(field),
+            with_,
+            limit=_SUMMARY_TEMPLATE_LIMIT,
+            element_refs=element_refs,
+        )
+        if token["text"]:
+            parts.append(token)
     for key in keys[:2]:
         token = _field_token(
             command,
@@ -764,6 +795,7 @@ def _summary_tokens(command: str, with_: dict[str, Any]) -> tuple[list[dict[str,
             with_,
             limit=_SUMMARY_FALLBACK_LIMIT,
             prefix=f"{field_label(str(key), command)}=",
+            element_refs=element_refs,
         )
         parts.append(token)
     fallback: list[dict[str, str]] = []
@@ -890,7 +922,9 @@ class _Flattener:
 
         if kind == "action":
             command = node.get("command", "")
-            tokens, summary = _summary_tokens(command, node.get("with") or {})
+            tokens, summary = _summary_tokens(
+                command, node.get("with") or {}, node.get("elementRefs") or {}
+            )
             emit(
                 kind="action",
                 id=node_id,

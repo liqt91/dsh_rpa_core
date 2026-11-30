@@ -52,6 +52,22 @@ Status: `done`
 
 S1/S2/S3 各自 `FULL GATE PASSED`；最终门禁 `1358 passed, 20 skipped, 2 xfailed`。
 前端 `npx vite build` 两次成功（`dist` 不入库，门禁验产物）。
+S4 首次最终门禁里 `test_extension_eof_shuts_host_down_and_removes_endpoint` 子进程
+rc=3221226505（0xC0000409）非零，单跑即绿、下一次全门禁 `FULL GATE PASSED`——
+属环境偶发，不是本次改动引入。
+
+## S4：元素引用进摘要（用户截图反馈，随后提交）
+
+- 用户截的 `workflows/xiaohongshu/workflow.json` 里第 3/6/8 行摘要只有「在输入 东方财富」
+  「点击：左键单击（元素中心）」——ref-only 契约下 `selector` 不在 `with_`，只在
+  `elementRefs.selector`；摘要函数只读 `with_`，把操作对象整个丢了。
+- `_field_token` 增 `element_refs`：模板字段取引用名；`_summary_tokens` 回退分支把
+  elementRefs 摆成首个 token（覆盖 waitFor/hover 这类没声明 `x-comment` 的命令）；
+  `openFlow` 构造卡片时传 `node["elementRefs"]`。仍是同一个权威函数，没开第二条摘要路径。
+- 真实流程复跑：3→「在小红书输入框1输入东方财富」、5→「AI搜索框关闭按钮 元素状态=可见」、
+  6→「点击AI搜索框关闭按钮：左键单击（元素中心）」、8→「筛选按钮（无删选条件） 超时（毫秒）=1000」。
+- 判据 +1（模板/回退两条路径都见元素）；负向 3 注入（不传 / 不读 / 回退不摆）各精确红一条，
+  另钉一条模板路径期望绿，逐字节还原后复绿。`FULL GATE PASSED`。
 
 ## 遗留
 

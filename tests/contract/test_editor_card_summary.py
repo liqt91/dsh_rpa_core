@@ -155,6 +155,50 @@ def test_long_template_value_is_truncated_but_keeps_full_text(editor):
     assert cards["in1"]["summary"] == f"在#kw输入{token['text']}"
 
 
+def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
+    """ref-only：元素名只在 elementRefs 里；卡片摘要必须把操作对象摆出来。
+
+    这条判据照着 `workflows/xiaohongshu/workflow.json` 的真实形态写：被引用字段
+    不进 with_，模板摘要和回退摘要都不能退化成「在输入 …」/「点击：…」。
+    """
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "in1",
+                "command": "browser.input",
+                "with": {"text": "东方财富"},
+                "elementRefs": {"selector": "小红书输入框1"},
+            },
+            {
+                "type": "action",
+                "id": "clk1",
+                "command": "browser.click",
+                "with": {"clickType": "single"},
+                "elementRefs": {"selector": "AI搜索框关闭按钮"},
+            },
+            {
+                "type": "action",
+                "id": "wait1",
+                "command": "browser.waitFor",
+                "with": {"state": "visible"},
+                "elementRefs": {"selector": "AI搜索框关闭按钮"},
+            },
+        ],
+    )
+    assert cards["in1"]["summary"] == "在小红书输入框1输入东方财富", cards["in1"]
+    assert cards["clk1"]["summary"] == "点击AI搜索框关闭按钮：左键单击（元素中心）", cards["clk1"]
+    assert cards["wait1"]["summary"].startswith("AI搜索框关闭按钮 "), cards["wait1"]
+    assert "可见" in cards["wait1"]["summary"], cards["wait1"]
+    for card_id in ("in1", "clk1", "wait1"):
+        token = next(
+            t for t in cards[card_id]["summaryTokens"] if t.get("field") == "selector"
+        )
+        assert token["kind"] == "field" and token["text"], (card_id, token)
+        assert token["text"] in cards[card_id]["summary"], (card_id, token)
+
+
 def test_fallback_summary_uses_field_label_and_enum_label(editor, monkeypatch):
     """没声明 `x-comment` 的旧命令也不能再露出裸键名和枚举原值。"""
 
