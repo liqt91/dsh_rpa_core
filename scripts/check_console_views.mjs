@@ -219,6 +219,7 @@ await checkAsync('删除：先预览连带范围，确认文案列出元素与�
   assert(preview.length === 1, '删除前没先取连带范围预览')
   assert(confirms.length === 1, '没弹确认框')
   const text = confirms[0]
+  assert(text.includes('将一并删除'), `确认文案没说清「连带删除」：${text}`)
   assert(text.includes('3 个元素'), `确认文案没写元素数量：${text}`)
   assert(text.includes('12 条运行历史'), '确认文案没写历史数量')
   assert(text.includes('不可恢复'), '确认文案没说明不可恢复')
@@ -289,6 +290,22 @@ await checkAsync('按流程筛选：下拉来自流程列表，选中后 listRun
   await new Promise((r) => setImmediate(r))
   const last = calls.filter((c) => c.name === 'rpa.listRuns').pop()
   assert(last.args.workflow_id === 'demo', `筛选没传 workflow_id：${JSON.stringify(last.args)}`)
+})
+
+await checkAsync('编辑器认 ?flow= 参数：后台「打开流程」依赖它，丢了就载入默认流程', async () => {
+  const mainSrc = fs.readFileSync(path.join(GUI, 'src/main.js'), 'utf8')
+  const bootStart = mainSrc.indexOf('async function boot()')
+  assert(bootStart >= 0, 'main.js 里没有 boot()')
+  // 只看 boot 的开头一段：参数处理必须在「选演示流程」之前，否则会被默认分支盖掉。
+  const head = mainSrc.slice(bootStart, bootStart + 2600)
+  assert(head.includes("URLSearchParams(query).get('flow')"), 'boot 没读 ?flow= 参数')
+  assert(
+    head.indexOf("get('flow')") < head.indexOf('DEMO_FLOW_NAME'),
+    '?flow= 处理排在默认演示流程之后，会被盖掉',
+  )
+  assert(head.includes('globalThis.location?.search'), '没做 location 缺省探测：判据沙箱里会 ReferenceError')
+  // 参数值不在下拉列表里时必须补一项：新建的流程列表里可能还没有。
+  assert(head.includes('flows.some((f) => f.path === requested)'), '没处理「参数不在列表里」的情况')
 })
 
 let failed = 0

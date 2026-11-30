@@ -218,3 +218,50 @@ vite 需显式配置 `build.rollupOptions.input = { console: 'index.html', edito
 **后果要知道**：`check_all.py` 首条 pytest 非零会遮住后面全部静态门禁，
 所以「全量红了」不等于「只有红的这几条要管」——必须逐条补跑静态门禁与 node 判据。
 本轮已逐条补跑并全绿。
+
+## 10. S2 实施记录（2026-11-30，提交 15ba1ac）
+
+交付：流程列表（`src/console/flows.js`）+ 运行历史（`src/console/runs.js`），
+后端 8 个 RPC 薄封装 `WorkflowDirStore` / `run_history`，不重写第二套流程清单。
+
+关键决定：
+- **流程库根 = `WORKSPACE/workflows`**，`WorkflowDirStore` 为唯一事实源。
+  目录名即流程 id（与 `run_history` 按 `workflowId` 匹配的口径一致）。
+  `bootstrap` 的 flows 暂未改从它派生（还扫 examples/_sandbox），登记为后续收敛项。
+- **删除/改名拦「正在编辑器中打开」**（`FLOW_OPEN`）：编辑器按旧路径持有 `_flows[path]`
+  的句柄与 sha，改名后它再保存会写出旧名字的残留副本。
+- **删除先预览连带范围**：`rpa.flowDeletePreview` 回元素数/历史条数/是否打开，
+  确认文案逐项列出并写明不可恢复（ADR 0017 §2.4）。
+- 编辑器 `boot` 认 `?flow=<path>`，处理排在默认演示流程**之前**；参数值不在下拉里
+  就补一项再选中（新建的流程列表里可能还没有）。`location` 用 `globalThis` 探测，
+  判据沙箱里没有它。
+
+### 本轮修掉的两个真问题
+
+1. **导航文字错位**（用户截图）：全局 `button { height: 26px }` 把导航锁成 26px，
+   padding 被挤掉、中文贴上缘。改 `height:34px` + `display:flex; align-items:center`，
+   并覆盖全局 `.count` 的 `margin-left:auto`（徽标紧跟文字）。
+   判据教训：**CSS 断言要先剥 `/* */` 注释再取声明**——注释里写着 `button { height:26px }`
+   这种代码，`[^}]*` 会被注释里的 `}` 提前截断，报出「不是 flex」这种假失败。
+2. **`check_rpc_wire_contract` 只扫 main.js**：M118 新增的 console.js / console/*.js /
+   boards/panel.js 里 RPC 参数键写错完全没人管。扩成 `FRONTEND_SOURCES` 多文件扫描，
+   输出按文件列出覆盖数（main.js=50 / flows=6 / runs=2 / panel=4）。
+   负向验证：`flows.js` 里 `new_name`→`newName` 注入被抓、md5 还原。
+
+### 负向验证
+
+`.harness/spike/negative_m118_s2.py`：9 处注入全命中。**第一轮有 1 处没红**
+（确认框文案「将一并删除」没人断言）——这是判据真缺口，已补 `assert(text.includes(...))`。
+另一处 NOTE（编辑器 `?flow=`）也补上了判据，不再留「本判据不含此面」。
+
+### 验证
+
+`FULL GATE PASSED`（1433 passed / 20 skipped / 2 xfailed），rc=0。
+真机 `ppx dev` 起到 loaded，后台页容器与三个视图模块均可加载。
+RPC 真实链路：建→重名拒→复制→列→改名→删除预览→删除→列表收敛→非法 id 拒，逐项通过。
+
+### 留给 S3 之外的两个收敛项
+
+- `bootstrap.flows` 与 `rpa.listFlows` 目前是两个来源（前者还扫 examples/_sandbox）。
+  后台用后者、编辑器下拉用前者，短期不冲突，长期应收敛到 `WorkflowDirStore`。
+- 流程的导入/导出 RPC 未暴露（`WorkflowDirStore` 有实现）。需要时加，不预先铺。

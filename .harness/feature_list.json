@@ -569,7 +569,7 @@
     },
     {
       "id": "workbench-console",
-      "title": "管理后台页 console（M118）：默认页=后台，编辑器平移 editor.html；S1 骨架+信息板从 dock 搬入独立模块",
+      "title": "管理后台页 console（M118）：默认页=后台，S1 骨架+信息板搬入，S2 流程列表+运行历史（复用 flowstore/run_history）",
       "passes": false
     }
   ]

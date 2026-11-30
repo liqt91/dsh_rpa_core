@@ -14,9 +14,11 @@
   S1 骨架 + 信息板搬家（board_store 与 4 个 RPC 零改动）；S2 流程列表（复用 `WorkflowDirStore`）
   + 运行历史（复用 `run_history`）；S3 定时任务（`WORKSPACE/schedules/<id>.json`，
   走同一 `start_run` 入口，到期有任务在跑记 `skipped`，并给 M112 浮窗接上 `--float` 真实调用方）。
-  **S1 已交付**：后台骨架 + 信息板搬入独立模块（board_panel 17 条 + console_shell 7 条，
+  **S1/S2 已交付**：后台骨架 + 信息板搬入独立模块（board_panel 17 条 + console_shell 7 条，
   负向 9 处注入全命中）；另抓到 xhs 的 `_serve_ppx` 会把后台页当编辑器嵌（已修+身份断言）。
-  剩 S2（流程列表 + 运行历史）、S3（定时任务）。细则 `M118-workbench-console.md`。
+  S2 流程列表 + 运行历史已落地（复用 flowstore/run_history，删除带连带范围预览），
+  并把 `check_rpc_wire_contract` 从「只扫 main.js」扩到 console/boards 全部前端源
+  （否则新页面的 RPC 参数键没人验）。剩 S3（定时任务）。细则 `M118-workbench-console.md`。
 
 - [ ] **流程改名后运行历史归属不跟随**（`planned`，M118 规划时登记）——`run_history.purge_runs`
   按 `workflowId` 匹配，流程 rename 后旧 run 目录里的 workflowId 不变 ⇒ 改名后的流程
