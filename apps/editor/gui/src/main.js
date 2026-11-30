@@ -133,6 +133,10 @@ const el = {
   boardsTitle: document.querySelector('#boardsTitle'),
   boardsGrid: document.querySelector('#boardsGrid'),
   boardsNote: document.querySelector('#boardsNote'),
+  boardsAddRow: document.querySelector('#boardsAddRow'),
+  boardsDeleteRow: document.querySelector('#boardsDeleteRow'),
+  boardsSave: document.querySelector('#boardsSave'),
+  boardsRevert: document.querySelector('#boardsRevert'),
 }
 
 /* ---- 底部 dock：元素资产 / 图像资产 / 全局参数 / 运行日志 -------------------
@@ -173,6 +177,12 @@ let boardsLoaded = false
 let boardsGrid = null
 // 表格实例认的是**容器**：容器换掉（重建面板）时必须跟着重建，否则数据写进旧节点。
 let boardsGridHost = null
+// 界面读到的那一版：保存时原样带回去做乐观锁。null = 还没有板被打开。
+let boardsRevision = null
+let boardsDirty = false
+let boardsSelectedId = null
+// 截断的板只读：保存会把「没显示的那一半」整段删掉。
+let boardsLocked = false
 
 function activateDockTab(key) {
   if (!DOCK_TABS.some((tab) => tab.key === key)) return
@@ -649,6 +659,8 @@ function mk(tag, cls, text) {
  * 状态（boardsItems / boardsGrid 等）在 DOCK_TABS 下方声明，那里早于 bindBottomDock。
  */
 const BOARD_ALIGN = { number: 'right', boolean: 'center', date: 'center' }
+// 列类型 → Tabulator 编辑器。没列在这里的（image）不给编辑器 = 只读。
+const BOARD_EDITOR = { text: 'input', number: 'number', boolean: 'tickCross', date: 'input' }
 
 /** board.json 的列声明 → Tabulator 列配置（纯函数，判据直接调）。 */
 function boardColumns(columns) {
@@ -662,10 +674,19 @@ function boardColumns(columns) {
       formatter: 'plaintext',
     }
     // 图片列 S2 只占位：真正的缩略图要 boardAsset + assets 目录，S4 一起做。
-    if (col.type === 'image') item.formatter = () => '[图片]'
+    if (col.type === 'image') {
+      item.formatter = () => '[图片]'
+    } else if (col.editable !== false) {
+      // `editable: false` 是板自己的声明（比如流程算出来的只读列），界面不许绕过。
+      item.editor = col.type === 'select' ? 'list' : BOARD_EDITOR[col.type] || 'input'
+      if (col.type === 'select' && Array.isArray(col.options)) {
+        item.editorParams = { values: col.options }
+      }
+    }
     return item
   })
-  // 下划线开头的是行结构键（写入方 / 写入时间），排在业务列之后，方便核对来源。
+  // 下划线开头的是行结构键（写入方 / 写入时间），排在业务列之后，方便核对来源；
+  // 不给 editor = 不可编辑，溯源字段被手改就没意义了。
   out.push({ title: '来源', field: '_source', width: 110, formatter: 'plaintext' })
   out.push({ title: '写入时间', field: '_at', width: 170, formatter: 'plaintext' })
   return out
@@ -747,31 +768,70 @@ function ensureBoardGrid() {
     layout: 'fitDataStretch',
     index: '_id',
     placeholder: '这块板还没有数据',
-    // 只读：S2 不给编辑入口，避免「能改但存不下」的半成品。
-    selectableRows: false,
     reactiveData: false,
+    selectableRows: true,
+  })
+  // 编辑与选中只改本地脏标记，落盘要用户点「保存」：运行时可能正在往同一块板追加，
+  // 边改边存会把刚追加的行覆盖掉。
+  boardsGrid.on?.('cellEdited', () => markBoardsDirty())
+  boardsGrid.on?.('rowSelected', (row) => {
+    boardsSelectedId = row?.getData?.()._id || null
+    renderBoardDirty()
+  })
+  boardsGrid.on?.('rowDeselected', () => {
+    boardsSelectedId = null
+    renderBoardDirty()
   })
   boardsGridHost = el.boardsGrid
   return boardsGrid
 }
 
+function renderBoardDirty() {
+  const live = Boolean(boardsGrid) && boardsActiveId !== null && !boardsLocked
+  if (el.boardsSave) el.boardsSave.disabled = !live || !boardsDirty || boardsBusy
+  if (el.boardsRevert) el.boardsRevert.disabled = !live || !boardsDirty || boardsBusy
+  if (el.boardsAddRow) el.boardsAddRow.disabled = !live || boardsBusy
+  if (el.boardsDeleteRow) {
+    el.boardsDeleteRow.disabled = !live || !boardsSelectedId || boardsBusy
+  }
+  if (el.boardsTitle) {
+    if (boardsDirty) el.boardsTitle.classList.add('dirty')
+    else el.boardsTitle.classList.remove('dirty')
+  }
+}
+
+function markBoardsDirty() {
+  // 截断的板不许改：本地改了也存不下去（保存会删掉没显示的那一半）。
+  if (boardsLocked) return
+  boardsDirty = true
+  renderBoardDirty()
+}
+
 function applyBoard(res) {
   const board = res.board || {}
   const total = res.rowTotal ?? (board.rows || []).length
+  // revision 与界面显示的同源：保存时原样带回做乐观锁，别从别处推。
+  boardsRevision = typeof board.revision === 'number' ? board.revision : null
+  boardsDirty = false
+  boardsSelectedId = null
+  // 截断的板只读：保存会把「没显示的那一半」整段删掉。
+  boardsLocked = Boolean(res.truncated)
   if (el.boardsTitle) {
     const bits = [board.title || board.id, `${total} 行`, `r${board.revision}`]
     // 截断必须写在脸上：少显示一半却不说，比慢更糟。
-    if (res.truncated) bits.push(`只显示前 ${(board.rows || []).length} 行`)
+    if (res.truncated) bits.push(`只显示前 ${(board.rows || []).length} 行（只读）`)
     el.boardsTitle.textContent = bits.join(' · ')
     el.boardsTitle.className = res.truncated ? 'boardsTitle warn' : 'boardsTitle'
   }
   const grid = ensureBoardGrid()
   if (!grid) {
     showBoardEmpty('表格控件未加载：重新构建前端产物后再试。')
+    renderBoardDirty()
     return
   }
   grid.setColumns(boardColumns(board.columns))
   grid.setData(board.rows || [])
+  renderBoardDirty()
 }
 
 async function openBoard(id) {
@@ -870,6 +930,80 @@ async function submitBoardsNew() {
   if (!boardsError) await refreshBoards()
 }
 
+async function saveBoardEdits() {
+  if (!boardsGrid || !boardsActiveId || boardsBusy || boardsLocked) return
+  if (boardsRevision === null) {
+    boardsError = '这块板的版本未知（读取不完整），先刷新再改'
+    renderBoardsNote()
+    return
+  }
+  const rows = typeof boardsGrid.getData === 'function' ? boardsGrid.getData() : []
+  boardsBusy = true
+  boardsError = ''
+  renderBoardsNote()
+  renderBoardDirty()
+  try {
+    const res = await ppx.call('rpa.saveBoard', {
+      board_id: boardsActiveId,
+      rows,
+      base_revision: boardsRevision,
+    })
+    if (!res || res.ok === false) {
+      // 冲突说得具体：用户要知道磁盘上是第几版、自己基于第几版。
+      boardsError =
+        res?.code === 'BOARD_CONFLICT'
+          ? `BOARD_CONFLICT：这块板已被其他流程改过（磁盘 r${res.actual}，你基于 r${res.expected}）。点「刷新」看最新数据再决定。`
+          : `${res?.code || 'SAVE_FAILED'}：${res?.error || '保存失败'}`
+      renderBoardsNote()
+      return
+    }
+    boardsRevision = res.revision
+    boardsDirty = false
+    boardsItems = boardsItems.map((item) =>
+      item.id === boardsActiveId
+        ? { ...item, rowCount: res.rowCount, revision: res.revision }
+        : item,
+    )
+    renderBoardsList()
+    const item = boardsItems.find((entry) => entry.id === boardsActiveId)
+    if (el.boardsTitle) {
+      el.boardsTitle.textContent = `${item?.title || boardsActiveId} · ${res.rowCount} 行 · r${res.revision}`
+    }
+    setStatus(`信息板已保存 · ${res.rowCount} 行 · r${res.revision}`, '')
+  } catch (error) {
+    boardsError = `${error?.code || '保存失败'}：${String(error?.message || error)}`
+  } finally {
+    boardsBusy = false
+    renderBoardDirty()
+    renderBoardsNote()
+  }
+}
+
+async function revertBoardEdits() {
+  if (!boardsActiveId || boardsBusy) return
+  // 撤销 = 放弃本地编辑、按磁盘重读；不走「记住原始快照」那条路，省一份状态。
+  boardsDirty = false
+  await openBoard(boardsActiveId)
+}
+
+function addBoardRow() {
+  if (!boardsGrid || boardsBusy || boardsLocked) return
+  if (typeof boardsGrid.addRow !== 'function') return
+  boardsGrid.addRow({})
+  markBoardsDirty()
+}
+
+function deleteBoardRows() {
+  if (!boardsGrid || boardsBusy || boardsLocked) return
+  if (typeof boardsGrid.getSelectedRows !== 'function') return
+  const picked = boardsGrid.getSelectedRows() || []
+  for (const row of picked) boardsGrid.deleteRow?.(row)
+  if (picked.length) {
+    boardsSelectedId = null
+    markBoardsDirty()
+  }
+}
+
 function bindBoardsPanel() {
   if (el.boardsRefresh) el.boardsRefresh.addEventListener('click', () => refreshBoards())
   if (el.boardsNew) {
@@ -880,11 +1014,16 @@ function bindBoardsPanel() {
   if (el.boardsNewConfirm) {
     el.boardsNewConfirm.addEventListener('click', () => submitBoardsNew())
   }
+  if (el.boardsSave) el.boardsSave.addEventListener('click', () => saveBoardEdits())
+  if (el.boardsRevert) el.boardsRevert.addEventListener('click', () => revertBoardEdits())
+  if (el.boardsAddRow) el.boardsAddRow.addEventListener('click', () => addBoardRow())
+  if (el.boardsDeleteRow) el.boardsDeleteRow.addEventListener('click', () => deleteBoardRows())
   // 第一次切到这一栏才拉数据：bootstrap 阶段多一次 RPC 没有意义。
   dockTabs.boards?.addEventListener('click', () => {
     if (!boardsLoaded) refreshBoards()
   })
   renderBoardsList()
+  renderBoardDirty()
 }
 
 /* 顶栏状态是单行省略的。长句会被夹断，所以「显示一行短的 + 全文进 tooltip」必须

@@ -3669,6 +3669,50 @@ def create_board(
     }
 
 
+@api_method("rpa.saveBoard")
+def save_board(
+    board_id: str,
+    rows: list[dict[str, Any]],
+    base_revision: int,
+) -> dict[str, Any]:
+    """整表保存。``base_revision`` 是界面读到的那一版，对不上就报冲突且**不写盘**。
+
+    冲突不是「再试一次」能解决的：流程可能刚往这块板追加了几行，用户得先看到新数据，
+    再决定自己的编辑要不要覆盖。所以只回状态，不替用户合并。
+    """
+    started = time.perf_counter()
+    try:
+        result = board_store.replace_rows(
+            WORKSPACE,
+            board_id,
+            rows,
+            base_revision=base_revision,
+            source="manual",
+        )
+    except board_store.BoardConflict as exc:
+        return {
+            "ok": False,
+            "code": "BOARD_CONFLICT",
+            "error": str(exc),
+            "boardId": board_id,
+            "expected": exc.expected,
+            "actual": exc.actual,
+        }
+    except board_store.BoardError as exc:
+        return {
+            "ok": False,
+            "code": "INVALID_INPUT",
+            "error": str(exc),
+            "boardId": board_id,
+        }
+    return {
+        "ok": True,
+        **result,
+        "boardId": board_id,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
 @api_method("rpa.listElements")
 def list_elements(path: str) -> dict[str, Any]:
     """列出流程已捕获的元素资产（elements/*.json）。

@@ -180,3 +180,73 @@ def test_list_boards_keeps_going_when_one_file_is_corrupt(tmp_path):
     assert items["broken"]["error"] and "not valid JSON" in items["broken"]["error"]
     assert items["broken"]["rowCount"] is None
 
+
+def test_replace_rows_keeps_trace_fields_and_adds_new_rows(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"}, source="flowA")
+    first = board.load_board(tmp_path, "customer")["rows"][0]
+
+    result = board.replace_rows(
+        tmp_path,
+        "customer",
+        [
+            {
+                "_id": first["_id"],
+                "_source": first["_source"],
+                "_at": first["_at"],
+                "name": "张三丰",
+            },
+            {"name": "李四"},
+        ],
+        base_revision=1,
+    )
+
+    assert result == {"rowCount": 2, "revision": 2}
+    rows = board.load_board(tmp_path, "customer")["rows"]
+    assert rows[0]["_id"] == first["_id"], "老行的 id 必须留住（界面是按 id 认行的）"
+    assert rows[0]["_source"] == "flowA", "溯源被改写成 manual 就查不出是谁写的"
+    assert rows[0]["name"] == "张三丰"
+    assert rows[1]["_id"].startswith("r-") and rows[1]["_source"] == "manual"
+
+
+def test_replace_rows_can_delete_rows(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    board.append_row(tmp_path, "customer", {"name": "李四"})
+    rows = board.load_board(tmp_path, "customer")["rows"]
+
+    board.replace_rows(tmp_path, "customer", [rows[1]], base_revision=2)
+    assert [r["name"] for r in board.load_board(tmp_path, "customer")["rows"]] == ["李四"]
+
+
+def test_replace_rows_rejects_stale_revision_and_leaves_file_untouched(tmp_path):
+    """乐观锁：界面基于旧版保存时必须报冲突，且**一个字节都不许写**。"""
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})  # revision=1
+    path = tmp_path / "boards" / "customer.json"
+    before = path.read_bytes()
+
+    with pytest.raises(board.BoardConflict) as info:
+        board.replace_rows(tmp_path, "customer", [{"name": "被覆盖"}], base_revision=0)
+
+    assert info.value.expected == 0 and info.value.actual == 1
+    assert path.read_bytes() == before, "冲突时写了盘：别人的行已经被覆盖掉"
+    assert [r["name"] for r in board.load_board(tmp_path, "customer")["rows"]] == ["张三"]
+
+
+def test_replace_rows_rejects_unknown_column(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    with pytest.raises(board.BoardInputError, match="unknown column"):
+        board.replace_rows(tmp_path, "customer", [{"name": "张三", "age": 30}])
+
+
+def test_replace_rows_rejects_duplicate_row_id(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    with pytest.raises(board.BoardInputError, match="duplicate row id"):
+        board.replace_rows(
+            tmp_path,
+            "customer",
+            [{"_id": "r-same", "name": "甲"}, {"_id": "r-same", "name": "乙"}],
+        )
+
+

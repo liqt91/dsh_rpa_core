@@ -48,6 +48,22 @@ class BoardCorrupt(BoardError):
     """已有文件无法解析或结构不合法——必须停，绝不能当空表继续。"""
 
 
+class BoardConflict(BoardError):
+    """界面读到的那一版已经过期（别人写过）——带上两边的 revision，让用户刷新重试。
+
+    不用文件锁：跨进程、跨平台语义不一致，而且编辑器持锁会把运行期写方挂住。
+    """
+
+    def __init__(self, board_id: str, expected: int, actual: int):
+        super().__init__(
+            f"board {board_id} changed since revision {expected} "
+            f"(now {actual}); reload and retry"
+        )
+        self.board_id = board_id
+        self.expected = expected
+        self.actual = actual
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -306,6 +322,82 @@ def append_row(
         "rowCount": len(obj["rows"]),
         "revision": obj["revision"],
     }
+
+
+def replace_rows(
+    workspace: str | Path,
+    board_id: str,
+    rows: list[dict[str, Any]],
+    *,
+    base_revision: int | None = None,
+    source: str = "manual",
+) -> dict[str, Any]:
+    """整表替换（界面保存）；``base_revision`` 不匹配抛 ``BoardConflict`` 且**不写盘**。
+
+    静默覆盖别人的行比报错难查得多：流程正在往这块板追加，用户在界面上改完一保存，
+    中间那几行就没了。所以乐观锁是硬约束，不是优化。
+    """
+    if not isinstance(rows, list):
+        raise BoardInputError("rows must be a list")
+    obj = load_board(workspace, board_id)
+    current = int(obj["revision"])
+    if base_revision is not None and int(base_revision) != current:
+        raise BoardConflict(board_id, int(base_revision), current)
+    if len(rows) > MAX_ROWS:
+        raise BoardInputError(f"board {board_id} exceeds {MAX_ROWS} rows")
+
+    known = {column["key"] for column in obj["columns"]}
+    existing = {row["_id"]: row for row in obj["rows"]}
+    now = _now_iso()
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(rows):
+        if not isinstance(raw, dict):
+            raise BoardInputError(f"row #{index} must be an object")
+        # 结构键里只有 `_id` / `_source` / `_at` 可以由界面带回来（保留溯源），其余拒绝。
+        reserved = sorted(
+            str(key)
+            for key in raw
+            if str(key).startswith(RESERVED_PREFIX) and key not in ("_id", "_source", "_at")
+        )
+        if reserved:
+            raise BoardInputError(
+                f"column key(s) use reserved prefix {RESERVED_PREFIX!r}: {', '.join(reserved)}"
+            )
+        unknown = sorted(
+            str(key)
+            for key in raw
+            if key not in known and key not in ("_id", "_source", "_at")
+        )
+        if unknown:
+            raise BoardInputError(
+                f"unknown column(s) for board {board_id}: {', '.join(unknown)}; "
+                "declare them on the board first"
+            )
+        row_id = str(raw.get("_id") or "").strip()
+        if row_id:
+            if row_id in seen:
+                raise BoardInputError(f"duplicate row id: {row_id}")
+        else:
+            row_id = _row_id(cleaned, raw)
+            while row_id in seen:  # 内容相同的两行不能撞同一个 id
+                row_id += "x"
+        seen.add(row_id)
+        previous = existing.get(row_id) or {}
+        record: dict[str, Any] = {
+            "_id": row_id,
+            "_source": str(raw.get("_source") or previous.get("_source") or source),
+            "_at": str(raw.get("_at") or previous.get("_at") or now),
+        }
+        for key in known:
+            if key in raw:
+                record[key] = raw[key]
+        cleaned.append(record)
+
+    obj["rows"] = cleaned
+    obj["revision"] = current + 1
+    save_board(workspace, obj)
+    return {"rowCount": len(cleaned), "revision": obj["revision"]}
 
 
 def _row_id(rows: list[Any], row: dict[str, Any]) -> str:

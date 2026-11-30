@@ -146,14 +146,14 @@ function makeContext({ tabulator = true, calls = [], responses = {} } = {}) {
   dock.append(make('div', 'dockResize', 'dockResize'), tabBar, panelsWrap)
   mainHost.append(dock)
   // 面板内部的容器由 main.js 按 id 取；shim 直接预置成 div（真实页面里是 HTML 骨架）。
-  for (const id of [
-    'boardsRefresh', 'boardsNew', 'boardsNewForm', 'boardsNewId', 'boardsNewColumns',
-    'boardsNewConfirm', 'boardsNewCancel', 'boardsList', 'boardsTitle', 'boardsGrid',
-    'boardsNote',
-  ]) {
-    const tag = ['boardsRefresh', 'boardsNew', 'boardsNewConfirm', 'boardsNewCancel'].includes(id)
-      ? 'button'
-      : id.startsWith('boardsNew') ? 'input' : 'div'
+  const buttons = [
+    'boardsRefresh', 'boardsNew', 'boardsNewConfirm', 'boardsNewCancel',
+    'boardsAddRow', 'boardsDeleteRow', 'boardsSave', 'boardsRevert',
+  ]
+  const inputs = ['boardsNewId', 'boardsNewColumns']
+  const containers = ['boardsNewForm', 'boardsList', 'boardsTitle', 'boardsGrid', 'boardsNote']
+  for (const id of [...buttons, ...inputs, ...containers]) {
+    const tag = buttons.includes(id) ? 'button' : inputs.includes(id) ? 'input' : 'div'
     const node = make(tag, id, '')
     if (tag === 'input') node.value = ''
     if (id === 'boardsNewForm') node.hidden = true
@@ -185,11 +185,19 @@ function makeContext({ tabulator = true, calls = [], responses = {} } = {}) {
       this.host = host
       this.options = options
       this.columns = null
-      this.rows = null
+      this.rows = []
+      this.handlers = {}
+      this.selected = []
       this.destroyed = false
     }
+    on(event, fn) { (this.handlers[event] ||= []).push(fn) }
+    emit(event, ...args) { for (const fn of this.handlers[event] || []) fn(...args) }
     setColumns(columns) { this.columns = columns; return Promise.resolve() }
-    setData(rows) { this.rows = rows; return Promise.resolve() }
+    setData(rows) { this.rows = rows.slice(); return Promise.resolve() }
+    getData() { return this.rows }
+    addRow(row) { this.rows.push(row); return Promise.resolve() }
+    getSelectedRows() { return this.selected }
+    deleteRow(row) { this.rows = this.rows.filter((item) => item !== row); return Promise.resolve() }
     destroy() { this.destroyed = true }
   }
   FakeGrid.instances = []
@@ -493,6 +501,134 @@ await checkAsync('截断：行数超限时标题栏写明「只显示前 N 行�
   assert(textOf(title).includes('8000 行'), '标题没给总行数')
   assert(textOf(title).includes('只显示前 2 行'), '截断没写在脸上')
   assert(hasClass(title, 'warn'), '截断状态没显色')
+})
+
+check('boardColumns：编辑器按类型给，editable:false 与结构键一律不可编辑', () => {
+  const { run } = makeContext()
+  const cols = run('boardColumns')([
+    { key: 'a', type: 'text' },
+    { key: 'b', type: 'number' },
+    { key: 'c', type: 'boolean' },
+    { key: 'd', type: 'select', options: ['x', 'y'] },
+    { key: 'e', type: 'image' },
+    { key: 'f', type: 'text', editable: false },
+  ])
+  assert(cols[0].editor === 'input', 'text 列编辑器不对')
+  assert(cols[1].editor === 'number', 'number 列编辑器不对')
+  assert(cols[2].editor === 'tickCross', 'boolean 列编辑器不对')
+  assert(
+    cols[3].editor === 'list' && JSON.stringify(cols[3].editorParams.values) === '["x","y"]',
+    'select 列没把 options 交给编辑器',
+  )
+  assert(!cols[4].editor, 'image 列不该有编辑器')
+  assert(!cols[5].editor, 'editable:false 的列被开放编辑了')
+  assert(!cols[6].editor && !cols[7].editor, '来源/写入时间不该可编辑（溯源字段被手改就没意义）')
+})
+
+await checkAsync('保存：带上界面读到的 revision，成功后版本号跟着更新', async () => {
+  const calls = []
+  const { dockTabs, FakeGrid } = makeContext({
+    calls,
+    responses: {
+      'rpa.listBoards': {
+        ok: true,
+        boards: [{ id: 'customer', title: '客户台账', rowCount: 2, columnCount: 3, revision: 7, error: null }],
+      },
+      'rpa.readBoard': { ok: true, board: BOARD, truncated: false, rowTotal: 2 },
+      'rpa.saveBoard': { ok: true, rowCount: 3, revision: 8 },
+    },
+  })
+  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await flush()
+  await flush()
+  const grid = FakeGrid.instances[0]
+  assert(nodeById('boardsSave').disabled === true, '没改就允许保存了')
+
+  grid.emit('cellEdited', {})
+  assert(nodeById('boardsSave').disabled === false, '改过之后保存按钮还是灰的')
+
+  grid.addRow({ name: '王五' })
+  nodeById('boardsSave').click()
+  await flush()
+  await flush()
+
+  const saved = calls.filter((c) => c.name === 'rpa.saveBoard')
+  assert(saved.length === 1, `saveBoard 调了 ${saved.length} 次`)
+  assert(saved[0].args.board_id === 'customer', 'board_id 不对')
+  assert(
+    saved[0].args.base_revision === 7,
+    `base_revision 应为 7，实际 ${saved[0].args.base_revision}`,
+  )
+  assert(saved[0].args.rows.length === 3, `rows 应带 3 行，实际 ${saved[0].args.rows.length}`)
+  assert(nodeById('boardsSave').disabled === true, '保存成功后按钮没变灰')
+  assert(textOf(nodeById('boardsTitle')).includes('r8'), '标题没更新到新版本号')
+})
+
+await checkAsync('保存冲突：报 BOARD_CONFLICT 并说清两边版本，不静默覆盖、不丢本地编辑', async () => {
+  const calls = []
+  const { dockTabs, FakeGrid } = makeContext({
+    calls,
+    responses: {
+      'rpa.listBoards': {
+        ok: true,
+        boards: [{ id: 'customer', title: '客户台账', rowCount: 2, columnCount: 3, revision: 7, error: null }],
+      },
+      'rpa.readBoard': { ok: true, board: BOARD, truncated: false, rowTotal: 2 },
+      'rpa.saveBoard': {
+        ok: false,
+        code: 'BOARD_CONFLICT',
+        actual: 11,
+        expected: 7,
+        error: 'board customer changed since revision 7 (now 11)',
+      },
+    },
+  })
+  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await flush()
+  await flush()
+  const grid = FakeGrid.instances[0]
+  grid.emit('cellEdited', {})
+  nodeById('boardsSave').click()
+  await flush()
+  await flush()
+
+  const note = textOf(nodeById('boardsNote'))
+  assert(note.includes('BOARD_CONFLICT'), '没报冲突码')
+  assert(note.includes('r11') && note.includes('r7'), `冲突提示没说清两边版本：${note}`)
+  assert(nodeById('boardsSave').disabled === false, '冲突后本地编辑被丢弃（按钮变灰）')
+
+  // 再点一次仍带 7：界面没把 revision 偷偷改成磁盘那版（那样第二次就"成功"覆盖了）
+  nodeById('boardsSave').click()
+  await flush()
+  await flush()
+  const again = calls.filter((c) => c.name === 'rpa.saveBoard')
+  assert(again.length === 2, `saveBoard 应为 2 次，实际 ${again.length}`)
+  assert(again[1].args.base_revision === 7, '冲突后 base_revision 被改写成磁盘版本了')
+})
+
+await checkAsync('截断的板只读：保存/加行/删行都禁用（保存会删掉没显示的那一半）', async () => {
+  const { dockTabs, FakeGrid } = makeContext({
+    responses: {
+      'rpa.listBoards': {
+        ok: true,
+        boards: [{ id: 'big', title: '大板', rowCount: 8000, columnCount: 2, revision: 3, error: null }],
+      },
+      'rpa.readBoard': {
+        ok: true,
+        board: { ...BOARD, id: 'big', title: '大板', rows: BOARD.rows, revision: 3 },
+        truncated: true,
+        rowTotal: 8000,
+      },
+    },
+  })
+  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await flush()
+  await flush()
+  assert(nodeById('boardsSave').disabled === true, '截断的板还能保存')
+  assert(nodeById('boardsAddRow').disabled === true, '截断的板还能加行')
+  const grid = FakeGrid.instances[0]
+  grid.emit('cellEdited', {})
+  assert(nodeById('boardsSave').disabled === true, '截断板改过之后保存按钮亮了')
 })
 
 await checkAsync('表格控件缺失：给明确提示，不留白屏', async () => {

@@ -1149,12 +1149,24 @@ select {
 }
 .boardRowMeta { color: var(--faint); font-size: 11px; }
 .boardsMain { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.boardsTitle {
-  flex: 0 0 auto; padding: 6px 10px; color: var(--muted); font-size: 12px;
-  border-bottom: 1px solid var(--border);
+.boardsHead {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  padding: 3px 10px 3px 0; border-bottom: 1px solid var(--border);
 }
-/* 截断/坏板必须显色：只改文案容易被当成普通摘要读过去。 */
+.boardsTitle {
+  flex: 1 1 auto; min-width: 0; padding: 6px 10px; color: var(--muted); font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.boardsHeadBar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.boardsHeadBar button {
+  height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.boardsHeadBar button:disabled { opacity: .45; cursor: default; }
+.boardsHeadBar .primary { border-color: var(--info); background: var(--info); color: #fff; }
+/* 截断/坏板/未保存都必须显色：只改文案容易被当成普通摘要读过去。 */
 .boardsTitle.warn { color: var(--danger); }
+.boardsTitle.dirty { color: #9a6700; font-weight: 600; }
 .boardsGrid { flex: 1 1 auto; min-height: 0; position: relative; }
 .boardsEmpty { padding: 14px 12px; color: var(--faint); font-size: 12px; }
 /* 表格外壳跟编辑器同一套字号/边框，不另起一套视觉。 */
