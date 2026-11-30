@@ -1,21 +1,27 @@
-// 信息板（board）底栏面板的 UI 契约判据（进默认门禁）。
+// 信息板（board）面板的 UI 契约判据（进默认门禁）。
 //
-// 分两层，缺一层都会漏：
+// M118：信息板从编辑器底栏搬到**管理后台页**（它是工作区级资产，不属于任何流程）。
+// 实现也顺势从 main.js 抽成 `src/boards/panel.js`：DOM / ppx / Tabulator 全注入，
+// 所以本判据只跑这一个模块，不再把 5000 行的编辑器灌进沙箱。
+//
+// 分三层，缺一层都会漏：
 //   1. 纯函数层 —— `boardColumns` 把 board.json 的列声明翻成表格配置：
 //      文本/数字对齐、图片占位、**全部 plaintext**（值来自抓取网页，当 HTML 渲染即 XSS）；
-//   2. 接线层 —— 用最小 DOM shim 真跑 main.js：切到信息板 tab 才拉 `rpa.listBoards`，
-//      点列表行拉 `rpa.readBoard`，表格实例收到 columns/rows；坏板、缺控件都有明确提示。
+//   2. 结构层 —— 后台页里信息板面板的容器与样式就位（容器缺一个 = 绑定静默落空）；
+//   3. 接线层 —— 最小 DOM shim + 假 Tabulator 真跑：列表→读板→表格实例收到数据，
+//      新建、保存、保存冲突、截断只读、缺控件降级各一条。
 //
-// 表格控件用替身：main.js 里 `typeof Tabulator === 'undefined'` 时走降级分支，
-// 沙箱注入假构造器后走正常分支——两条路径分别可判，不用真装 Tabulator 也能跑门禁。
+// 另有一条防倒退：**编辑器里不许再留 boards 代码**（两处都能写同一块板，revision 会乱）。
 import fs from 'node:fs'
 import vm from 'node:vm'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const GUI = path.join(ROOT, 'apps/editor/gui')
-const MAIN = path.join(GUI, 'src/main.js')
-const HTML = path.join(GUI, 'index.html')
+const PANEL = path.join(GUI, 'src/boards/panel.js')
+const HTML = path.join(GUI, 'index.html') // 后台页（M118 起 index.html = 后台）
+const EDITOR_HTML = path.join(GUI, 'editor.html')
+const EDITOR_MAIN = path.join(GUI, 'src/main.js')
 const CSS = path.join(GUI, 'src/style.css')
 
 const results = []
@@ -39,11 +45,13 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg)
 }
 
-const mainSrc = fs.readFileSync(MAIN, 'utf8')
+const panelSrc = fs.readFileSync(PANEL, 'utf8')
 const html = fs.readFileSync(HTML, 'utf8')
+const editorHtml = fs.existsSync(EDITOR_HTML) ? fs.readFileSync(EDITOR_HTML, 'utf8') : ''
+const editorMain = fs.existsSync(EDITOR_MAIN) ? fs.readFileSync(EDITOR_MAIN, 'utf8') : ''
 const css = fs.readFileSync(CSS, 'utf8')
 
-// ---- 最小 DOM shim（只实现 main.js 真用到的那几个方法） ----
+// ---- 最小 DOM shim（只实现面板真用到的那几个方法） ----
 class El {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase()
@@ -56,9 +64,7 @@ class El {
     this.textContent = ''
     this.value = ''
     this.hidden = false
-    this.open = false
     this.disabled = false
-    this.style = { setProperty() {} }
     const self = this
     this.classList = {
       add(c) {
@@ -86,16 +92,9 @@ class El {
     this.children = []
     this.append(...nodes)
   }
-  setAttribute(key, value) { this.attributes[key] = value }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
   click() { for (const fn of this.handlers.click || []) fn({ type: 'click' }) }
-  contains(node) {
-    return node === this || (this.children || []).some((child) => child.contains?.(node))
-  }
-  querySelector() { return null }
-  querySelectorAll() { return [] }
   focus() {}
-  scrollIntoView() {}
 }
 function walk(node, out = []) {
   out.push(node)
@@ -105,78 +104,20 @@ function walk(node, out = []) {
 const hasClass = (node, name) => String(node.className).split(/\s+/).includes(name)
 const textOf = (node) => walk(node).map((n) => n.textContent).filter(Boolean).join(' ')
 
-const byId = new Map()
-function make(tag, id, cls, dataset) {
-  const node = new El(tag)
-  if (id) { node.id = id; byId.set(id, node) }
-  if (cls) node.className = cls
-  if (dataset) Object.assign(node.dataset, dataset)
-  return node
-}
-function nodeById(id) {
-  if (!byId.has(id)) byId.set(id, make('div', id, ''))
-  return byId.get(id)
-}
-
-function makeContext({ tabulator = true, calls = [], responses = {} } = {}) {
-  byId.clear()
-  const head = new El('head')
-  const mainHost = new El('main')
-  const dock = make('section', 'bottomDock', 'bottomDock')
-  const tabBar = make('div', '', 'dockTabs')
-  const panelsWrap = make('div', '', 'dockPanels')
-  const tabKeys = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
-  const panelKeys = [...html.matchAll(/data-panel="([a-z]+)"/g)].map((m) => m[1])
-  const dockTabs = []
-  for (const key of tabKeys) {
-    const button = make('button', '', `dockTab${key === 'globals' ? ' active' : ''}`, { tab: key })
-    button.append(make('span', '', ''))
-    tabBar.append(button)
-    dockTabs.push(button)
-  }
-  const dockPanels = []
-  for (const key of panelKeys) {
-    const panel = make('div', '', `dockPanel${key === 'globals' ? ' active' : ''}`, { panel: key })
-    panelsWrap.append(panel)
-    dockPanels.push(panel)
-  }
-  const fold = make('button', '', 'dockFold')
-  fold.textContent = '收起'
-  tabBar.append(fold)
-  dock.append(make('div', 'dockResize', 'dockResize'), tabBar, panelsWrap)
-  mainHost.append(dock)
-  // 面板内部的容器由 main.js 按 id 取；shim 直接预置成 div（真实页面里是 HTML 骨架）。
+function makeContext({ tabulator = true, calls = [], responses = {}, statuses = [] } = {}) {
+  const byId = new Map()
   const buttons = [
     'boardsRefresh', 'boardsNew', 'boardsNewConfirm', 'boardsNewCancel',
     'boardsAddRow', 'boardsDeleteRow', 'boardsSave', 'boardsRevert',
   ]
   const inputs = ['boardsNewId', 'boardsNewColumns']
   const containers = ['boardsNewForm', 'boardsList', 'boardsTitle', 'boardsGrid', 'boardsNote']
-  for (const id of [...buttons, ...inputs, ...containers]) {
+  for (const id of [...buttons, ...inputs, ...containers, 'boardsCount']) {
     const tag = buttons.includes(id) ? 'button' : inputs.includes(id) ? 'input' : 'div'
-    const node = make(tag, id, '')
-    if (tag === 'input') node.value = ''
+    const node = new El(tag)
+    node.id = id
+    byId.set(id, node)
     if (id === 'boardsNewForm') node.hidden = true
-  }
-
-  const docHandlers = {}
-  const doc = {
-    head,
-    createElement: (tag) => new El(tag),
-    querySelector: (sel) => {
-      if (sel === 'main') return mainHost
-      if (sel === 'head') return head
-      if (sel.startsWith('#')) return nodeById(sel.slice(1))
-      if (sel.startsWith('.')) return walk(mainHost).find((n) => hasClass(n, sel.slice(1))) || null
-      return null
-    },
-    querySelectorAll: (sel) =>
-      sel.startsWith('.') ? walk(mainHost).filter((n) => hasClass(n, sel.slice(1))) : [],
-    addEventListener(type, fn) { (docHandlers[type] ||= []).push(fn) },
-    removeEventListener(type, fn) {
-      docHandlers[type] = (docHandlers[type] || []).filter((f) => f !== fn)
-    },
-    activeElement: null,
   }
 
   class FakeGrid {
@@ -203,7 +144,11 @@ function makeContext({ tabulator = true, calls = [], responses = {} } = {}) {
   FakeGrid.instances = []
 
   const sandbox = {
-    document: doc,
+    document: {
+      querySelector: (sel) => (sel.startsWith('#') ? byId.get(sel.slice(1)) || null : null),
+      createElement: (tag) => new El(tag),
+      defaultView: { confirm: () => true },
+    },
     ppx: {
       call: async (name, args) => {
         calls.push({ name, args })
@@ -211,30 +156,33 @@ function makeContext({ tabulator = true, calls = [], responses = {} } = {}) {
           const value = responses[name]
           return typeof value === 'function' ? value(args) : value
         }
-        if (name === 'rpa.bootstrap') {
-          return { commands: [], flows: [], catalogDigest: '', python: '', catalogMs: 0 }
-        }
         return { ok: true }
       },
     },
+    onStatus: (text) => statuses.push(text),
     console,
-    performance: { now: () => 0 },
-    setInterval: () => 0,
-    clearInterval: () => {},
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-    window: { confirm: () => true },
-    CSS: { escape: (s) => s },
-    URL,
     Date, Math, JSON, String, Number, Array, Object, Set, Map, Promise, RegExp, Error,
     FakeGrid,
   }
   if (tabulator) sandbox.Tabulator = FakeGrid
 
-  const src = mainSrc.replace(/^import .*$/gm, '')
   const ctx = vm.createContext(sandbox)
-  vm.runInContext(src, ctx, { filename: 'main.js' })
-  return { ctx, run: (expr) => vm.runInContext(expr, ctx), dockTabs, dockPanels, calls, FakeGrid }
+  // 模块是 ESM；沙箱里当脚本跑，所以剥掉 `export ` 前缀。
+  // 只剥关键字、不改实现：判据跑的就是浏览器里那份代码，不是另一份拷贝。
+  const runnable = panelSrc.replace(/^export\s+/gm, '')
+  vm.runInContext(runnable, ctx, { filename: 'boards/panel.js' })
+  vm.runInContext(
+    'globalThis.panel = createBoardsPanel({ document, ppx, tabulator: globalThis.Tabulator, onStatus })',
+    ctx,
+  )
+  return {
+    ctx,
+    run: (expr) => vm.runInContext(expr, ctx),
+    panel: sandbox.panel,
+    calls,
+    FakeGrid,
+    byId,
+  }
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -274,7 +222,6 @@ check('boardColumns：所有列都走 plaintext，抓来的网页文本当 HTML 
   const { run } = makeContext()
   const cols = run('boardColumns')(BOARD.columns)
   for (const col of cols) {
-    // 图片列是函数（返回固定占位文案），其余必须是 plaintext。
     assert(
       col.formatter === 'plaintext' || typeof col.formatter === 'function',
       `列 ${col.field} 没有 plaintext formatter：${String(col.formatter)}`,
@@ -301,19 +248,40 @@ check('boardColumnsFromText：中英文逗号都认、重名去重、空串回�
   assert(parse('  ,  ').length === 1, '只有分隔符时没回退')
 })
 
+check('boardColumns：编辑器按类型给，editable:false 与结构键一律不可编辑', () => {
+  const { run } = makeContext()
+  const cols = run('boardColumns')([
+    { key: 'a', type: 'text' },
+    { key: 'b', type: 'number' },
+    { key: 'c', type: 'boolean' },
+    { key: 'd', type: 'select', options: ['x', 'y'] },
+    { key: 'e', type: 'image' },
+    { key: 'f', type: 'text', editable: false },
+  ])
+  assert(cols[0].editor === 'input', 'text 列编辑器不对')
+  assert(cols[1].editor === 'number', 'number 列编辑器不对')
+  assert(cols[2].editor === 'tickCross', 'boolean 列编辑器不对')
+  assert(
+    cols[3].editor === 'list' && JSON.stringify(cols[3].editorParams.values) === '["x","y"]',
+    'select 列没把 options 交给编辑器',
+  )
+  assert(!cols[4].editor, 'image 列不该有编辑器')
+  assert(!cols[5].editor, 'editable:false 的列被开放编辑了')
+  assert(!cols[6].editor && !cols[7].editor, '来源/写入时间不该可编辑（溯源字段被手改就没意义）')
+})
+
 // ---------- 2. 结构层 ----------
-check('结构层：信息板 tab/panel 就位，左列表 + 右表格的容器在', () => {
-  assert(html.includes('data-tab="boards"'), '缺信息板 tab')
-  assert(html.includes('data-panel="boards"'), '缺信息板 panel')
-  const panel = html.slice(html.indexOf('data-panel="boards"'), html.indexOf('data-panel="log"'))
+check('结构层：后台页有信息板面板，左列表 + 右表格的容器齐全', () => {
+  const start = html.indexOf('id="panel-boards"')
+  assert(start >= 0, '后台页缺 #panel-boards（信息板入口）')
+  const panel = html.slice(start)
   for (const id of [
     'boardsRefresh', 'boardsNew', 'boardsNewForm', 'boardsNewId', 'boardsNewColumns',
     'boardsNewConfirm', 'boardsNewCancel', 'boardsList', 'boardsTitle', 'boardsGrid',
-    'boardsNote',
+    'boardsNote', 'boardsAddRow', 'boardsDeleteRow', 'boardsSave', 'boardsRevert',
   ]) {
-    assert(panel.includes(`id="${id}"`), `信息板 panel 缺 #${id}`)
+    assert(panel.includes(`id="${id}"`), `信息板面板缺 #${id}`)
   }
-  // 表格容器必须在，main.js 是往它里面挂实例的。
   assert(panel.indexOf('id="boardsGrid"') > panel.indexOf('id="boardsList"'), '表格排在列表之前')
 })
 
@@ -331,27 +299,31 @@ check('样式层：左栏固定宽、表格区独立滚动（不是整页被撑�
   assert(/\.boardsGrid\s*\{[^}]*min-height:\s*0/.test(css), '表格区没给 min-height:0，撑不开滚动')
 })
 
+check('防倒退：编辑器里不再留 boards 代码（两处都能写同一块板，revision 会乱）', () => {
+  assert(editorHtml, 'editor.html 不存在：编辑器入口必须平移到这个文件')
+  assert(!editorHtml.includes('data-tab="boards"'), '编辑器底栏还留着信息板 tab')
+  assert(!editorHtml.includes('data-panel="boards"'), '编辑器底栏还留着信息板 panel')
+  assert(!/id="boardsList"/.test(editorHtml), '编辑器 HTML 里还留着 boards 容器')
+  assert(!/function bindBoardsPanel/.test(editorMain), 'main.js 里还留着 bindBoardsPanel')
+  assert(!/let boardsItems/.test(editorMain), 'main.js 里还留着 boards 状态')
+  assert(!/rpa\.saveBoard/.test(editorMain), 'main.js 里还留着 saveBoard 调用')
+  assert(!/key: 'boards'/.test(editorMain), 'DOCK_TABS 里还留着 boards')
+})
+
 // ---------- 3. 接线层 ----------
-await checkAsync('切到信息板 tab 才拉 listBoards，首屏不多打一次 RPC', async () => {
+await checkAsync('进入面板才拉 listBoards，建面板本身不打 RPC', async () => {
   const calls = []
-  const { dockTabs } = makeContext({
-    calls,
-    responses: { 'rpa.listBoards': { ok: true, boards: [] } },
-  })
-  assert(
-    !calls.some((c) => c.name === 'rpa.listBoards'),
-    'bootstrap 阶段就拉了 listBoards：切 tab 再说，别拖慢启动',
-  )
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
-  await flush()
+  const { panel } = makeContext({ calls, responses: { 'rpa.listBoards': { ok: true, boards: [] } } })
+  assert(!calls.some((c) => c.name === 'rpa.listBoards'), '建面板就拉了 listBoards')
+  await panel.refresh()
   await flush()
   const hit = calls.filter((c) => c.name === 'rpa.listBoards')
-  assert(hit.length === 1, `切 tab 后 listBoards 调了 ${hit.length} 次，应为 1`)
+  assert(hit.length === 1, `refresh 后 listBoards 调了 ${hit.length} 次，应为 1`)
 })
 
 await checkAsync('列表渲染 → 点一行拉 readBoard → 表格实例收到 columns/rows', async () => {
   const calls = []
-  const { dockTabs, FakeGrid } = makeContext({
+  const { panel, FakeGrid, byId } = makeContext({
     calls,
     responses: {
       'rpa.listBoards': {
@@ -364,11 +336,10 @@ await checkAsync('列表渲染 → 点一行拉 readBoard → 表格实例收到
       'rpa.readBoard': { ok: true, board: BOARD, truncated: false, rowTotal: 2 },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
-  await flush()
+  await panel.refresh()
   await flush()
 
-  const list = nodeById('boardsList')
+  const list = byId.get('boardsList')
   const rows = list.children.filter((n) => hasClass(n, 'boardRow'))
   assert(rows.length === 2, `列表应有 2 行，实际 ${rows.length}`)
   assert(textOf(rows[0]).includes('客户台账'), '列表行没显示标题')
@@ -393,25 +364,24 @@ await checkAsync('列表渲染 → 点一行拉 readBoard → 表格实例收到
 
 await checkAsync('新建板：点新建展开表单，填 id 与列名后调 createBoard 并重拉列表', async () => {
   const calls = []
-  const { dockTabs } = makeContext({
+  const { panel, byId } = makeContext({
     calls,
     responses: {
       'rpa.listBoards': { ok: true, boards: [] },
       'rpa.createBoard': { ok: true, board: { id: 'orders', title: 'orders', revision: 0 } },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await panel.refresh()
   await flush()
-  await flush()
-  const form = nodeById('boardsNewForm')
+  const form = byId.get('boardsNewForm')
   assert(form.hidden === true, '表单初始应隐藏')
 
-  nodeById('boardsNew').click()
+  byId.get('boardsNew').click()
   assert(form.hidden === false, '点新建没展开表单')
 
-  nodeById('boardsNewId').value = 'orders'
-  nodeById('boardsNewColumns').value = '订单号，金额'
-  nodeById('boardsNewConfirm').click()
+  byId.get('boardsNewId').value = 'orders'
+  byId.get('boardsNewColumns').value = '订单号，金额'
+  byId.get('boardsNewConfirm').click()
   await flush()
   await flush()
 
@@ -432,7 +402,7 @@ await checkAsync('新建板：点新建展开表单，填 id 与列名后调 cre
 })
 
 await checkAsync('新建失败（重名/非法 id）：表单留在原地并显示错误码', async () => {
-  const { dockTabs } = makeContext({
+  const { panel, byId } = makeContext({
     responses: {
       'rpa.listBoards': { ok: true, boards: [] },
       'rpa.createBoard': {
@@ -442,24 +412,20 @@ await checkAsync('新建失败（重名/非法 id）：表单留在原地并显�
       },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await panel.refresh()
   await flush()
-  await flush()
-  nodeById('boardsNew').click()
-  nodeById('boardsNewId').value = 'orders'
-  nodeById('boardsNewConfirm').click()
+  byId.get('boardsNew').click()
+  byId.get('boardsNewId').value = 'orders'
+  byId.get('boardsNewConfirm').click()
   await flush()
   await flush()
 
-  assert(nodeById('boardsNewForm').hidden === false, '失败却把表单收了，用户得重填一遍')
-  assert(
-    textOf(nodeById('boardsNote')).includes('INVALID_INPUT'),
-    '失败没在状态位显示错误码',
-  )
+  assert(byId.get('boardsNewForm').hidden === false, '失败却把表单收了，用户得重填一遍')
+  assert(textOf(byId.get('boardsNote')).includes('INVALID_INPUT'), '失败没在状态位显示错误码')
 })
 
 await checkAsync('坏板：列表里标出来、点了给出错误文案，而不是整栏白屏', async () => {
-  const { dockTabs, FakeGrid } = makeContext({
+  const { panel, FakeGrid, byId } = makeContext({
     responses: {
       'rpa.listBoards': {
         ok: true,
@@ -468,19 +434,18 @@ await checkAsync('坏板：列表里标出来、点了给出错误文案，而�
       'rpa.readBoard': { ok: false, code: 'BOARD_CORRUPT', error: 'board broken is not valid JSON' },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await panel.refresh()
   await flush()
-  await flush()
-  const row = nodeById('boardsList').children.find((n) => hasClass(n, 'boardRow'))
+  const row = byId.get('boardsList').children.find((n) => hasClass(n, 'boardRow'))
   assert(row && hasClass(row, 'error'), '坏板行没标 error')
   assert(textOf(row).includes('读取失败'), '坏板行没写明读取失败')
   assert(FakeGrid.instances.length === 0, '坏板不该建表格实例')
-  assert(textOf(nodeById('boardsGrid')).includes('BOARD_CORRUPT'), '表格区没显示错误码')
-  assert(textOf(nodeById('boardsNote')).includes('BOARD_CORRUPT'), '状态位没显示错误码')
+  assert(textOf(byId.get('boardsGrid')).includes('BOARD_CORRUPT'), '表格区没显示错误码')
+  assert(textOf(byId.get('boardsNote')).includes('BOARD_CORRUPT'), '状态位没显示错误码')
 })
 
 await checkAsync('截断：行数超限时标题栏写明「只显示前 N 行」', async () => {
-  const { dockTabs } = makeContext({
+  const { panel, byId } = makeContext({
     responses: {
       'rpa.listBoards': {
         ok: true,
@@ -494,41 +459,20 @@ await checkAsync('截断：行数超限时标题栏写明「只显示前 N 行�
       },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await panel.refresh()
   await flush()
-  await flush()
-  const title = nodeById('boardsTitle')
+  const title = byId.get('boardsTitle')
   assert(textOf(title).includes('8000 行'), '标题没给总行数')
   assert(textOf(title).includes('只显示前 2 行'), '截断没写在脸上')
   assert(hasClass(title, 'warn'), '截断状态没显色')
 })
 
-check('boardColumns：编辑器按类型给，editable:false 与结构键一律不可编辑', () => {
-  const { run } = makeContext()
-  const cols = run('boardColumns')([
-    { key: 'a', type: 'text' },
-    { key: 'b', type: 'number' },
-    { key: 'c', type: 'boolean' },
-    { key: 'd', type: 'select', options: ['x', 'y'] },
-    { key: 'e', type: 'image' },
-    { key: 'f', type: 'text', editable: false },
-  ])
-  assert(cols[0].editor === 'input', 'text 列编辑器不对')
-  assert(cols[1].editor === 'number', 'number 列编辑器不对')
-  assert(cols[2].editor === 'tickCross', 'boolean 列编辑器不对')
-  assert(
-    cols[3].editor === 'list' && JSON.stringify(cols[3].editorParams.values) === '["x","y"]',
-    'select 列没把 options 交给编辑器',
-  )
-  assert(!cols[4].editor, 'image 列不该有编辑器')
-  assert(!cols[5].editor, 'editable:false 的列被开放编辑了')
-  assert(!cols[6].editor && !cols[7].editor, '来源/写入时间不该可编辑（溯源字段被手改就没意义）')
-})
-
 await checkAsync('保存：带上界面读到的 revision，成功后版本号跟着更新', async () => {
   const calls = []
-  const { dockTabs, FakeGrid } = makeContext({
+  const statuses = []
+  const { panel, FakeGrid, byId } = makeContext({
     calls,
+    statuses,
     responses: {
       'rpa.listBoards': {
         ok: true,
@@ -538,35 +482,34 @@ await checkAsync('保存：带上界面读到的 revision，成功后版本号�
       'rpa.saveBoard': { ok: true, rowCount: 3, revision: 8 },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
-  await flush()
+  await panel.refresh()
   await flush()
   const grid = FakeGrid.instances[0]
-  assert(nodeById('boardsSave').disabled === true, '没改就允许保存了')
+  assert(byId.get('boardsSave').disabled === true, '没改就允许保存了')
+  assert(panel.isDirty() === false, '没改就标脏')
 
   grid.emit('cellEdited', {})
-  assert(nodeById('boardsSave').disabled === false, '改过之后保存按钮还是灰的')
+  assert(byId.get('boardsSave').disabled === false, '改过之后保存按钮还是灰的')
+  assert(panel.isDirty() === true, '改过之后 isDirty 没亮（切页守卫要靠它）')
 
   grid.addRow({ name: '王五' })
-  nodeById('boardsSave').click()
+  byId.get('boardsSave').click()
   await flush()
   await flush()
 
   const saved = calls.filter((c) => c.name === 'rpa.saveBoard')
   assert(saved.length === 1, `saveBoard 调了 ${saved.length} 次`)
   assert(saved[0].args.board_id === 'customer', 'board_id 不对')
-  assert(
-    saved[0].args.base_revision === 7,
-    `base_revision 应为 7，实际 ${saved[0].args.base_revision}`,
-  )
+  assert(saved[0].args.base_revision === 7, `base_revision 应为 7，实际 ${saved[0].args.base_revision}`)
   assert(saved[0].args.rows.length === 3, `rows 应带 3 行，实际 ${saved[0].args.rows.length}`)
-  assert(nodeById('boardsSave').disabled === true, '保存成功后按钮没变灰')
-  assert(textOf(nodeById('boardsTitle')).includes('r8'), '标题没更新到新版本号')
+  assert(byId.get('boardsSave').disabled === true, '保存成功后按钮没变灰')
+  assert(textOf(byId.get('boardsTitle')).includes('r8'), '标题没更新到新版本号')
+  assert(statuses.some((s) => s.includes('r8')), '保存成功没回吐状态简报')
 })
 
 await checkAsync('保存冲突：报 BOARD_CONFLICT 并说清两边版本，不静默覆盖、不丢本地编辑', async () => {
   const calls = []
-  const { dockTabs, FakeGrid } = makeContext({
+  const { panel, FakeGrid, byId } = makeContext({
     calls,
     responses: {
       'rpa.listBoards': {
@@ -583,22 +526,21 @@ await checkAsync('保存冲突：报 BOARD_CONFLICT 并说清两边版本，不�
       },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
-  await flush()
+  await panel.refresh()
   await flush()
   const grid = FakeGrid.instances[0]
   grid.emit('cellEdited', {})
-  nodeById('boardsSave').click()
+  byId.get('boardsSave').click()
   await flush()
   await flush()
 
-  const note = textOf(nodeById('boardsNote'))
+  const note = textOf(byId.get('boardsNote'))
   assert(note.includes('BOARD_CONFLICT'), '没报冲突码')
   assert(note.includes('r11') && note.includes('r7'), `冲突提示没说清两边版本：${note}`)
-  assert(nodeById('boardsSave').disabled === false, '冲突后本地编辑被丢弃（按钮变灰）')
+  assert(byId.get('boardsSave').disabled === false, '冲突后本地编辑被丢弃（按钮变灰）')
 
   // 再点一次仍带 7：界面没把 revision 偷偷改成磁盘那版（那样第二次就"成功"覆盖了）
-  nodeById('boardsSave').click()
+  byId.get('boardsSave').click()
   await flush()
   await flush()
   const again = calls.filter((c) => c.name === 'rpa.saveBoard')
@@ -607,7 +549,7 @@ await checkAsync('保存冲突：报 BOARD_CONFLICT 并说清两边版本，不�
 })
 
 await checkAsync('截断的板只读：保存/加行/删行都禁用（保存会删掉没显示的那一半）', async () => {
-  const { dockTabs, FakeGrid } = makeContext({
+  const { panel, FakeGrid, byId } = makeContext({
     responses: {
       'rpa.listBoards': {
         ok: true,
@@ -621,18 +563,17 @@ await checkAsync('截断的板只读：保存/加行/删行都禁用（保存会
       },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
+  await panel.refresh()
   await flush()
-  await flush()
-  assert(nodeById('boardsSave').disabled === true, '截断的板还能保存')
-  assert(nodeById('boardsAddRow').disabled === true, '截断的板还能加行')
+  assert(byId.get('boardsSave').disabled === true, '截断的板还能保存')
+  assert(byId.get('boardsAddRow').disabled === true, '截断的板还能加行')
   const grid = FakeGrid.instances[0]
   grid.emit('cellEdited', {})
-  assert(nodeById('boardsSave').disabled === true, '截断板改过之后保存按钮亮了')
+  assert(byId.get('boardsSave').disabled === true, '截断板改过之后保存按钮亮了')
 })
 
 await checkAsync('表格控件缺失：给明确提示，不留白屏', async () => {
-  const { dockTabs, FakeGrid } = makeContext({
+  const { panel, FakeGrid, byId } = makeContext({
     tabulator: false,
     responses: {
       'rpa.listBoards': {
@@ -642,11 +583,10 @@ await checkAsync('表格控件缺失：给明确提示，不留白屏', async ()
       'rpa.readBoard': { ok: true, board: BOARD, truncated: false, rowTotal: 2 },
     },
   })
-  dockTabs.find((t) => t.dataset.tab === 'boards').click()
-  await flush()
+  await panel.refresh()
   await flush()
   assert(FakeGrid.instances.length === 0, '没有控件却建了实例')
-  assert(textOf(nodeById('boardsGrid')).includes('表格控件未加载'), '缺控件时表格区是空的')
+  assert(textOf(byId.get('boardsGrid')).includes('表格控件未加载'), '缺控件时表格区是空的')
 })
 
 // ---------- 输出 ----------

@@ -1,7 +1,7 @@
 // 编辑器底栏（元素资产 / 图像资产 / 全局参数 / 运行日志）的 UI 契约判据（进默认门禁）。
 //
 // 分两层，缺一层都会漏：
-//   1. 结构层 —— index.html 里四个模块各就各位、id 齐全、版式在 style.css 里，
+//   1. 结构层 —— editor.html 里四个模块各就各位、id 齐全、版式在 style.css 里，
 //      且 HTML 的 tab/panel key 与 main.js 的 DOCK_TABS 不漂移；
 //   2. 行为层 —— 用带父子关系的 DOM shim **真跑 main.js 的绑定**，再驱动 tab、
 //      折叠、全局参数增删改与保存 RPC。只扫源码证明不了「结构在但点不着」。
@@ -14,7 +14,7 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..')
 const GUI = path.join(ROOT, 'apps/editor/gui')
 const MAIN = path.join(GUI, 'src/main.js')
-const HTML = path.join(GUI, 'index.html')
+const HTML = path.join(GUI, 'editor.html')
 const CSS = path.join(GUI, 'src/style.css')
 
 const results = []
@@ -102,7 +102,7 @@ function walk(node, out = []) {
 }
 const hasClass = (node, name) => String(node.className).split(/\s+/).includes(name)
 
-// ---- 按 index.html 的形状预置 DOM（真实浏览器里由 HTML 解析器生成） ----
+// ---- 按 editor.html 的形状预置 DOM（真实浏览器里由 HTML 解析器生成） ----
 const byId = new Map()
 function make(tag, id, cls, dataset) {
   const node = new El(tag)
@@ -122,7 +122,7 @@ const dock = make('section', 'bottomDock', 'bottomDock')
 const tabBar = make('div', '', 'dockTabs')
 const panelsWrap = make('div', '', 'dockPanels')
 const labels = { elements: '元素资产', images: '图像资产', globals: '全局参数', log: '运行日志' }
-// shim 的 key **从 index.html 解析**，不手写一份：否则 HTML 改了 key 时动态判据
+// shim 的 key **从 editor.html 解析**，不手写一份：否则 HTML 改了 key 时动态判据
 // 还在跑旧的替身结构，静态层会红而行为层假装没事（判据覆盖不到用户走的那条路）。
 const htmlTabKeys = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
 const htmlPanelKeys = [...html.matchAll(/data-panel="([a-z]+)"/g)].map((m) => m[1])
@@ -237,19 +237,18 @@ vm.runInContext(src, ctx, { filename: 'main.js' })
 const run = (expr) => vm.runInContext(expr, ctx)
 
 // ---------- 1. 结构层 ----------
-check('index.html 里五个模块各就各位，折叠面板都搬进底栏', () => {
-  assert(html.includes('id="bottomDock"'), 'index.html 没有底栏')
+check('editor.html 里四个模块各就各位，折叠面板都搬进底栏', () => {
+  assert(html.includes('id="bottomDock"'), 'editor.html 没有底栏')
   // 期望集是设计规格，不能从 HTML 自己解析出来的 key 反查 HTML（那样恒绿）。
-  for (const key of ['elements', 'images', 'globals', 'boards', 'log']) {
+  for (const key of ['elements', 'images', 'globals', 'log']) {
     assert(html.includes(`data-tab="${key}"`), `缺 ${key} tab`)
     assert(html.includes(`data-panel="${key}"`), `缺 ${key} panel`)
   }
   for (const id of [
     'elemBox', 'elemBody', 'elemCount', 'runBox', 'runLog', 'runTitle',
     'globalsRows', 'globalsAdd', 'globalsSave', 'globalsRevert', 'globalsNote', 'globalsCount',
-    'boardsList', 'boardsGrid', 'boardsTitle', 'boardsRefresh', 'boardsNote', 'boardsCount',
   ]) {
-    assert(html.includes(`id="${id}"`), `index.html 缺 #${id}`)
+    assert(html.includes(`id="${id}"`), `editor.html 缺 #${id}`)
   }
   const dockPart = html.slice(html.indexOf('id="bottomDock"'))
   for (const id of ['elemBox', 'runBox']) {
@@ -267,7 +266,7 @@ check('HTML 的 tab/panel key 与 main.js 的 DOCK_TABS 不漂移', () => {
   assert(block, 'main.js 里找不到 DOCK_TABS 定义块')
   const jsKeys = [...block[1].matchAll(/key: '([a-z]+)'/g)].map((m) => m[1])
   // 顺序也是规格：写死期望集（不数长度，也不拿 HTML 反查），加 tab 时这里同步。
-  const expected = ['elements', 'images', 'globals', 'boards', 'log']
+  const expected = ['elements', 'images', 'globals', 'log']
   assert(
     JSON.stringify(jsKeys) === JSON.stringify(expected),
     `DOCK_TABS 是 ${jsKeys.join('/')}，应为 ${expected.join('/')}`,
@@ -294,7 +293,7 @@ check('版式在 style.css，main.js 不再运行时注入样式或 DOM', () => 
 })
 
 // ---------- 2. 行为层 ----------
-check('真跑绑定：五个 tab / panel 都接上，默认展示全局参数', () => {
+check('真跑绑定：四个 tab / panel 都接上，默认展示全局参数', () => {
   assert(run('Object.keys(dockTabs).length') === run('DOCK_TABS.length'), 'dockTabs 没绑满')
   assert(run('Object.keys(dockPanels).length') === run('DOCK_TABS.length'), 'dockPanels 没绑满')
   assert(run('dockActive') === 'globals', '默认 tab 不是全局参数')
@@ -460,7 +459,7 @@ check('运行日志：首轮「尝试开始」不重复画，重试的第 2 次�
 check('M94 底栏默认高随视口给足，顶边拖拽真改高度、折叠时不拖', () => {
   assert(css.includes('height: clamp(300px, 34vh, 440px)'), '底栏默认高还是钉死的 228px')
   assert(css.includes('.dockResize {'), 'style.css 没有拖拽条样式')
-  assert(html.includes('id="dockResize"'), 'index.html 缺 #dockResize')
+  assert(html.includes('id="dockResize"'), 'editor.html 缺 #dockResize')
   assert(mainSrc.includes('\n  bindDockResize()\n'), 'main.js 没在 bindBottomDock 里接拖拽')
   const grip = byId.get('dockResize')
   assert(grip && grip.parent === dock, 'shim 里拖拽条没挂在底栏')

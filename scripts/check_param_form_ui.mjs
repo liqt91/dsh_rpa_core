@@ -20,7 +20,7 @@ import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const MAIN = path.join(ROOT, 'apps/editor/gui/src/main.js')
-const HTML = path.join(ROOT, 'apps/editor/gui/index.html')
+const HTML = path.join(ROOT, 'apps/editor/gui/editor.html')
 const CSS = path.join(ROOT, 'apps/editor/gui/src/style.css')
 const mainSrc = fs.readFileSync(MAIN, 'utf8')
 
@@ -394,6 +394,13 @@ check('行为层：标签删光自动撤销 fx 态（与后端 _clean_expr_modes
     !run('exprModes["msg"]'),
     '标签删光后 fx 态还留着（下次打开面板会显示「fx 开着」而字段里没有变量）',
   )
+})
+
+check('语法层：中文变量名能被 fx 识别为标签，数字开头仍不算', () => {
+  assert(run('hasTags("值=[测试变量]")') === true, '中文 fx 标签没被识别，保存后会被当字面文本')
+  assert(run('hasTags("值=[测试变量.字段]")') === true, '中文变量的子路径引用没被识别')
+  assert(run('hasTags("值=[1变量]")') === false, '数字开头的标识符不该被识别为标签')
+  assert(run('hasTags("div[title]")') === true, 'title 是合法 ASCII 标识符（是否 fx 由模式决定）')
 })
 
 // ---------- 3. 提交层 ----------
@@ -826,7 +833,7 @@ check('结构层：右栏已退役，参数区挂在浮层里（不是 body 直�
   assert(!/<aside[^>]*id="right"/.test(html), '右栏 aside 还在')
 
   const at = html.indexOf('id="nodeFloat"')
-  assert(at > -1, 'index.html 里没有 #nodeFloat')
+  assert(at > -1, 'editor.html 里没有 #nodeFloat')
   const close = html.indexOf('</section>', at)
   assert(close > at, '#nodeFloat 没有收尾的 </section>')
   const block = html.slice(at, close)

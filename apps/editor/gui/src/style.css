@@ -1180,3 +1180,75 @@ select {
 .boardsGrid .tabulator .tabulator-header { background: var(--sunken); border-bottom: 1px solid var(--border); }
 .boardsGrid .tabulator .tabulator-row { background: var(--surface); color: var(--text); }
 .boardsGrid .tabulator .tabulator-row.tabulator-row-even { background: var(--sunken); }
+
+/* ---- 管理后台（M118，ADR 0024）------------------------------------------
+ * 与编辑器共用变量与按钮风格，但版式是「左导航 + 右内容」，不是编辑器那套 grid。
+ * 后台页是默认入口（index.html），编辑器在 editor.html。
+ */
+#console { display: flex; height: 100vh; min-height: 0; }
+#consoleNav {
+  flex: 0 0 200px; display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.consoleBrand { padding: 16px 16px 12px; font-weight: 600; font-size: 14px; }
+.consoleMenu { display: flex; flex-direction: column; padding: 0 8px; gap: 2px; }
+.consoleNavItem {
+  text-align: left; padding: 9px 10px; border: 1px solid transparent; border-radius: 6px;
+  background: none; color: var(--text); font: inherit; cursor: pointer;
+}
+.consoleNavItem:hover { background: var(--hover); }
+.consoleNavItem.active { background: var(--selected); border-color: var(--info); }
+.consoleNavItem .count { color: var(--faint); font-size: 11px; }
+#consoleNav .consoleFoot {
+  margin-top: auto; padding: 10px 12px; border-top: 1px solid var(--border);
+}
+/* 工作区路径可能很长，截断显示、全文进 title（console.js 里两个都写）。 */
+.consoleWorkspace {
+  display: block; color: var(--faint); font-size: 11px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+#consoleMain { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.consolePanel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; }
+.consolePanel.active { display: flex; }
+.consoleHead {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 12px;
+  padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.consoleHead h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.consoleHeadBar { margin-left: auto; display: flex; gap: 6px; }
+.consoleHeadBar button {
+  padding: 4px 12px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.consoleHeadBar button:hover { background: var(--hover); }
+.consoleHeadBar button:disabled { opacity: .45; cursor: default; }
+.consoleHeadBar .primary { border-color: var(--info); background: var(--info); color: #fff; }
+.consoleNotice {
+  flex: 0 0 auto; padding: 8px 18px; color: var(--muted); font-size: 12px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.consoleNotice code { background: var(--sunken); padding: 0 4px; border-radius: 3px; }
+.consoleBody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 18px; }
+.consoleEmpty { color: var(--muted); font-size: 12.5px; line-height: 1.9; }
+/* 信息板要占满内容区：padding 交给面板内部的栏间距，表格才能顶到底。 */
+.consoleBody.boardsBody { padding: 0; display: flex; min-height: 0; }
+.consoleBody.boardsBody .boardsPanel { flex: 1 1 auto; }
+/* 后台页的信息板不再受 dock 高度限制，状态条移到面板底部通栏。 */
+.consoleFootBar {
+  flex: 0 0 auto; padding: 6px 14px; border-top: 1px solid var(--border);
+  background: var(--surface); min-height: 28px;
+}
+.consoleStatus {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  padding: 7px 16px; border-radius: 6px; background: var(--text); color: #fff;
+  font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s;
+}
+.consoleStatus.show { opacity: .92; }
+
+/* 编辑器顶栏的「← 返回工作台」（editor.html）。相对链接 ./，打包态 file:// 也能回。 */
+.backLink {
+  color: var(--muted); text-decoration: none; font-size: 12px;
+  padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; flex: 0 0 auto;
+}
+.backLink:hover { background: var(--hover); color: var(--text); }

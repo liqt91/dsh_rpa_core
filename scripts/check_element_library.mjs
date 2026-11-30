@@ -13,7 +13,7 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..')
 const GUI = path.join(ROOT, 'apps/editor/gui')
 const MAIN = path.join(GUI, 'src/main.js')
-const HTML = path.join(GUI, 'index.html')
+const HTML = path.join(GUI, 'editor.html')
 const CSS = path.join(GUI, 'src/style.css')
 
 const results = []
@@ -116,7 +116,7 @@ function nodeById(id) {
   return registry.get(id)
 }
 
-// ---- 按 index.html 的形状预置 dock；key 从 HTML 解析，手写一份会恒绿 ----
+// ---- 按 editor.html 的形状预置 dock；key 从 HTML 解析，手写一份会恒绿 ----
 const TAB_KEYS = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
 const PANEL_KEYS = [...html.matchAll(/data-panel="([a-z]+)"/g)].map((m) => m[1])
 
@@ -332,7 +332,7 @@ check('结构层：捕获元素在搜索行、按图捕获独占图像资产 tab
   assert(JSON.stringify(imgButtons) === JSON.stringify(['elemCaptureImage']),
     `图像资产 tab 按钮：${imgButtons}`)
   assert(imagesPanel.includes('图像资产列表暂未开放'), '图像资产 tab 没占位')
-  for (const key of ['elements', 'images', 'globals', 'boards', 'log']) {
+  for (const key of ['elements', 'images', 'globals', 'log']) {
     assert(html.includes(`data-tab="${key}"`) && html.includes(`data-panel="${key}"`), `缺 ${key} tab/panel`)
   }
 })
@@ -668,7 +668,7 @@ check('契约层：P2 管理 RPC 与树渲染函数都真接线', () => {
   ]) {
     assert(mainSrc.includes(needle), `main.js 缺 ${needle}`)
   }
-  assert(html.includes('id="elemLibLayer"'), 'index.html 缺动态菜单宿主')
+  assert(html.includes('id="elemLibLayer"'), 'editor.html 缺动态菜单宿主')
   for (const needle of ['.elemGroupRow {', '.libMenu, .libPrompt {', '.libBatchBar {', '.elemPick {']) {
     assert(css.includes(needle), `style.css 缺 ${needle}`)
   }

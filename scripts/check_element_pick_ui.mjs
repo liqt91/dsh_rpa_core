@@ -13,7 +13,7 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..')
 const GUI = path.join(ROOT, 'apps/editor/gui')
 const MAIN = path.join(GUI, 'src/main.js')
-const HTML = path.join(GUI, 'index.html')
+const HTML = path.join(GUI, 'editor.html')
 const CSS = path.join(GUI, 'src/style.css')
 const API = path.join(ROOT, 'apps/editor/api/api.py')
 const EDIT_DIALOG = path.join(ROOT, 'src/rpa_core/capture_kit/edit_dialog.py')
@@ -47,9 +47,9 @@ const apiSrc = fs.readFileSync(API, 'utf8')
 const editDialogSrc = fs.readFileSync(EDIT_DIALOG, 'utf8')
 const selectorTreeSrc = fs.readFileSync(SELECTOR_TREE, 'utf8')
 const BANNED = ['capture', 'browser', 'desktop', 'serve', 'session', 'UIA', '扩展']
-// dock 的 tab/panel key 只有 index.html 一个事实源（替身手写一份会在新增 tab 时静默失联）。
+// dock 的 tab/panel key 只有 editor.html 一个事实源（替身手写一份会在新增 tab 时静默失联）。
 const DOCK_TAB_KEYS = [...html.matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1])
-if (!DOCK_TAB_KEYS.length) throw new Error('index.html 里没解析到 dock tab：替身会整片失联')
+if (!DOCK_TAB_KEYS.length) throw new Error('editor.html 里没解析到 dock tab：替身会整片失联')
 
 // ---------- 1. 文案表 ----------
 function objectLiteral(src, marker) {
@@ -134,9 +134,9 @@ check('样式层：引用下拉不吃 checkbox 的 15px 规则', () => {
   assert(px(ruleBlock('.elemPick {'), 'width') === 15, '资产行 checkbox 的 15px 规则被误删')
 })
 
-// ---------- 3. 结构层（index.html） ----------
+// ---------- 3. 结构层（editor.html） ----------
 check('结构层：捕获元素在元素面板，按图捕获只在图像资产 tab', () => {
-  assert(html.includes('id="elemCapture"'), 'index.html 缺捕获按钮')
+  assert(html.includes('id="elemCapture"'), 'editor.html 缺捕获按钮')
   for (const gone of [
     'elemNewName', 'elemNewWhere', 'elemNewCapture', 'elemNewSelector',
     'elemNewWrite', 'elemNewNote',
@@ -247,7 +247,7 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
   registry.clear()
   const timers = []
   const calls = []
-  // ★ tab/panel 的 key 从 index.html 解析，不手写：`bindBottomDock` 有「数量不对就
+  // ★ tab/panel 的 key 从 editor.html 解析，不手写：`bindBottomDock` 有「数量不对就
   //   整段 return」的守卫，手写一份会在新增 dock tab 时静默失联——判据不红，但所有
   //   渲染层用例集体「点完没反应」（M117 加 boards tab 时真踩过）。
   const dockTabs = DOCK_TAB_KEYS.map((key) => {
@@ -334,7 +334,7 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
      cards = [{ id: 'n1', no: 3 }, { id: 'n2', no: 5 }]`,
     ctx,
   )
-  // index.html 里 #elemDialog 起始就是 hidden（编辑框只在需要时才打开），
+  // editor.html 里 #elemDialog 起始就是 hidden（编辑框只在需要时才打开），
   // shim 要如实反映，否则「没弹框」的断言会撞在 El 的默认 hidden=false 上。
   nodeById('elemDialog').hidden = true
   return { ctx, timers, calls, api: vm.runInContext('globalThis.__api', ctx) }

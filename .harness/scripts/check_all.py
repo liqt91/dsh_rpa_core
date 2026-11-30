@@ -89,17 +89,21 @@ PURE_FUNCTION_SCRIPTS = (
     # 元素捕获 UI 判据（M68）：文案禁词 / 样式命中区 / 结构单按钮 /
     # 最小 DOM shim 真跑「点一下→弹编辑框→确认才入库→取消就丢弃→详情改名」。
     "check_element_pick_ui.mjs",
-    # 编辑器底栏（元素资产 / 全局参数 / 运行日志）：ADR 0022-R3 后 DOM 在 index.html、
+    # 编辑器底栏（元素资产 / 全局参数 / 运行日志）：ADR 0022-R3 后 DOM 在 editor.html（M118 起 index.html 是后台）、
     # 版式在 style.css、行为在 main.js；只读源码证明不了三个 tab 真挂上去、
     # 原 details 真搬过去、全局参数真能保存 ⇒ 用最小 DOM shim 真跑一遍绑定与保存。
     "check_editor_bottom_dock.mjs",
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",
-    # 信息板（board）底栏面板（M117-S2）：列声明→表格配置的纯函数（含 plaintext 防 XSS）
+    # 信息板（board）面板（M117-S2/S3，M118 起住管理后台）：列声明→表格配置的纯函数
     # + 切 tab 才拉 listBoards / 点行拉 readBoard 的接线。表格控件用替身，
     # 缺控件时的降级提示也要可判——「控件没加载就白屏」是最难查的一类静默失败。
     "check_board_panel.mjs",
+    # 管理后台骨架（M118-S1）：入口拓扑（index=后台 / editor=编辑器）+ vite 双入口产物 +
+    # 导航↔面板一一对应 + 定时任务「关窗即停」提示 + 切页前的脏数据拦截。
+    # 这条和 board_panel 分开：board_panel 管面板内部行为，这条管「页面在不在、跳不跳得通」。
+    "check_console_shell.mjs",
     # 捕获高亮框几何（content.js）：框线带必须整条落在元素**之外**、且碰不到指针
     # ±2px 热区（M41「框要躲着鼠标」）。同样是「只在浏览器里跑」的几何——Python
     # 侧读源码只能证明写了 `left - OVERLAY_OUTSET`，证明不了算出来的带落在哪。

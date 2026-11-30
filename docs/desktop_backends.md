@@ -272,7 +272,7 @@ M77/M80 解决了「图像元素怎么产生」，M82 补的是「产生之后�
 所以图像点击永远是合成鼠标，退让会写进证据的 `note`；`simulateHuman=false` 与
 `clickPosition=random` 仍互斥（与 UIA 路径同一条口径）。
 
-**宿主入口**：PPX 工作台的「按图捕获」（`apps/editor/gui/index.html`）
+**宿主入口**：PPX 工作台的「按图捕获」（`apps/editor/gui/editor.html`，M118 起 index.html 是管理后台）
 已经接通 `rpa.startCapture(image=true)` → `build_hybrid_session(image=...)` →
 `DesktopCaptureSession(hover=True, image=True)`。M82 当时写的「PPX 编辑窗口不在本仓」
 是错的——`Grep` 默认跳过 `.harness/` 隐藏目录，那次搜索没看到消费者。
