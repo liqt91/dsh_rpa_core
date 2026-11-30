@@ -213,7 +213,9 @@ def _top_keys(body: str) -> list[str] | None:
         return keys
 
 
-def _js_calls(text: str, callee: str = "ppx.call(") -> list[tuple[int, str | None, list[str] | None]]:
+def _js_calls(
+    text: str, callee: str = "ppx.call("
+) -> list[tuple[int, str | None, list[str] | None]]:
     """(行号, 字面量方法|None, 字面量顶层键|None)。动态方法/参数为 None。"""
     out: list[tuple[int, str | None, list[str] | None]] = []
     i = 0
@@ -306,7 +308,8 @@ def main() -> int:
     print(
         f"RPC WIRE CHECK PASSED（api.py 注册 {len(signatures)} 个方法；"
         f"main.js 字面量调用校验 {checked} 处、宿主方法 {host_only} 处、"
-        f"xhs 校验 {xhs_checked} 处、动态方法/参数跳过 {len(skipped_dynamic)} 处：行 {skipped_dynamic}）"
+        f"xhs 校验 {xhs_checked} 处、动态方法/参数跳过 {len(skipped_dynamic)} 处："
+        f"行 {skipped_dynamic}）"
     )
     return 0
 

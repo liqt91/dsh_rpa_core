@@ -1006,7 +1006,9 @@ def extension_status(
         registry = _read_external_registry_entry_status(browser, effective_id)
         profiles: list[dict] = []
         unpacked_profiles: list[dict] = []
-        target_unpacked = str(extension_dir.resolve()).lower() if extension_dir is not None else None
+        target_unpacked = (
+            str(extension_dir.resolve()).lower() if extension_dir is not None else None
+        )
         for user_data in browser_user_data_dirs(browser):
             if not user_data.is_dir():
                 continue
@@ -1037,7 +1039,11 @@ def extension_status(
                                 "uninstall_blocked": blocked,
                             }
                         )
-                if target_unpacked is not None and extension_dir is not None and extension_dir.is_dir():
+                if (
+                    target_unpacked is not None
+                    and extension_dir is not None
+                    and extension_dir.is_dir()
+                ):
                     matched = [
                         record
                         for record in all_settings.values()

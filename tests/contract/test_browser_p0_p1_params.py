@@ -56,7 +56,16 @@ class _StubExt:
             return self._handler("cdp.upload", payload)
         return {"matchedCount": 1, "result": {"fileCount": len(files)}}
 
-    def cdp_handle_dialog(self, tab_id, *, action="accept", prompt_text=None, timeout_ms=10000, timeout_seconds=30, target_host=None):
+    def cdp_handle_dialog(
+        self,
+        tab_id,
+        *,
+        action="accept",
+        prompt_text=None,
+        timeout_ms=10000,
+        timeout_seconds=30,
+        target_host=None,
+    ):
         payload = {"tabId": tab_id, "action": action, "timeoutMs": timeout_ms}
         if prompt_text is not None:
             payload["promptText"] = prompt_text
@@ -67,28 +76,66 @@ class _StubExt:
                 return res
         return {"handled": True, "message": "prompt ok", "dialogType": "prompt"}
 
-    def network_start(self, tab_id, *, url="", use_wildcard=False, resource_type="All", max_entries=200, timeout_seconds=30, target_host=None):
+    def network_start(
+        self,
+        tab_id,
+        *,
+        url="",
+        use_wildcard=False,
+        resource_type="All",
+        max_entries=200,
+        timeout_seconds=30,
+        target_host=None,
+    ):
         payload = {
-            "tabId": tab_id, "url": url, "useWildcard": use_wildcard,
-            "resourceType": resource_type, "maxEntries": max_entries,
+            "tabId": tab_id,
+            "url": url,
+            "useWildcard": use_wildcard,
+            "resourceType": resource_type,
+            "maxEntries": max_entries,
         }
         self.calls.append(("network.start", payload))
         return {"monitoring": True}
 
-    def network_get_responses(self, tab_id, *, url="", use_wildcard=False, resource_type="All", clear_after_read=False, timeout_seconds=30, target_host=None):
+    def network_get_responses(
+        self,
+        tab_id,
+        *,
+        url="",
+        use_wildcard=False,
+        resource_type="All",
+        clear_after_read=False,
+        timeout_seconds=30,
+        target_host=None,
+    ):
         payload = {
-            "tabId": tab_id, "url": url, "useWildcard": use_wildcard,
-            "resourceType": resource_type, "clearAfterRead": clear_after_read,
+            "tabId": tab_id,
+            "url": url,
+            "useWildcard": use_wildcard,
+            "resourceType": resource_type,
+            "clearAfterRead": clear_after_read,
         }
         self.calls.append(("network.getResponses", payload))
-        return {"responses": [{"url": "https://api.test/data", "status": 200, "body": "{}"}], "count": 1}
+        return {
+            "responses": [{"url": "https://api.test/data", "status": 200, "body": "{}"}],
+            "count": 1,
+        }
 
     def network_stop(self, tab_id, *, timeout_seconds=30, target_host=None):
         payload = {"tabId": tab_id}
         self.calls.append(("network.stop", payload))
         return {"stopped": True}
 
-    def downloads_save(self, tab_id, *, url=None, selector=None, timeout_ms=60000, timeout_seconds=60, target_host=None):
+    def downloads_save(
+        self,
+        tab_id,
+        *,
+        url=None,
+        selector=None,
+        timeout_ms=60000,
+        timeout_seconds=60,
+        target_host=None,
+    ):
         payload = {"tabId": tab_id, "timeoutMs": timeout_ms}
         if url:
             payload["url"] = url
@@ -105,10 +152,26 @@ class _StubExt:
             return self._handler("tabs.list", {})
         return [
             {"id": 1, "url": "https://a.test/", "title": "A", "active": False},
-            {"id": 2, "url": "https://b.test/", "title": "B", "active": True, "focusedWindow": True},
+            {
+                "id": 2,
+                "url": "https://b.test/",
+                "title": "B",
+                "active": True,
+                "focusedWindow": True,
+            },
         ]
 
-    def page_eval(self, tab_id, script, *, args=None, world=None, selector=None, timeout_seconds=30, target_host=None):
+    def page_eval(
+        self,
+        tab_id,
+        script,
+        *,
+        args=None,
+        world=None,
+        selector=None,
+        timeout_seconds=30,
+        target_host=None,
+    ):
         payload = {"tabId": tab_id, "script": script, "args": args or []}
         if world and world != "MAIN":
             payload["world"] = world
@@ -119,8 +182,15 @@ class _StubExt:
             return self._handler("page.eval", payload)
         return {"result": "ok"}
 
-    def page_call(self, tab_id, selector, method, *, args=None, timeout_seconds=30, target_host=None):
-        payload = {"tabId": tab_id, "selector": selector, "method": method, "args": dict(args or {})}
+    def page_call(
+        self, tab_id, selector, method, *, args=None, timeout_seconds=30, target_host=None
+    ):
+        payload = {
+            "tabId": tab_id,
+            "selector": selector,
+            "method": method,
+            "args": dict(args or {}),
+        }
         self.calls.append(("page.call", payload))
         if self._handler:
             return self._handler("page.call", payload)
@@ -131,9 +201,21 @@ class _StubExt:
         self.calls.append(("cdp.click", payload))
         if self._handler:
             return self._handler("cdp.click", payload)
-        return {"matchedCount": 1, "result": {"dispatched": 3, "x": 15, "y": 25, "cdpVersion": "1.3"}}
+        return {
+            "matchedCount": 1,
+            "result": {"dispatched": 3, "x": 15, "y": 25, "cdpVersion": "1.3"},
+        }
 
-    def screenshot(self, tab_id, *, quality=None, area=None, selector=None, timeout_seconds=30, target_host=None):
+    def screenshot(
+        self,
+        tab_id,
+        *,
+        quality=None,
+        area=None,
+        selector=None,
+        timeout_seconds=30,
+        target_host=None,
+    ):
         payload = {"tabId": tab_id}
         if area and area != "viewport":
             payload["area"] = area
@@ -173,7 +255,12 @@ def test_execute_script_forwards_isolated_world_and_selector():
     _bind(executor)
     res = asyncio.run(
         executor.execute(
-            _inv("browser.executeScript", selector="#main", script="return 1", executionWorld="ISOLATED"),
+            _inv(
+                "browser.executeScript",
+                selector="#main",
+                script="return 1",
+                executionWorld="ISOLATED",
+            ),
             asyncio.Event(),
         )
     )
@@ -185,7 +272,9 @@ def test_execute_script_forwards_isolated_world_and_selector():
 
 
 def test_execute_script_missing_selector_returns_element_not_found():
-    ext = _StubExt(handler=lambda op, args: {"result": None, "matchedCount": 0, "elementNotFound": True})
+    ext = _StubExt(
+        handler=lambda op, args: {"result": None, "matchedCount": 0, "elementNotFound": True}
+    )
     executor = PlaywrightExecutor(ext_session=ext)
     _bind(executor)
     res = asyncio.run(
@@ -227,7 +316,9 @@ def test_click_forwards_offset_to_dom_and_cdp():
     executor = PlaywrightExecutor(ext_session=ext)
     _bind(executor)
     res_dom = asyncio.run(
-        executor.execute(_inv("browser.click", selector="#btn", offsetX=15, offsetY=-6), asyncio.Event())
+        executor.execute(
+            _inv("browser.click", selector="#btn", offsetX=15, offsetY=-6), asyncio.Event()
+        )
     )
     assert res_dom.status == "success", res_dom.error
     assert ext.calls[-1][1]["args"]["offsetX"] == 15
@@ -250,7 +341,9 @@ def test_drag_pixel_offset_and_missing_target_validation():
     executor = PlaywrightExecutor(ext_session=ext)
     _bind(executor)
     res_ok = asyncio.run(
-        executor.execute(_inv("browser.drag", selector="#slider", offsetX=180, offsetY=0), asyncio.Event())
+        executor.execute(
+            _inv("browser.drag", selector="#slider", offsetX=180, offsetY=0), asyncio.Event()
+        )
     )
     assert res_ok.status == "success", res_ok.error
     assert ext.calls[-1][1]["args"]["offsetX"] == 180.0
@@ -379,7 +472,12 @@ def test_download_moves_real_file_with_custom_name_and_collision_handling(tmp_pa
 
     res1 = asyncio.run(
         executor.execute(
-            _inv("browser.download", url="https://example.test/doc.pdf", saveDir=str(save_dir), filename="out.pdf"),
+            _inv(
+                "browser.download",
+                url="https://example.test/doc.pdf",
+                saveDir=str(save_dir),
+                filename="out.pdf",
+            ),
             asyncio.Event(),
         )
     )
@@ -388,7 +486,13 @@ def test_download_moves_real_file_with_custom_name_and_collision_handling(tmp_pa
 
     res2 = asyncio.run(
         executor.execute(
-            _inv("browser.download", selector="#dl", saveDir=str(save_dir), filename="out.pdf", overwrite=False),
+            _inv(
+                "browser.download",
+                selector="#dl",
+                saveDir=str(save_dir),
+                filename="out.pdf",
+                overwrite=False,
+            ),
             asyncio.Event(),
         )
     )
@@ -418,7 +522,13 @@ def test_handle_dialog_and_network_monitor_and_data_scraping():
 
     s = asyncio.run(
         executor.execute(
-            _inv("browser.startMonitorNetwork", url="*api*", useWildcard=True, resourceType="XHR", maxEntries=50),
+            _inv(
+                "browser.startMonitorNetwork",
+                url="*api*",
+                useWildcard=True,
+                resourceType="XHR",
+                maxEntries=50,
+            ),
             asyncio.Event(),
         )
     )
@@ -439,12 +549,16 @@ def test_handle_dialog_and_network_monitor_and_data_scraping():
 
     ds = asyncio.run(
         executor.execute(
-            _inv("browser.dataScraping", selector="table", rowSelector="tr", colSelectors=[".a", ".b"], maxRows=10),
+            _inv(
+                "browser.dataScraping",
+                selector="table",
+                rowSelector="tr",
+                colSelectors=[".a", ".b"],
+                maxRows=10,
+            ),
             asyncio.Event(),
         )
     )
     assert ds.status == "success", ds.error
     assert ds.outputs["rowCount"] == 2
     assert ds.outputs["rows"][1] == ["v1", "v2"]
-
-

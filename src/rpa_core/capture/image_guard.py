@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from rpa_core.model.capture import (
+from rpa_core.model.capture import (  # noqa: F401  # 跨模块 re-export
     IMAGE_DRIVER,
     TEMPLATE_SCHEMA,
     image_locator_errors,

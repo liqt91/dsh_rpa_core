@@ -343,8 +343,16 @@ _BASELINE_CASES = [
     ("browser.stopLoading", {}, {"tabs.stopLoading": 1}),
     ("browser.getDetails", {"infoType": "url"}, {"tabs.details": 1}),
     ("browser.dataScraping", {"selector": "table"}, {"page.call": 1}),
-    ("browser.upload", {"selector": "input[type=file]", "files": ["commands/browser/upload.json"]}, {"cdp.upload": 1}),
-    ("browser.download", {"url": "https://a.test/f.txt", "saveDir": "{tmp}/dl"}, {"downloads.save": 1}),
+    (
+        "browser.upload",
+        {"selector": "input[type=file]", "files": ["commands/browser/upload.json"]},
+        {"cdp.upload": 1},
+    ),
+    (
+        "browser.download",
+        {"url": "https://a.test/f.txt", "saveDir": "{tmp}/dl"},
+        {"downloads.save": 1},
+    ),
     ("browser.handleDialog", {"action": "accept"}, {"cdp.handleDialog": 1}),
     ("browser.startMonitorNetwork", {}, {"network.start": 1}),
     ("browser.getResponses", {}, {"network.getResponses": 1}),
@@ -412,13 +420,17 @@ def test_no_session_commands_and_detach_baseline():
 
 
 def test_all_browser_commands_implemented_no_unimplemented_stubs():
-    """browser.upload/download/handleDialog 已全部落地扩展通道实现，不再有 COMMAND_NOT_FOUND 占位。"""
+    """upload/download/handleDialog 已全部落地扩展通道，不再有 COMMAND_NOT_FOUND 占位。"""
     for cmd in ("browser.upload", "browser.download", "browser.handleDialog"):
         client = _FakeEndpointClient(_matrix_handler)
         extra = (
             {"selector": "input[type=file]", "files": ["commands/browser/upload.json"]}
             if cmd == "browser.upload"
-            else ({"url": "https://a.test/f", "saveDir": "."} if cmd == "browser.download" else {"action": "accept"})
+            else (
+                {"url": "https://a.test/f", "saveDir": "."}
+                if cmd == "browser.download"
+                else {"action": "accept"}
+            )
         )
         result = _run(_executor(client), _invocation(cmd, sessionId="s", **extra))
         assert result.status == "success", result.error

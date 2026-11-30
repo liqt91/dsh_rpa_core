@@ -167,7 +167,9 @@ def validate_declaration(declaration: dict[str, Any] | None) -> None:
             try:
                 text = json.dumps(default, ensure_ascii=False, sort_keys=True)
             except (TypeError, ValueError) as exc:
-                raise InputDeclarationError(f"输入参数 {name!r} 默认值无法序列化为 JSON：{exc}") from exc
+                raise InputDeclarationError(
+                    f"输入参数 {name!r} 默认值无法序列化为 JSON：{exc}"
+                ) from exc
         entries.append(InputEntry(name=str(name), json_text=text))
     # 名称重复在 dict 形状下不可能出现，但名称合法性与默认值可序列化仍要查
     problems: list[str] = []

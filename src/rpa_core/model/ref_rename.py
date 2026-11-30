@@ -117,7 +117,8 @@ def rename_python(source: str, renames: dict[str, str]) -> tuple[str, int] | Non
         return None
 
     # 按行收集 (起列, 止列, 新名)，同行从右往左替换，避免列号偏移。
-    # 跳过属性访问（前一个有效 token 为 "."）与关键字参数名（paren_depth > 0 且后一个有效 token 为 "="）。
+    # 跳过属性访问（前一个有效 token 为 "."）与关键字参数名
+    # （paren_depth > 0 且后一个有效 token 为 "="）。
     sig_tokens = [
         t
         for t in tokens

@@ -279,4 +279,6 @@ def test_desktop_get_window_list_works_without_active_session():
             executor.execute(invocation("desktop.getWindowList", {}), asyncio.Event())
         )
     assert result.status == "success", result.error
-    assert result.outputs["windows"] == [{"title": "记事本", "className": "Notepad", "processId": 101}]
+    assert result.outputs["windows"] == [
+        {"title": "记事本", "className": "Notepad", "processId": 101}
+    ]

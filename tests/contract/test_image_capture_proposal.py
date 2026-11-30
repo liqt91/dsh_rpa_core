@@ -278,7 +278,9 @@ def test_capture_with_retry_single_attempt_in_image_mode(monkeypatch) -> None:
 def test_make_image_proposal_uses_raw_screen_shot_without_base64_roundtrip(monkeypatch) -> None:
     """默认抓图路径经 grab_window_raw 直拿 PNG 字节，不做 dataUrl 编解码往返。"""
     import io
+
     from PIL import Image
+
     from rpa_core.capture import image_proposal, screen_shot
 
     buf = io.BytesIO()

@@ -483,7 +483,9 @@ def test_for_range_while_break_continue_editor_lifecycle(editor):
     assert good_range["ok"] is True, good_range
 
     good_while = editor.save_structured_params(
-        rel, while_id, {"op": "eq", "left": "${inputs.who}", "right": "世界", "max_iterations": "50"}
+        rel,
+        while_id,
+        {"op": "eq", "left": "${inputs.who}", "right": "世界", "max_iterations": "50"},
     )
     assert good_while["ok"] is True, good_while
     assert editor.structural_detail(rel, br_id)["editable"] is False

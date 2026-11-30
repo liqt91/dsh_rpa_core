@@ -944,7 +944,8 @@ class PlaywrightExecutor(CommandExecutor):
                     except (TypeError, ValueError):
                         return CommandResult.failure(
                             ErrorCode.INVALID_INPUT,
-                            "tabIds 必须是整数数组（取 browser.listPages 返回的 index 对应 tabId）。",
+                            "tabIds 必须是整数数组"
+                            "（取 browser.listPages 返回的 index 对应 tabId）。",
                             details={"field": "tabIds"},
                         )
                 payload = await asyncio.to_thread(
@@ -1825,8 +1826,10 @@ class PlaywrightExecutor(CommandExecutor):
                         "browser.upload 的 files 列表包含空路径",
                         details={"field": "files"},
                     )
-                resolved = Path(item_str).expanduser().resolve()
-                if not resolved.is_file():
+                resolved = await asyncio.to_thread(
+                    lambda item_str=item_str: Path(item_str).expanduser().resolve()
+                )
+                if not await asyncio.to_thread(resolved.is_file):
                     return CommandResult.failure(
                         ErrorCode.INVALID_INPUT,
                         f"上传文件不存在或不是常规文件：{resolved}",
@@ -1919,7 +1922,11 @@ class PlaywrightExecutor(CommandExecutor):
                 )
             return self._ext_success(
                 invocation, EffectKind.UNSAFE_WRITE, resource + ":download",
-                {"operation": "download", "filePath": final_path, "url": payload.get("url") or dl_url},
+                {
+                    "operation": "download",
+                    "filePath": final_path,
+                    "url": payload.get("url") or dl_url,
+                },
                 outputs={"filePath": final_path},
             )
         if command == "browser.handleDialog":
@@ -1928,7 +1935,9 @@ class PlaywrightExecutor(CommandExecutor):
                 action = "accept"
             prompt_text = inputs.get("promptText")
             dialog_timeout_raw = inputs.get("timeoutMs")
-            dialog_timeout_ms = int(dialog_timeout_raw) if dialog_timeout_raw is not None else 10_000
+            dialog_timeout_ms = (
+                int(dialog_timeout_raw) if dialog_timeout_raw is not None else 10_000
+            )
             timeout_s = max(timeout_s, dialog_timeout_ms / 1000.0 + 2.0)
             ext_version = await asyncio.to_thread(self._ext.ext_version, target_host)
             if _ext_outdated(ext_version):
@@ -1959,7 +1968,11 @@ class PlaywrightExecutor(CommandExecutor):
             return self._ext_success(
                 invocation, EffectKind.UNSAFE_WRITE, resource + ":dialog",
                 {"operation": "handleDialog", "action": action, "dialogType": dialog_type},
-                outputs={"handled": bool(payload.get("handled", True)), "message": msg, "dialogType": dialog_type},
+                outputs={
+                    "handled": bool(payload.get("handled", True)),
+                    "message": msg,
+                    "dialogType": dialog_type,
+                },
             )
         if command == "browser.startMonitorNetwork":
             mon_url = str(inputs.get("url") or "")
@@ -2112,7 +2125,7 @@ class PlaywrightExecutor(CommandExecutor):
 
     @staticmethod
     def _crop_screenshot(raw: bytes, crop: dict[str, Any], viewport: dict[str, Any]) -> bytes:
-        """按扩展传回的元素 rect 与视口尺寸裁剪 PNG（复用视口实测缩放比例，容忍 fractional DPI）。"""
+        """按元素 rect 与视口尺寸裁剪 PNG（复用实测缩放比例，容忍 fractional DPI）。"""
         from PIL import Image
 
         with Image.open(io.BytesIO(raw)) as img:
@@ -2122,8 +2135,14 @@ class PlaywrightExecutor(CommandExecutor):
             scale_y = (img.height / vp_h) if vp_h > 0 else float(viewport.get("dpr") or 1.0)
             x1 = max(0, min(img.width, round(float(crop.get("x") or 0) * scale_x)))
             y1 = max(0, min(img.height, round(float(crop.get("y") or 0) * scale_y)))
-            x2 = max(x1, min(img.width, round((float(crop.get("x") or 0) + float(crop.get("width") or 0)) * scale_x)))
-            y2 = max(y1, min(img.height, round((float(crop.get("y") or 0) + float(crop.get("height") or 0)) * scale_y)))
+            crop_x = float(crop.get("x") or 0)
+            crop_y = float(crop.get("y") or 0)
+            x2 = max(
+                x1, min(img.width, round((crop_x + float(crop.get("width") or 0)) * scale_x))
+            )
+            y2 = max(
+                y1, min(img.height, round((crop_y + float(crop.get("height") or 0)) * scale_y))
+            )
             if x2 <= x1 or y2 <= y1:
                 return raw
             buf = io.BytesIO()

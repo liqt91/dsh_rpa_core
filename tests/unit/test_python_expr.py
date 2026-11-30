@@ -307,7 +307,7 @@ def test_python_variables_take_precedence_over_builtin_scopes():
 
 
 def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
-    """端到端：forEach 内读取 loop / inputs / try-catch error，以及 integer 参数用 fx 纯标签保留整数。"""
+    """端到端：forEach 内读 loop / inputs / try-catch error，integer 用 fx 纯标签保留类型。"""
     catalog = load_catalog(COMMANDS)
     workflow = {
         "id": "fx-typed-and-py-builtins",
