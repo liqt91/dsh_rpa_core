@@ -16,6 +16,9 @@ importers:
       ppx-js:
         specifier: 6.0.1
         version: 6.0.1
+      tabulator-tables:
+        specifier: ^6.7.1
+        version: 6.7.1
     devDependencies:
       vite:
         specifier: 8.2.2
@@ -246,6 +249,9 @@ packages:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
 
+  tabulator-tables@6.7.1:
+    resolution: {integrity: sha512-6CMy17XdemQaIdg1BOqD5K6nzF2xoD47eRNiBYJBK+QrLWji7sgukyPjKXYrjRdWLwbGENdUsiAYJrNS3XeUfw==}
+
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
@@ -438,6 +444,8 @@ snapshots:
       '@rolldown/binding-win32-x64-msvc': 1.2.15
 
   source-map-js@1.2.2: {}
+
+  tabulator-tables@6.7.1: {}
 
   tinyglobby@0.2.17:
     dependencies:
