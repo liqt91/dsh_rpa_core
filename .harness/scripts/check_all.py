@@ -76,6 +76,9 @@ PURE_FUNCTION_SCRIPTS = (
     # 卡片摘要 token（M116-S2）：Python 侧只证明 tokens 算对，证明不了浏览器里
     # 真渲染成可点按钮、点击经 selectCard 带 focusField、焦点落到折叠分组里的控件。
     "check_card_summary_ui.mjs",
+    # 卡片断点（M116-S3）：Python 侧只证明 argv 里有 --breakpoints，
+    # 证明不了卡片上有点、点了会变红、runPaused 能点亮、点运行真把 id 送出去。
+    "check_card_breakpoint_ui.mjs",
     # M105 运行期选择器分派（xpath/shadow 前缀）：不扩 page.call 参数面，
     # 所以必须有门禁用真切片证明 domOp.query 真按前缀取到了目标，而不是只写了 if。
     "check_selector_query_kinds.mjs",

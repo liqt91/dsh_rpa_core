@@ -546,6 +546,9 @@ let commands = []
 let flows = []
 let currentPath = null
 let cards = []
+// 断点是「本次编辑会话」的调试意图，不写进流程文件：runtime/CLI 的 --breakpoints
+// 才是执行期事实源。换流程/节点被删时同步清掉，避免把旧 id 传给下一轮运行。
+const breakpoints = new Set()
 let selected = null // 当前选中的卡片
 let fields = [] // 该节点的可编辑字段（服务端算的，含未设置的声明字段）
 let groups = [] // 分组定义（顺序 + 折叠），服务端给
@@ -579,7 +582,7 @@ let scopeMenuEl = null // 打开中的变量菜单浮层
 // 这些节点在卡片上标「⚠ 待补」，并在元素面板里给出捕获入口。
 let missingNodeIds = new Set()
 // 运行态：id/seen 是轮询游标（只追加），activeNode 用来在卡片上标「正在跑」
-const RUN = { id: null, seen: 0, timer: null, running: false, activeNode: null }
+const RUN = { id: null, seen: 0, timer: null, running: false, activeNode: null, pausedAtNode: null }
 
 function mk(tag, cls, text) {
   const n = document.createElement(tag)
@@ -809,10 +812,25 @@ async function removeCard(card) {
   }
 }
 
+function toggleBreakpoint(card) {
+  if (!card || !card.id || card.kind === 'group' || card.draft) return
+  if (breakpoints.delete(card.id)) {
+    setStatus(`已取消第 ${card.no} 行断点`)
+  } else {
+    breakpoints.add(card.id)
+    setStatus(`已在第 ${card.no} 行设断点 · 下次运行生效`)
+  }
+  renderCards()
+}
+
 function renderCards() {
   // replaceChildren 会先把内容清空，滚动容器的 scrollTop 随之被夹到 0；
   // 于是「滚到第 20 行点它」会在重绘后跳回顶部，选中的卡片跑出视野。
   const keepTop = el.cards.scrollTop
+  // 删除/移动节点后别把已不存在的 id 传给 CLI：断点集合跟着当前卡片走。
+  for (const id of breakpoints) {
+    if (!cards.some((card) => card.id === id)) breakpoints.delete(id)
+  }
   el.cards.replaceChildren()
   for (const card of cards) {
     const depth = card.depth || 0
@@ -858,6 +876,7 @@ function renderCards() {
         (card.draft ? ' draft' : '') +
         (selected && card.id === selected.id ? ' selected' : '') +
         (RUN.activeNode && card.id === RUN.activeNode ? ' running' : '') +
+        (RUN.pausedAtNode && card.id === RUN.pausedAtNode ? ' paused' : '') +
         (missingNodeIds.has(card.id) ? ' missing' : ''),
     )
     row.dataset.nodeId = card.id || ''
@@ -877,6 +896,19 @@ function renderCards() {
         setDragPayload(event, { mode: 'move', nodeId: card.id }, 'move')
       })
       row.append(grip)
+    }
+    if (!card.draft && card.id) {
+      const on = breakpoints.has(card.id)
+      const bp = mk('button', 'bp' + (on ? ' on' : ''), on ? '●' : '○')
+      bp.type = 'button'
+      bp.dataset.nodeId = card.id
+      bp.setAttribute('aria-pressed', on ? 'true' : 'false')
+      bp.title = on ? '取消断点（下次运行生效）' : '设断点（下次运行生效）'
+      bp.addEventListener('click', (event) => {
+        event.stopPropagation()
+        toggleBreakpoint(card)
+      })
+      row.append(bp)
     }
     row.append(mk('span', 'no', String(card.no)), mk('span', 'name', card.label))
     if (card.summaryTokens && card.summaryTokens.length) {
@@ -1791,6 +1823,8 @@ async function openFlow(path) {
     globalsError = ''
     renderGlobals()
     cards = flow.cards
+    breakpoints.clear()
+    RUN.pausedAtNode = null
     selected = null
     fields = []
     groups = []
@@ -3695,10 +3729,24 @@ function appendEvents(events) {
 function syncActiveNode(events) {
   let changed = false
   for (const event of events) {
+    // 四个分支互不排斥：同一批事件里 stepStarted 紧跟 runPaused 是正常顺序，
+    // 用 else-if 会把「挂在哪个节点」吞掉，卡片就只剩 running 没有 paused。
     if (event.type === 'stepStarted' && event.node_id && RUN.activeNode !== event.node_id) {
       RUN.activeNode = event.node_id
       changed = true
-    } else if (
+    }
+    if (event.type === 'runPaused') {
+      const paused = event.node_id || event.payload?.nodeId || ''
+      if (paused && RUN.pausedAtNode !== paused) {
+        RUN.pausedAtNode = paused
+        changed = true
+      }
+    }
+    if (event.type === 'runResumed' && RUN.pausedAtNode) {
+      RUN.pausedAtNode = null
+      changed = true
+    }
+    if (
       (event.type === 'stepCompleted' || event.type === 'stepFailed') &&
       event.node_id === RUN.activeNode
     ) {
@@ -3731,6 +3779,8 @@ function renderRunSummary(kind, title, lines) {
 function finishRun(res) {
   setRunRunning(false)
   RUN.activeNode = null
+  // paused 是有结论的终态：保留「停在哪」，否则用户关掉日志就找不到位置了。
+  if (!res.result || res.result.status !== 'paused') RUN.pausedAtNode = null
   renderCards()
   const total = `${res.total} 条事件`
   if (res.result) {
@@ -3818,13 +3868,17 @@ async function runFlow() {
   RUN.id = null
   RUN.seen = 0
   RUN.activeNode = null
+  RUN.pausedAtNode = null
   el.runLog.replaceChildren()
   el.runBox.hidden = false
   el.runBox.open = true
   activateDockTab('log') // 一跑就把底栏切到日志，省得用户手动找
   const t0 = performance.now()
   try {
-    const res = await ppx.call('rpa.startRun', { path: currentPath })
+    const res = await ppx.call('rpa.startRun', {
+      path: currentPath,
+      breakpoints: [...breakpoints],
+    })
     if (!res.ok) {
       setRunTitle('没起来', res.code, 'dead')
       renderRunSummary('bad', `${res.code}：${res.error}`, [])

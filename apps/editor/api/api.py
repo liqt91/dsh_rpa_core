@@ -2966,8 +2966,12 @@ atexit.register(_purge_runs)
 
 
 @api_method("rpa.startRun")
-def start_run(path: str) -> dict[str, Any]:
-    """起一个 `rpa-core run` 子进程。同一时刻只允许一个（点两次会起两个浏览器）。"""
+def start_run(path: str, breakpoints: list[str] | None = None) -> dict[str, Any]:
+    """起一个 `rpa-core run` 子进程。同一时刻只允许一个（点两次会起两个浏览器）。
+
+    `breakpoints` 是节点 id 列表，原样转成 CLI 的 `--breakpoints a,b`——调试器事实源
+    在 runtime/CLI，编辑器只负责把卡片上点的点送过去，不另存一套断点模型。
+    """
     started = time.perf_counter()
     busy = [entry["runId"] for entry in _runs.values() if entry["proc"].poll() is None]
     if busy:
@@ -2995,6 +2999,9 @@ def start_run(path: str) -> dict[str, Any]:
         "--artifacts",
         str(artifacts),
     ]
+    ids = list(dict.fromkeys(str(item) for item in (breakpoints or []) if str(item)))
+    if ids:
+        argv.extend(["--breakpoints", ",".join(ids)])
     entry: dict[str, Any] = {
         "runId": run_id,
         "path": path,

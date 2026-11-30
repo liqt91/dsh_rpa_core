@@ -251,6 +251,15 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .card:hover .del, .card:focus-within .del { opacity: 1; }
 .card .del:hover { background: #ffebe9; color: var(--danger); }
 .card .del:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+/* 断点小圆点：设了就常亮，没设只在悬停/键盘聚焦时露出，平时不抢摘要的视线。 */
+.card .bp {
+  flex: 0 0 auto; width: 20px; height: 20px; padding: 0;
+  border: none; border-radius: 50%; background: transparent;
+  color: var(--faint); font-size: 12px; line-height: 1; cursor: pointer; opacity: 0;
+}
+.card:hover .bp, .card:focus-within .bp, .card .bp.on { opacity: 1; }
+.card .bp.on { color: var(--danger); background: #ffebe9; }
+.card .bp:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 
 /* 分支组行是「一段的开始」，不是节点：
    空分支 = 虚线落点卡（唯一可见的插入锚点）；非空分支 = 细色带 + 小字，
@@ -789,6 +798,9 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .card.running .name::after {
   content: "▶"; margin-left: 6px; color: var(--success); font-size: 10px;
 }
+/* 停在断点：压过 running 的绿框，让「停在这」一眼可见。 */
+.card.paused { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(210, 127, 15, .20); }
+.card.paused .name::after { content: "⏸"; color: var(--warn); }
 
 button {
   height: 26px; padding: 0 10px;
