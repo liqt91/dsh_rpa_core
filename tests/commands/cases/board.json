@@ -8,11 +8,13 @@
           "table": {
             "path": "ws/boards/customer.json",
             "data": {
-              "schema_version": 1,
+              "schema_version": 2,
               "id": "customer",
               "title": "客户台账",
               "revision": 0,
               "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "views": [{"id": "all", "name": "全部", "filter": "", "groupBy": null, "hidden": [], "sort": []}],
+              "activeView": "all",
               "rows": [],
               "updated_at": "2026-11-30T00:00:00+00:00"
             }
@@ -49,11 +51,13 @@
           "table": {
             "path": "ws/boards/customer.json",
             "data": {
-              "schema_version": 1,
+              "schema_version": 2,
               "id": "customer",
               "title": "客户台账",
               "revision": 1,
               "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "views": [{"id": "all", "name": "全部", "filter": "", "groupBy": null, "hidden": [], "sort": []}],
+              "activeView": "all",
               "rows": [
                 {
                   "_id": "r-seed0001",
@@ -93,11 +97,13 @@
           "table": {
             "path": "ws/boards/customer.json",
             "data": {
-              "schema_version": 1,
+              "schema_version": 2,
               "id": "customer",
               "title": "客户台账",
               "revision": 0,
               "columns": [{"key": "name", "label": "姓名", "type": "text"}],
+              "views": [{"id": "all", "name": "全部", "filter": "", "groupBy": null, "hidden": [], "sort": []}],
+              "activeView": "all",
               "rows": [],
               "updated_at": "2026-11-30T00:00:00+00:00"
             }

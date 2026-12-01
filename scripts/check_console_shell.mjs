@@ -153,9 +153,22 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
     // 这里只验导航切换，所以给空壳；refresh/loadFlows 必须存在，否则切页时会抛。
     createFlowsView: () => ({ refresh: async () => {}, render: () => {} }),
     createRunsView: () => ({ refresh: async () => {}, loadFlows: async () => {} }),
-    // import 被剥掉后顶层引用要靠沙箱给：Tabulator 在后台页是**作为参数**传给面板的，
-    // 不真建表格（本判据只验导航切换），给个空壳即可。
-    Tabulator: function Tabulator() {},
+    // import 被剥掉后，顶层引用只能靠沙箱给：console.js 在模块顶部就把表格控件
+    // 组装成 tableKit 注入给面板。这里**不真建表格**（本判据只验导航切换），
+    // 但名字必须齐全——少给一个，顶层就 ReferenceError，整条接线判据直接失败。
+    // （M119 换库时就漏在这里：旧的 Tabulator 空壳留着，ListTable 没补上。）
+    ListTable: function ListTable() {},
+    themes: { DEFAULT: { extends: (patch) => ({ ...patch }) } },
+    InputEditor: function InputEditor() {},
+    createGroup: () => null,
+    createRect: () => null,
+    createText: () => null,
+    createCircle: () => null,
+    // M120：图片列的缩略图靠 vrender 的 createImage 画。少给一个就是顶层 ReferenceError，
+    // 跟 M119 的 ListTable 一样——替身要跟着 console.js 的 import 名单一一补齐。
+    createImage: () => null,
+    createCells: () => ({}),
+    typeIcon: () => '',
     window: { confirm: () => false },
     setTimeout: () => 0,
     clearTimeout: () => {},

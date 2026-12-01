@@ -265,3 +265,165 @@ RPC 真实链路：建→重名拒→复制→列→改名→删除预览→删�
 - `bootstrap.flows` 与 `rpa.listFlows` 目前是两个来源（前者还扫 examples/_sandbox）。
   后台用后者、编辑器下拉用前者，短期不冲突，长期应收敛到 `WorkflowDirStore`。
 - 流程的导入/导出 RPC 未暴露（`WorkflowDirStore` 有实现）。需要时加，不预先铺。
+
+## 11. S4 信息板交互（2026-12-01，维护者拍板「按你说的推进」）
+
+**取证结论**：交互别扭的根因不是 Tabulator 不行，而是只把它当「原始 Excel」用——
+字段建完不能改、记录只能逐格编辑、视图只有列排序、保存靠手动按钮。Tabulator 6 已自带
+筛选/分组/剪贴板/键盘绑定/撤销/菜单/冻结列/浏览器态持久化；**先接线，不重写表格引擎**。
+完整开源多维表格（Grist / Baserow / NocoDB / Teable / Univer）都要独立服务、数据库或商业版，
+与 ADR 0006「artifacts 文件即存储」和当前零框架约束冲突，本轮不引入。
+
+### S4a：Tabulator 内置能力接线（零 schema）
+
+交付：
+- `panel.js` 打开 `history:true` / `clipboard:true` / 列 `headerFilter` / `resizable` /
+  首列 `frozen` / `headerMenu` / `rowContextMenu` / `rowDblClick`。
+- HTML 板头加一行轻工具条：全局筛选、分组依据、清除；表格下方一行键盘提示
+  （Tab/Enter、Ctrl+C/V、Ctrl+Z/Y）。
+- 双击行开右侧「记录卡」抽屉，字段按列声明渲染；编辑经 `updateData` 回表格并置脏。
+- 判据 `scripts/check_board_panel.mjs` 扩到接线层：构造参数必须带新选项，工具条事件
+  必须真调 `setFilter` / `setGroupBy` / `clearFilter`，记录卡必须真改表格行。
+  FakeGrid 同步扩，避免「替身没这方法 → 判据恒绿」。
+
+验收：
+- 点筛选输入 → 表格收到 filter；选分组 → 收到 groupBy；清除 → 全清。
+- 双击行出记录卡，改一个字段后表格行数据变化、保存按钮点亮。
+- `check_board_panel.mjs` 全绿；负向注入（关 history / 不绑筛选 / 记录卡只改 DOM 不改表格）
+  各只红对应一条，逐字节 md5 还原。
+
+### S4b：字段配置与共享视图（小 schema）
+
+交付：
+- `board_store.SCHEMA_VERSION` 1→2（开发期硬切，**不写迁移**；老 v1 板按坏文件显性报错）。
+  `board.json` 增 `views[]` 与 `activeView`；`views[]` 的 filter/groupBy/hidden/sort
+  全部按列 key 校验，未知 key 拒绝。
+- 新增 `rpa.saveBoardSchema`（增/改列定义，列 key 不可改）与 `rpa.saveBoardView`
+  （保存视图），都带 `base_revision` 乐观锁，冲突不写盘。
+- 列头菜单接「新增列 / 改类型 / 选项 / 隐藏」；隐藏写进当前视图；
+  视图标签可「新建 / 切换 / 重命名」，切视图只改看法不改数据。
+- 判据：`tests/contract/test_board_store.py` 补 schema/v2、视图校验、字段增删改、
+  冲突不写盘；`tests/contract/test_editor_board_schema.py` 钉 RPC 签名与错误契约；
+  `check_board_panel.mjs` 补菜单/视图接线与「视图改动不改 rows」。
+- 负向 `.harness/spike/negative_m118_s4.py`：8 处注入（history 关掉 / 筛选不接线 /
+  记录卡假改 / schema 不递增 / 视图 unknown key 放行 / 冲突仍写盘 / 菜单不落 RPC /
+  切视图直接 setData），失败集按推理补全，逐字节 md5 还原。
+
+验收：
+- 全量门禁末行 `FULL GATE PASSED` + 退出码 0。
+- 真机 `ppx dev`：建板 → 改列类型 → 加视图筛选 → 双击行改字段 → 切视图仍见同一行数据 →
+  保存后重启仍保留视图；另一进程 `board.append` 后保存应报 `BOARD_CONFLICT`。
+
+### 明确不做（S4 边界）
+
+- 看板/日历/甘特/画册视图、仪表盘、权限、自动化规则、资产 GC。
+- 不引入 React/Vue/SPA、数据库、独立服务、第二套表格引擎。
+- 不做 v1→v2 数据迁移；老板显性报 `BOARD_CORRUPT`，用户可导出重建。
+
+### S4 实施记录（2026-12-01）
+
+交付：
+- `panel.js` 接上 Tabulator 6 自带的 `history` / `clipboard` / `headerFilter` / `resizable` /
+  首业务列 `frozen` / `headerMenu` / `rowContextMenu` / `rowDblClick` / `sortChange`；
+  工具条加视图 tab、全局筛选、分组、清除、新建字段；双击行开右侧记录卡。
+- `board_store.SCHEMA_VERSION=2`，`board.json` 增 `views[]` / `activeView`；
+  新增 `save_board_schema` / `save_board_views`，共用 `base_revision`，冲突不写盘。
+  列 key 不可改名或删除，视图只能引用已声明列。
+- 两个新 RPC：`rpa.saveBoardSchema` / `rpa.saveBoardView`，前端调用被 `check_rpc_wire_contract` 覆盖。
+
+验证：
+- `check_board_panel.mjs` 19→23（新增 history/剪贴板/菜单接线、筛选分组记录卡手感、
+  视图切换不 setData、字段菜单真发 RPC）；`board_store` 22→31；新增 schema RPC 5 条。
+- 负向 `.harness/spike/negative_m118_s4.py`：8 处注入全命中、无语法错假红、逐字节 md5 还原。
+  第一轮「视图 hidden 放行未知列」没红，是判据只写了 groupBy 用例，已补 hidden 用例后复跑全红。
+- `vite build` 通过；`FULL GATE PASSED`（1451 passed / 20 skipped / 2 xfailed）。
+  全量曾遇 `test_ext_bridge` 3221226505 假红，单跑绿，复跑全量绿。
+
+偏差与已知边界：
+- 工作区里手工遗留的 `boards/a123123.json` 曾是 schema 1，按设计会显性报 `BOARD_CORRUPT`；
+  S4 收口后用户截图反馈「读失败条目别扭」，已移出工作区（暂存到系统 temp，不在仓库里）。
+- 粘贴沿用 Tabulator 默认 Tab 分隔文本（`clipboardPasteAction:'update'`），
+  避免一键粘贴静默插新行；CSV 自定义 parser 与「粘到末行自动补行」留待后续。
+- 字段类型可改但不自动转换已有值；开发期硬切，不写迁移。
+
+### S4 截图手感补丁（2026-12-01）
+
+- 左侧旧板读失败条目：直接移出工作区，不做 v1→v2 迁移、也不在 UI 里留「删坏板」入口
+  （工作区文件归用户管，面板只读展示）。
+- 保存按钮蓝底绿字：根因是全局 `button.primary:not(:disabled)` 的 `:not` 权重高于
+  `.boardsHeadBar .primary`，后者的 `color:#fff` 被压掉。改为同权重覆盖，并删除
+  `globalsBar` / `boardsHeadBar` / `consoleHeadBar` 三处低权重伪覆盖。
+- 工具条按钮拆行：`.boardsTools` 开 `flex-wrap`，按钮/视图 tab/板头按钮 `white-space:nowrap`，
+  提示文字去掉 `nowrap` 且可伸缩；放不下时整条换行，不再挤压单个按钮文字。
+- 判据 `check_board_panel` 23→24（新增样式权重/不拆行）；负向 `negative_m118_s4.py`
+  8→13（新增 5 处样式注入：低权重字色、工具条/板头 nowrap、flex-wrap、提示 nowrap），
+  全命中并逐字节 md5 还原。vite 重建，FULL GATE PASSED（1451 passed）。
+
+### S4 行编辑手感补丁（2026-12-01）
+
+- 用户反馈「行无法编辑」。先用真实 Tabulator 探针（`.harness/spike/ppx/board_edit_probe.html`
+  与 `board_edit_module_probe.html`）复现：单击单元格确实能进编辑器、打字后 blur 会落值并点亮
+  「保存」；所以不是控件没开编辑，而是首业务列 frozen 且窄，看着像行号，第二列是只读图片列。
+- 修法：去掉首列 `frozen`，业务列 `minWidth:100`；显式 `editTriggerEvent:'click'`；
+  input/number 编辑器 `selectContents:true`（单击即全选，直接打字替换）；记录卡显式标出
+  图片列只读；工具条提示补「单击单元格编辑」。
+- 判据仍 24 条，但把旧「首列必须冻结」断言反过来；负向 13→16（新增触发方式、frozen、
+  selectContents 三处注入）全命中并 md5 还原。vite 重建。
+
+### S4 真机编辑失效（2026-12-01，根因修正）
+
+上一条补丁只改了列配置，**没打中**。用户复报「无法编辑，连 `+ 行` 都冻结」。改用
+**真实产物**探针（`.harness/spike/ppx/make_console_probe.py`：把 `dist/index.html` 复制成
+`__probe.html`，注入假 `window.pywebview.api.call`，headless Edge 跑真实 bundle）才复现：
+
+- 产物里 `editable cells = 0`、`groups = 0` —— 列上的 `editor` 与视图 `groupBy` 都没生效；
+- 真因是 `import { Tabulator } from 'tabulator-tables'`。该包 ESM 入口同时导出
+  `Tabulator`（core）与 `TabulatorFull`（含 Edit / Group / Filter / Menu 等模块）。
+  core 版**不报错**：表格照画、`+ 行` 照点，但单元格点不进编辑器、分组下拉没反应。
+- 之前手工探针用的是 `dist/js/tabulator.min.js`（UMD 全量），所以一直绿 —— 典型的
+  「假控件判据绿 ≠ 真产物绿」。
+
+修法与判据：
+
+1. `src/console.js` 改 `import { TabulatorFull as Tabulator }`；产物 145KB → 477KB。
+2. `check_board_panel.mjs` 新增一条**跨层**判据：源码必须用 `TabulatorFull`，
+   且 `dist/assets/*.js` 里必须出现 `tabulator-editable`（dist 不存在时打印跳过原因）。
+   两向负向都单独验过：只改源码 → 源码层红；源码正确但产物还是 core → 产物层红。
+3. `tableBuilt` 回调包 `try/finally`：任一 `setXxx` 抛错也不让按钮卡在灰态
+   （「全灰」最像整个功能坏了）；`setGroupBy` 缺模块时降级为不分组。
+
+真实产物探针（`board-0001`，`groupBy:'1'`）现在报：`addRow.disabled=false`、
+`editable=3`、`groups=1`、`editor=open`、`save.disabled=false`（值已落）。
+
+遗留：`+ 行` 灰的那次是旧 bundle（core 版 + 未刷新的页面），**改完必须重启应用/硬刷新**；
+若用 `apps/editor/build/` 里 11-18 的打包产物，需要重新 `ppx build`。
+
+### S5 形态对齐（2026-12-01，对标 smart_table / 飞书多维表格）
+
+用户给了 `ldbinac/smart_table`（Vue3 + Element Plus + vtable + Flask，MIT），要求「先对齐它的样式和手感，
+做不到再换框架」。结论：**不引框架**，在现有 Tabulator 6 上把形态补齐。
+
+落地四件：
+
+1. **勾选列 + 行号列**：表格最左侧 `_pick` 复选框列（`frozen`）+ `rowHeader` 行号列，贴左固定。
+2. **批量操作条**：选中行时工具条右侧切成「已选 N 行｜删除｜取消选择」，不另起一行（表格高度不跳）。
+3. **字段抽屉**：从「一进来就是空表单」改成「先列全部字段（类型图标 + 中文名），点一项再改属性」，
+   底部「+ 新增字段」；宽度 380。
+4. **观感**：分组头由英文 `(3 items)` 改中文 `(空) · 3 项`；视图 tab 与「+ 视图」移到标题行贴表头；
+   搜索框带图标；记录/字段抽屉统一右滑 + 阴影。
+
+★ 一个真坑：**不能用 Tabulator 自带的 `rowSelection` formatter**。真实产物探针实测——分组视图下
+点第 1 行的复选框，选中的是第 2、3 行（`bulk text="已选 2 行"`，DOM 上 S3/S4 高亮）。原因是
+formatter 的选中逻辑与 `selectableRows` 的行点击在分组行结构下错位。改为**自维护 `selectedIds`**
+（自定义 formatter + `event.stopPropagation()` + `selectableRows:false`），DOM 只是集合的投影。
+
+判据与验证：
+
+- `check_board_panel` 25→27：列数 6（勾选 + 5）、首列必须是自维护勾选列、批量条出现/收起、
+  字段列表条数与类型文案。
+- 负向 17→19：新增「字段抽屉只列第一个字段」「选中后批量条不出现」两处注入，全命中并 md5 还原。
+- 真实产物探针：`editable=3`、`groups=1`、`已选 1 行`、`field items=3`、`editing=open`、
+  `save.disabled=false`；截图见 `.harness/spike/ppx/_shot_main2.png` / `_shot_field.png`。
+- FULL GATE PASSED（1451 passed / 20 skipped / 2 xfailed）。
+
+暂不做（明确）：看板/日历/甘特视图、行高切换、字段拖拽排序、列冻结手选。

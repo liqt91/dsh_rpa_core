@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -27,11 +28,22 @@ def _seed_board(tmp_path, *, columns=None, rows=None, revision=0) -> None:
     _write_board(
         tmp_path,
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "id": "customer",
             "title": "客户台账",
             "revision": revision,
             "columns": columns or [{"key": "name", "label": "姓名", "type": "text"}],
+            "views": [
+                {
+                    "id": "all",
+                    "name": "全部",
+                    "filter": "",
+                    "groupBy": None,
+                    "hidden": [],
+                    "sort": [],
+                }
+            ],
+            "activeView": "all",
             "rows": rows or [],
             "updated_at": "2026-11-30T00:00:00+00:00",
         },
@@ -56,6 +68,37 @@ def test_create_then_append_roundtrip(tmp_path):
     assert [row["name"] for row in obj["rows"]] == ["张三", "李四"]
     assert [row["_source"] for row in obj["rows"]] == ["flowA", "flowB"]
     assert all(row["_id"].startswith("r-") for row in obj["rows"])
+
+
+def test_board_title_accepts_chinese_but_rejects_empty(tmp_path):
+    obj = board.create_board(
+        tmp_path, "customer", [{"key": "name", "type": "text"}], title="  客户台账  "
+    )
+    assert obj["title"] == "客户台账"
+    assert board.load_board(tmp_path, "customer")["title"] == "客户台账"
+    for bad in ("", "   ", None, "x" * 121):
+        with pytest.raises(board.BoardInputError, match="title"):
+            board.validate_board_title(bad)
+
+
+def test_next_board_id_increments_and_never_reuses(tmp_path):
+    columns = [{"key": "content", "type": "text"}]
+    first = board.next_board_id(tmp_path)
+    assert first == "board-0001"
+    board.create_board(tmp_path, first, columns)
+    second = board.next_board_id(tmp_path)
+    assert second == "board-0002"
+    board.create_board(tmp_path, second, columns)
+    board.create_board(tmp_path, "customer", columns)  # 手填 id 不参与序号
+    assert board.next_board_id(tmp_path) == "board-0003"
+    # 不复用已删掉的号：旧流程可能还引用 board-0002，回收会静默写错板。
+    (tmp_path / "boards" / f"{second}.json").unlink()
+    assert board.next_board_id(tmp_path) == "board-0004"
+
+
+def test_next_board_id_falls_back_to_existing_files_when_counter_is_lost(tmp_path):
+    board.create_board(tmp_path, "board-0007", [{"key": "content", "type": "text"}])
+    assert board.next_board_id(tmp_path) == "board-0008"
 
 
 def test_revision_increments_on_every_save(tmp_path):
@@ -250,3 +293,240 @@ def test_replace_rows_rejects_duplicate_row_id(tmp_path):
         )
 
 
+def test_create_board_has_default_view(tmp_path):
+    obj = board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    assert obj["schema_version"] == 2
+    assert obj["views"] == [
+        {
+            "id": "all",
+            "name": "全部",
+            "filter": "",
+            "groupBy": None,
+            "hidden": [],
+            "sort": [],
+        }
+    ]
+    assert obj["activeView"] == "all"
+    assert board.load_board(tmp_path, "customer")["views"][0]["id"] == "all"
+
+
+def test_schema_v1_fails_closed(tmp_path):
+    _seed_board(tmp_path)
+    path = tmp_path / "boards" / "customer.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["schema_version"] = 1
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(board.BoardCorrupt, match="schema_version"):
+        board.load_board(tmp_path, "customer")
+
+
+def test_view_references_unknown_column_are_rejected(tmp_path):
+    _seed_board(tmp_path)
+    view = {"id": "v", "name": "违规", "groupBy": "不存在"}
+    with pytest.raises(board.BoardInputError, match="unknown column"):
+        board.save_board_views(tmp_path, "customer", [view], "v")
+    assert board.load_board(tmp_path, "customer")["views"][0]["id"] == "all"
+
+
+def test_view_hidden_unknown_column_is_rejected(tmp_path):
+    _seed_board(tmp_path)
+    view = {"id": "v", "name": "隐藏不存在的列", "hidden": ["不存在"]}
+    with pytest.raises(board.BoardInputError, match="unknown column"):
+        board.save_board_views(tmp_path, "customer", [view], "v")
+    assert board.load_board(tmp_path, "customer")["views"][0]["id"] == "all"
+
+
+def test_save_board_schema_adds_and_changes_column(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    columns = [
+        {"key": "name", "label": "姓名", "type": "text"},
+        {"key": "stage", "label": "阶段", "type": "select", "options": ["新", "完成"]},
+    ]
+    result = board.save_board_schema(tmp_path, "customer", columns, base_revision=1)
+    assert result["revision"] == 2
+    obj = board.load_board(tmp_path, "customer")
+    assert [column["key"] for column in obj["columns"]] == ["name", "stage"]
+    assert obj["columns"][1]["options"] == ["新", "完成"]
+    assert obj["rows"][0]["name"] == "张三", "改字段定义不能动数据"
+
+
+def test_save_board_schema_refuses_rename_or_removal(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    with pytest.raises(board.BoardInputError, match="cannot be removed or renamed"):
+        board.save_board_schema(tmp_path, "customer", [{"key": "姓名", "type": "text"}])
+    assert [c["key"] for c in board.load_board(tmp_path, "customer")["columns"]] == ["name"]
+
+
+def test_save_board_views_changes_only_view_not_rows(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    views = [
+        board.default_view(),
+        {
+            "id": "zhang",
+            "name": "张三",
+            "filter": "张",
+            "groupBy": "name",
+            "hidden": [],
+            "sort": [{"field": "name", "dir": "asc"}],
+        },
+    ]
+    result = board.save_board_views(tmp_path, "customer", views, "zhang", base_revision=1)
+    assert result["revision"] == 2
+    obj = board.load_board(tmp_path, "customer")
+    assert obj["activeView"] == "zhang"
+    assert [row["name"] for row in obj["rows"]] == ["张三"]
+
+
+def test_schema_and_view_save_conflict_leaves_file_untouched(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})  # revision=1
+    path = tmp_path / "boards" / "customer.json"
+    before = path.read_bytes()
+    with pytest.raises(board.BoardConflict):
+        board.save_board_schema(
+            tmp_path, "customer", [{"key": "name", "type": "text"}], base_revision=0
+        )
+    with pytest.raises(board.BoardConflict):
+        board.save_board_views(tmp_path, "customer", [board.default_view()], "all", base_revision=0)
+    assert path.read_bytes() == before
+
+
+
+
+# -- M120：多选列与图片资产 ---------------------------------------------------
+
+
+def test_multiselect_column_keeps_options(tmp_path):
+    """多选与单选一样带 options；选项是列声明的一部分，不随行数据走。"""
+    board.create_board(
+        tmp_path,
+        "customer",
+        [
+            {"key": "tags", "label": "标签", "type": "multiselect", "options": ["重点", "跟进"]},
+        ],
+    )
+    obj = board.load_board(tmp_path, "customer")
+    assert obj["columns"][0]["type"] == "multiselect"
+    assert obj["columns"][0]["options"] == ["重点", "跟进"]
+
+
+def test_options_only_survive_on_option_columns(tmp_path):
+    """options 只对单选/多选有意义：别的类型上留着没有消费者，落盘时丢掉。"""
+    board.create_board(
+        tmp_path,
+        "customer",
+        [
+            {"key": "name", "type": "text", "options": ["a"]},
+            {"key": "tags", "type": "multiselect", "options": ["a", "b"]},
+        ],
+    )
+    columns = board.load_board(tmp_path, "customer")["columns"]
+    assert "options" not in columns[0]
+    assert columns[1]["options"] == ["a", "b"]
+
+
+def test_options_must_be_string_list_on_option_columns(tmp_path):
+    with pytest.raises(board.BoardInputError):
+        board.create_board(
+            tmp_path, "customer", [{"key": "tags", "type": "multiselect", "options": "a,b"}]
+        )
+
+
+def test_save_asset_writes_file_and_roundtrips_data_url(tmp_path):
+    payload = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    data_url = "data:image/png;base64," + base64.b64encode(payload).decode("ascii")
+    saved = board.save_asset(tmp_path, "customer", data_url)
+
+    assert saved["name"].endswith(".png")
+    assert board.asset_path(tmp_path, "customer", saved["name"]).read_bytes() == payload
+    assert board.asset_data_url(tmp_path, "customer", saved["name"]) == data_url
+
+
+def test_save_asset_is_content_addressed(tmp_path):
+    """同一张图粘两次只落一份：文件名由内容哈希派生。"""
+    data_url = "data:image/png;base64," + base64.b64encode(b"same-bytes").decode("ascii")
+    first = board.save_asset(tmp_path, "customer", data_url)
+    second = board.save_asset(tmp_path, "customer", data_url)
+    assert first == second
+    assert len(list(board.assets_dir(tmp_path, "customer").iterdir())) == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not-a-data-url",
+        "data:image/png;base64,!!!",
+        "data:image/png;base64,",
+        None,
+    ],
+)
+def test_save_asset_rejects_bad_payload(tmp_path, bad):
+    """非 data URL / base64 坏了 / 空内容 / 非字符串，一律拒。
+
+    注意 M121 起 `data:text/plain` 这类**非图片 MIME 是合法的**（文件列全收），
+    所以这里不再把「text/plain」当坏负载——挡的是「根本不是图也不是文件的内容」，
+    而那条规则只能由列类型在前端挡。
+    """
+    with pytest.raises(board.BoardInputError):
+        board.save_asset(tmp_path, "customer", bad)
+
+
+def test_asset_name_cannot_traverse(tmp_path):
+    """格子里的值会被拼成路径段：非哈希名一律拒绝，不做「清洗后继续用」。"""
+    for bad in ["../../etc/passwd", "assets/x.png", "abc.png"]:
+        with pytest.raises(board.BoardInputError):
+            board.asset_path(tmp_path, "customer", bad)
+
+
+def test_read_asset_missing_returns_none(tmp_path):
+    assert board.read_asset(tmp_path, "customer", "0123456789abcdef.png") is None
+    assert board.asset_data_url(tmp_path, "customer", "0123456789abcdef.png") is None
+
+
+# -- M121：文件列与多附件 -----------------------------------------------------
+
+
+def test_file_column_and_multi_attachment_rows(tmp_path):
+    """文件列是合法类型；一格多个附件（数组）原样保存，不被拼成字符串。"""
+    board.create_board(
+        tmp_path,
+        "customer",
+        [{"key": "doc", "label": "合同", "type": "file"}],
+    )
+    names = ["0123456789abcdef.pdf", "1111111111111111.xlsx"]
+    board.append_row(tmp_path, "customer", {"doc": names})
+    obj = board.load_board(tmp_path, "customer")
+    assert obj["rows"][0]["doc"] == names
+
+
+def test_save_asset_keeps_extension_for_non_image(tmp_path):
+    """PDF / xlsx 不在 MIME 表里：扩展名从原名借，读回来 MIME 是 octet-stream。"""
+    payload = b"%PDF-1.4\n"
+    data_url = "data:application/pdf;base64," + base64.b64encode(payload).decode("ascii")
+    saved = board.save_asset(tmp_path, "customer", data_url, filename="合同.PDF")
+    assert saved["name"].endswith(".pdf")
+    assert board.asset_data_url(tmp_path, "customer", saved["name"]).startswith(
+        "data:application/octet-stream;base64,"
+    )
+
+
+def test_save_asset_without_recognizable_extension_falls_back_to_bin(tmp_path):
+    data_url = "data:application/pdf;base64," + base64.b64encode(b"x").decode("ascii")
+    saved = board.save_asset(tmp_path, "customer", data_url, filename="奇怪的名字.扩展名")
+    assert saved["name"].endswith(".bin")
+
+
+def test_asset_name_rejects_bad_extension_and_missing_hash(tmp_path):
+    bad_names = [
+        "0123456789abcdef.png.exe",
+        "0123456789abcdef.",
+        "x.png",
+        "../0123456789abcdef.png",
+    ]
+    for bad in bad_names:
+        with pytest.raises(board.BoardInputError):
+            board.validate_asset_name(bad)
+    # 非图片后缀也是合法资产名（文件列）
+    assert board.validate_asset_name("0123456789abcdef.pdf") == "0123456789abcdef.pdf"

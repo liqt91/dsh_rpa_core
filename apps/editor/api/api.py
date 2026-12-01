@@ -3584,6 +3584,9 @@ def missing_elements(path: str) -> dict[str, Any]:
 # 不复制第二份结构定义：board.json 的字段口径只有那一个权威实现。
 # ---------------------------------------------------------------------------
 BOARD_RPC_MAX_ROWS = 5000
+# 一次最多取这么多张缩略图：超过就是「整块板都想要」，那不如分批来，别一口气把
+# 几十 MB base64 塞进一次 RPC 的回包。
+BOARD_ASSET_BATCH = 200
 
 
 @api_method("rpa.listBoards")
@@ -3640,29 +3643,31 @@ def read_board(board_id: str) -> dict[str, Any]:
 
 @api_method("rpa.createBoard")
 def create_board(
-    board_id: str,
-    title: str = "",
+    title: str,
     columns: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """新建一块空板。列声明由界面给，缺省一列 ``content``。
+    """按用户给的**名称**新建一块空板，id 由 `board_store.next_board_id` 分配。
 
+    id 不接受界面传值：它一旦可由用户填，就会和「自动维护」打架（同名/重号/路径穿越）。
+    名称允许中文；列表里展示名称，同时露出 id 供流程里的 `board.append` 引用。
     已存在就报错、**不覆盖**：board 是跨流程共享资产，静默覆盖等于删别人的数据。
-    列的类型/宽度/图片等完整配置在 S4 的列配置界面做，这里只收 key(+label/type)。
     """
     started = time.perf_counter()
     try:
+        name = board_store.validate_board_title(title)
+        board_id = board_store.next_board_id(WORKSPACE)
         obj = board_store.create_board(
             WORKSPACE,
             board_id,
             columns or [{"key": "content", "label": "内容", "type": "text"}],
-            title=title or board_id,
+            title=name,
         )
     except board_store.BoardError as exc:
         return {
             "ok": False,
             "code": "INVALID_INPUT",
             "error": str(exc),
-            "boardId": board_id,
+            "boardId": None,
         }
     return {
         "ok": True,
@@ -3710,6 +3715,120 @@ def save_board(
     return {
         "ok": True,
         **result,
+        "boardId": board_id,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.saveBoardSchema")
+def save_board_schema(
+    board_id: str,
+    columns: list[dict[str, Any]],
+    base_revision: int,
+) -> dict[str, Any]:
+    """保存字段定义（增列 / 改类型 / 改选项 / 改宽），列 key 不可改名或删除。
+
+    与 `rpa.saveBoard` 共用 `base_revision`：字段和行是同一块板的两次修改，
+    不共用版本就会出现「刚加的列被旧字段定义覆盖」。
+    """
+    started = time.perf_counter()
+    try:
+        result = board_store.save_board_schema(
+            WORKSPACE, board_id, columns, base_revision=base_revision
+        )
+    except board_store.BoardConflict as exc:
+        return {
+            "ok": False,
+            "code": "BOARD_CONFLICT",
+            "error": str(exc),
+            "boardId": board_id,
+            "expected": exc.expected,
+            "actual": exc.actual,
+        }
+    except board_store.BoardError as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "boardId": board_id}
+    return {
+        "ok": True,
+        **result,
+        "boardId": board_id,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.saveBoardView")
+def save_board_view(
+    board_id: str,
+    views: list[dict[str, Any]],
+    active_view: str,
+    base_revision: int,
+) -> dict[str, Any]:
+    """保存视图（看法）。视图改动不改 rows，但仍走同一把乐观锁。"""
+    started = time.perf_counter()
+    try:
+        result = board_store.save_board_views(
+            WORKSPACE, board_id, views, active_view, base_revision=base_revision
+        )
+    except board_store.BoardConflict as exc:
+        return {
+            "ok": False,
+            "code": "BOARD_CONFLICT",
+            "error": str(exc),
+            "boardId": board_id,
+            "expected": exc.expected,
+            "actual": exc.actual,
+        }
+    except board_store.BoardError as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "boardId": board_id}
+    return {
+        "ok": True,
+        **result,
+        "boardId": board_id,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.saveBoardAsset")
+def save_board_asset(board_id: str, data: str, filename: str = "") -> dict[str, Any]:
+    """把粘贴/选文件进来的一个附件存成板资产，回文件名 + data URL。
+
+    前端只回传浏览器给的 data URL（剪贴板只有 Blob，没有路径），落盘与大小/
+    格式校验都在 `board_store.save_asset`；界面拿回来的 ``name`` 直接写进附件格。
+    ``filename`` 只用来推扩展名（PDF/xlsx 这些 MIME 表里没有的），不影响内容寻址。
+    顺手把 data URL 一起回给界面：刚传的附件不必再走一趟 `readBoardAssets`。
+    """
+    started = time.perf_counter()
+    try:
+        saved = board_store.save_asset(WORKSPACE, board_id, data, filename=filename)
+    except board_store.BoardError as exc:
+        return {"ok": False, "code": "INVALID_INPUT", "error": str(exc), "boardId": board_id}
+    return {
+        "ok": True,
+        **saved,
+        "dataUrl": board_store.asset_data_url(WORKSPACE, board_id, saved["name"]),
+        "boardId": board_id,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.readBoardAssets")
+def read_board_assets(board_id: str, names: list[str] | None = None) -> dict[str, Any]:
+    """按名批量取资产（data URL），供图片列一次加载整屏缩略图。
+
+    一次一张会把「一屏 20 行」变成 20 趟往返；所以按名批量。缺图（被删/没存过）
+    只在该名上回 ``None``，不整单失败——空图格是正常状态。
+    """
+    started = time.perf_counter()
+    wanted = [str(name) for name in (names or [])][:BOARD_ASSET_BATCH]
+    assets: dict[str, str | None] = {}
+    for name in wanted:
+        try:
+            assets[name] = board_store.asset_data_url(WORKSPACE, board_id, name)
+        except board_store.BoardError:
+            # 非法名（含路径穿越）不进结果，也不报错：界面上就是一张画不出来的图。
+            continue
+    return {
+        "ok": True,
+        "assets": assets,
         "boardId": board_id,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }

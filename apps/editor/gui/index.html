@@ -52,7 +52,7 @@
         </div>
       </section>
 
-      <!-- 信息板（M117 实现，M118 搬到这里）：左栏板列表 + 右栏 Tabulator。
+      <!-- 信息板（M117 实现，M118 搬到这里，M119 换 VTable）：左栏板列表 + 右栏 canvas 表格。
            表格由 src/boards/panel.js 挂到 #boardsGrid，这里只留容器。 -->
       <section class="consolePanel" id="panel-boards">
         <div class="consoleHead">
@@ -66,10 +66,9 @@
         <div class="consoleBody boardsBody">
           <div class="boardsPanel">
             <div class="boardsSide">
-              <!-- 新建板：只有 id 与列名。类型/宽度/图片等列配置在 M117-S4。 -->
+              <!-- 新建板：用户只填名称与列名；id 由后端分配，建好后显示在左栏列表里。 -->
               <div id="boardsNewForm" class="boardsNewForm" hidden>
-                <input id="boardsNewId" type="text" autocomplete="off" placeholder="板 id（英文/数字/-_）" aria-label="板 id" />
-                <input id="boardsNewColumns" type="text" autocomplete="off" placeholder="列名，逗号分隔" aria-label="列名" />
+                <input id="boardsNewName" type="text" autocomplete="off" placeholder="表名（可中文）" aria-label="表名" />
                 <div class="boardsNewBar">
                   <button type="button" id="boardsNewConfirm">创建</button>
                   <button type="button" id="boardsNewCancel">取消</button>
@@ -78,21 +77,65 @@
               <div id="boardsList" class="boardsList"></div>
             </div>
             <div class="boardsMain">
+              <!-- 第一行：板名 + 视图 tabs（贴着表头，切换只换看法）。
+                   主操作留在右侧：新增记录 / 撤销 / 保存。 -->
+              <!-- 版式对齐独立演示页：顶栏只有「信息板 / 板名」+ 写盘动作，
+                   下一行是视图 tab（左）与工具按钮（右），表格通栏，底部一条状态栏。 -->
               <div class="boardsHead">
-                <div id="boardsTitle" class="boardsTitle"></div>
+                <div class="boardsTitleWrap">
+                  <span class="boardsCrumbHome">信息板</span>
+                  <span class="boardsCrumbSep">/</span>
+                  <div id="boardsTitle" class="boardsTitle"></div>
+                </div>
                 <span class="boardsHeadBar">
-                  <button type="button" id="boardsAddRow">+ 行</button>
-                  <button type="button" id="boardsDeleteRow">删除行</button>
-                  <button type="button" id="boardsRevert">撤销</button>
+                  <button type="button" id="boardsRevert" class="boardsTextBtn">撤销</button>
                   <button type="button" class="primary" id="boardsSave">保存</button>
                 </span>
               </div>
-              <div id="boardsGrid" class="boardsGrid"></div>
+              <div id="boardsToolbar" class="boardsTools">
+                <div id="boardsViews" class="boardsViews"></div>
+                <button type="button" id="boardsViewNew" class="boardViewAdd" title="新建视图">+</button>
+                <span class="boardsToolsGap"></span>
+                <label class="boardsSearch">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M10.4 10.4 14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <input id="boardsFilter" type="search" autocomplete="off" placeholder="筛选" aria-label="筛选所有列" />
+                </label>
+                <!-- 分组是独立功能：默认「不分组」，选了哪列才分组，控件本身带文字说明。 -->
+                <label id="boardsGroupField" class="boardsGroupField" title="按某一列分组，默认不分组">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <path d="M2 4h9M2 8h6M2 12h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                    <path d="M13 3v10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".45" />
+                  </svg>
+                  <select id="boardsGroupBy" aria-label="分组依据"></select>
+                </label>
+                <button type="button" id="boardsFieldNew" class="boardsTextBtn">编辑表头</button>
+                <button type="button" id="boardsClearView" class="boardsTextBtn">清除视图</button>
+                <button type="button" class="primary" id="boardsAddRow">+ 新增记录</button>
+              </div>
+              <div id="boardsBulk" class="boardsBulk" hidden>
+                <span id="boardsBulkCount" class="boardsBulkCount"></span>
+                <button type="button" id="boardsOpenDetail">记录卡</button>
+                <button type="button" id="boardsDeleteRow">删除</button>
+                <button type="button" id="boardsBulkClear">取消选择</button>
+              </div>
+              <div class="boardsCanvas">
+                <div id="boardsGrid" class="boardsGrid"></div>
+                <aside id="boardsDetail" class="boardsDetail" hidden></aside>
+                <aside id="boardsField" class="boardsDetail boardsField" hidden></aside>
+              </div>
+              <!-- 状态栏：demo 同款。状态/行数 / 选中数 / 操作提示，各占一段。 -->
+              <div class="boardsStatus">
+                <span id="boardsNote" class="boardsNote" role="status" aria-live="polite"></span>
+                <span id="boardsStatusRows" class="boardsStatusRows">共 0 条记录</span>
+                <span class="boardsStatusDot">·</span>
+                <span id="boardsStatusSel" class="boardsStatusSel">未选择</span>
+                <span class="boardsHint">单击选中，双击或直接输入编辑，Enter 保存 / Esc 取消</span>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="consoleFootBar">
-          <span id="boardsNote" class="boardsNote" role="status" aria-live="polite"></span>
         </div>
       </section>
 

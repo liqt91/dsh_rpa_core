@@ -554,7 +554,7 @@
     },
     {
       "id": "info-board",
-      "title": "信息板 board（M117）：工作区级共享表格，流程用 board.append 写入、底栏直接查看；S1 存储+指令，S2 只读面板+建板，S3 整表编辑+乐观锁",
+      "title": "信息板 board（M117）：工作区级共享表格，流程用 board.append 写入；S1 存储+指令，S2 面板+建板，S3 整表编辑+乐观锁，S4 字段/视图/记录卡，S5 勾选行号批量条+字段抽屉（TabulatorFull）",
       "passes": false
     },
     {
@@ -571,6 +571,21 @@
       "id": "workbench-console",
       "title": "管理后台页 console（M118）：默认页=后台，S1 骨架+信息板搬入，S2 流程列表+运行历史（复用 flowstore/run_history）",
       "passes": false
+    },
+    {
+      "id": "board-vtable-renderer",
+      "title": "信息板渲染层换 VTable（M119）：canvas 自绘标签/进度条/勾选框，行号勾选列与批量条交给控件；数据真值搬到面板 rows，表格只做投影；版式对齐演示页、默认不分组、溯源列移出表格",
+      "passes": true
+    },
+    {
+      "id": "board-header-images",
+      "title": "信息板表头收敛 + 图片列（M120）：新建只填表名、列 key 自动派生不展示、列宽表头拖动落盘、类型加多选且选项只在单选/多选出现、按钮改「编辑表头」；图片列支持粘贴存资产、缩略图、左上角小叉删除（二次确认）",
+      "passes": true
+    },
+    {
+      "id": "board-attachments",
+      "title": "信息板附件化（M121）：一格多附件（数组）、新增文件列（同逻辑）、点缩略图弹预览层（Esc 关）、列宽不撑满（默认 150 + 表头拖）",
+      "passes": true
     }
   ]
 }

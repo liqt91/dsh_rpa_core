@@ -874,6 +874,13 @@ button:hover { background: var(--hover); }
 /* 禁用 ≠ 忙。cursor:wait 会让「停止」看起来像在执行中，实际它只是不可用 */
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.primary:not(:disabled) { border-color: var(--success); color: var(--success); font-weight: 500; }
+/* 实心主按钮必须显式压过上面那条：`:not(:disabled)` 的权重高于 `.xxx .primary`，
+   只写 `.boardsHeadBar .primary {color:#fff}` 会被全局绿字盖掉，变成蓝底绿字。 */
+.boardsHeadBar button.primary:not(:disabled),
+.globalsBar button.primary:not(:disabled),
+.consoleHeadBar button.primary:not(:disabled) {
+  border-color: var(--info); background: var(--info); color: #fff;
+}
 
 select {
   height: 26px; max-width: 240px;
@@ -1099,7 +1106,6 @@ select {
   background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
 }
 .globalsBar button:disabled { opacity: .45; cursor: default; }
-.globalsBar .primary { border-color: var(--info); background: var(--info); color: #fff; }
 .globalsNote { margin-left: auto; color: var(--muted); font-size: 11.5px; }
 .globalsNote.error { color: var(--danger); }
 
@@ -1120,7 +1126,10 @@ select {
   background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
 }
 .boardsBar button:disabled { opacity: .45; cursor: default; }
-.boardsNote { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+/* 状态/错误提示现在住在状态栏最左一格：空着时不占宽度，免得白留一条。 */
+.boardsNote { color: var(--muted); font-size: 12px; }
+.boardsNote:empty { display: none; }
+.boardsNote:not(:empty)::after { content: '·'; margin: 0 8px; color: #dcdfe6; }
 .boardsNote.error { color: var(--danger); }
 /* 新建板：窄栏里两行输入 + 一行按钮，不弹浮层（底栏本身就是一个面板）。 */
 .boardsNewForm {
@@ -1154,32 +1163,271 @@ select {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .boardRowMeta { color: var(--faint); font-size: 11px; }
-.boardsMain { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.boardsMain {
+  flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  background: var(--surface);
+}
+/* 顶栏：板名是标题、行数/版本是副标题。对应演示页的「工作台 / 订单明细」。 */
 .boardsHead {
   flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
-  padding: 3px 10px 3px 0; border-bottom: 1px solid var(--border);
+  min-height: 48px; padding: 0 14px; border-bottom: 1px solid var(--border);
 }
+.boardsTitleWrap { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.boardsCrumbHome { flex: 0 0 auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.boardsCrumbSep { flex: 0 0 auto; color: #c9cdd4; font-size: 13px; }
 .boardsTitle {
-  flex: 1 1 auto; min-width: 0; padding: 6px 10px; color: var(--muted); font-size: 12px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px;
+  white-space: nowrap; overflow: hidden;
 }
+.boardsTitleName {
+  min-width: 0; color: var(--text); font-size: 15px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.boardsTitleMeta { flex: 0 0 auto; color: var(--faint); font-size: 12px; }
+/* 截断/坏板/未保存都必须显色：只改文案容易被当成普通摘要读过去。 */
+.boardsTitle.warn .boardsTitleMeta { color: var(--danger); }
+.boardsTitle.dirty .boardsTitleMeta { color: var(--warn); font-weight: 600; }
 .boardsHeadBar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .boardsHeadBar button {
+  height: 30px; padding: 0 12px; white-space: nowrap;
+  border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.boardsHeadBar button:hover:not(:disabled) { background: var(--sunken); color: var(--text); }
+.boardsHeadBar button:disabled { opacity: .45; cursor: default; }
+/* 保存是这一屏唯一实心主按钮。全局 button.primary 带 :not(:disabled)，权重比这里高，
+   必须用同等权重覆盖，否则蓝底会被压成绿字（M118 踩过）。 */
+.boardsHeadBar button.primary:not(:disabled) { background: var(--info); color: #fff; }
+.boardsHeadBar button.primary:hover:not(:disabled) { background: #0b5cc4; color: #fff; }
+/* 工具条：视图 tab 占左（撑满高度、选中带下划线），动作按钮靠右，版式对齐演示页。 */
+.boardsTools {
+  /* 按钮文字一律不拆行；放不下时整条工具条换行，而不是把「+ 视图」挤成两行。 */
+  flex: 0 0 auto; display: flex; align-items: stretch; flex-wrap: wrap; gap: 2px;
+  min-height: 46px; padding: 0 12px;
+  border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.boardsViews {
+  flex: 0 1 auto; min-width: 0; display: flex; align-items: stretch; gap: 2px; overflow: auto;
+}
+.boardViewTab {
+  flex: 0 0 auto; position: relative; padding: 0 14px; white-space: nowrap;
+  border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.boardViewTab:hover { background: var(--hover); color: var(--text); }
+.boardViewTab.active { color: var(--info); font-weight: 500; }
+.boardViewTab.active::after {
+  content: ''; position: absolute; left: 10px; right: 10px; bottom: 0;
+  height: 2px; border-radius: 2px 2px 0 0; background: var(--info);
+}
+/* 「+ 视图」贴着 tab：图标按钮，不跟主操作抢注意力。 */
+.boardViewAdd {
+  flex: 0 0 auto; width: 30px; border: 0; background: transparent;
+  color: var(--faint); font: inherit; font-size: 16px; cursor: pointer;
+}
+.boardViewAdd:hover { background: var(--hover); color: var(--text); }
+/* 把右侧动作组推到尽头（tab 少的时候不会浮在中间）。 */
+.boardsToolsGap { flex: 1 1 auto; min-width: 8px; }
+.boardsTools button {
+  flex: 0 0 auto; align-self: center; height: 30px; padding: 0 10px; white-space: nowrap;
+  border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.boardsTools button:hover:not(:disabled) { background: var(--sunken); color: var(--text); }
+.boardsTools button:disabled { opacity: .45; cursor: default; }
+.boardsTools button.primary:not(:disabled) {
+  padding: 0 14px; background: var(--info); color: #fff; font-weight: 500;
+}
+.boardsTools button.primary:hover:not(:disabled) { background: #0b5cc4; color: #fff; }
+.boardsTools input {
+  height: 30px; box-sizing: border-box; padding: 0 7px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+}
+/* 搜索框带图标：和纯输入框区分开，也让「筛选」这件事在视觉上有个落点。 */
+.boardsSearch {
+  flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; gap: 5px;
+  height: 30px; padding: 0 8px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--faint);
+}
+.boardsSearch:focus-within { border-color: var(--info); }
+.boardsSearch input {
+  width: 104px; height: 28px; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--text); font: inherit; font-size: 12px;
+}
+/* 分组：带文字的复合控件。裸下拉看不出这是「分组」，加上标签和生效态。 */
+.boardsGroupField {
+  flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; gap: 4px;
+  height: 30px; padding: 0 8px; box-sizing: border-box; white-space: nowrap;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--faint); font-size: 12px; cursor: pointer;
+}
+.boardsGroupField:hover { color: var(--muted); }
+.boardsGroupField:focus-within { border-color: var(--info); }
+/* 分组生效时整块点亮：用户一眼看得出「现在按这列分组」。 */
+.boardsGroupField.on {
+  border-color: var(--info); background: var(--selected); color: var(--info);
+}
+.boardsGroupField select {
+  height: 28px; max-width: 112px; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--text); font: inherit; font-size: 12px;
+}
+.boardsGroupField.on select { color: var(--info); }
+/* 批量条：独立一行（演示页同款），选中才出现，出现时表格整体下移但不遮挡内容。 */
+.boardsBulk {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  height: 40px; padding: 0 14px; box-sizing: border-box;
+  border-bottom: 1px solid rgb(51 112 255 / 16%); background: var(--selected);
+}
+.boardsBulk[hidden] { display: none; }
+.boardsBulkCount { color: var(--info); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.boardsBulk button {
+  height: 26px; padding: 0 10px; white-space: nowrap;
+  border: 1px solid rgb(51 112 255 / 28%); border-radius: 6px;
+  background: var(--surface); color: var(--info); font: inherit; font-size: 12px; cursor: pointer;
+}
+.boardsBulk button:hover { background: #f2f6ff; }
+/* 状态栏：行数 / 选中数 / 操作提示。提示靠右，窄屏时自己换行，不挤按钮。 */
+.boardsStatus {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 14px;
+  border-top: 1px solid var(--border); background: var(--surface);
+  color: var(--faint); font-size: 12px;
+}
+.boardsStatusDot { color: #dcdfe6; }
+.boardsStatusSel { color: var(--muted); }
+.boardsHint { margin-left: auto; color: var(--faint); font-size: 12px; text-align: right; }
+.boardsCanvas { flex: 1 1 auto; min-height: 0; position: relative; display: flex; }
+.boardsGrid { flex: 1 1 auto; min-height: 0; position: relative; }
+/* 记录/字段抽屉：贴右边缘滑出，不遮整张表（遮罩会让「边看边改」变成来回关窗）。 */
+.boardsDetail {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 320px; z-index: 3;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border-left: 1px solid var(--border); background: var(--surface); overflow: auto;
+  box-shadow: -10px 0 24px rgb(0 0 0 / 12%);
+}
+.boardsField { width: 380px; }
+.boardsDetail[hidden] { display: none; }
+.boardsDetailHead { display: flex; align-items: center; gap: 8px; }
+.boardsDetailTitle { flex: 1 1 auto; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.boardsDetailClose {
+  height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--sunken); color: var(--text); font: inherit; font-size: 11px; cursor: pointer;
+}
+.boardsDetailRow { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.boardsDetailLabel { color: var(--muted); }
+.boardsDetailRow input, .boardsDetailRow select {
+  height: 26px; box-sizing: border-box; padding: 0 7px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+}
+.boardsDetailRow input[type='checkbox'] { width: 16px; height: 16px; }
+.boardsDetailMeta { color: var(--faint); font-size: 11px; line-height: 1.5; }
+.boardsFieldBar { display: flex; gap: 6px; margin-top: 4px; }
+.boardsFieldBar button {
   height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
 }
-.boardsHeadBar button:disabled { opacity: .45; cursor: default; }
-.boardsHeadBar .primary { border-color: var(--info); background: var(--info); color: #fff; }
-/* 截断/坏板/未保存都必须显色：只改文案容易被当成普通摘要读过去。 */
-.boardsTitle.warn { color: var(--danger); }
-.boardsTitle.dirty { color: #9a6700; font-weight: 600; }
-.boardsGrid { flex: 1 1 auto; min-height: 0; position: relative; }
+.boardsFieldBar button:first-child { border-color: var(--info); background: var(--info); color: #fff; }
 .boardsEmpty { padding: 14px 12px; color: var(--faint); font-size: 12px; }
-/* 表格外壳跟编辑器同一套字号/边框，不另起一套视觉。 */
-.boardsGrid .tabulator { font: inherit; font-size: 12px; border: 0; background: var(--surface); }
-.boardsGrid .tabulator .tabulator-header { background: var(--sunken); border-bottom: 1px solid var(--border); }
-.boardsGrid .tabulator .tabulator-row { background: var(--surface); color: var(--text); }
-.boardsGrid .tabulator .tabulator-row.tabulator-row-even { background: var(--sunken); }
+/* 表格外壳跟编辑器同一套字号/边框，不另起一套视觉。VTable 是 canvas，
+   字色/底色/网格线都在 JS 的主题里配（boards/panel.js 的 tableConfig），
+   这里只兜容器与浮在上面的 DOM 编辑器。 */
+.boardsGrid { position: relative; min-height: 0; }
+.boardsGrid canvas { display: block; }
+/* 单元格内联编辑器（单选选项 / 勾选）：浮在画布上，跟格子一样高。 */
+.boardCellEditor {
+  display: flex; align-items: center; gap: 6px; padding: 0 6px;
+  background: var(--surface); font: inherit; font-size: 12px; overflow-x: auto;
+}
+.boardCellEditor.bool { justify-content: center; }
+/* 多选编辑器：一屏里点几下再「完成」，所以要换行，不能横向挤成一行看不全。 */
+.boardCellEditor.multi { flex-wrap: wrap; align-content: center; row-gap: 4px; height: auto; min-height: 32px; }
+.boardCellOption.done { border-color: var(--info); background: var(--info); color: #fff; }
+/* 表头表单里被条件隐藏的那一行（比如非单选/多选的「选项」）：flex 布局下 [hidden] 会被忽略。 */
+.boardsDetailRow[hidden] { display: none; }
+/* 记录卡里的图片预览：只读展示，改图走「点格子 → 粘贴」。 */
+.boardsDetailThumb {
+  width: 72px; height: 54px; object-fit: cover; cursor: zoom-in;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--sunken);
+}
+.boardsDetailAssets { display: flex; flex-wrap: wrap; gap: 6px; }
+.boardsDetailFile {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+  cursor: pointer; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---- 附件预览层（M121）：点缩略图看大图，Esc / 点遮罩关掉 ----
+   为什么是 DOM 不是 canvas：预览要铺满屏幕、要键盘焦点，画在 canvas 里等于重写一遍。 */
+.boardsViewer { position: fixed; inset: 0; z-index: 80; }
+.boardsViewerMask { position: absolute; inset: 0; background: rgba(15,23,42,0.62); }
+.boardsViewerBox {
+  position: relative; margin: 5vh auto; max-width: 88vw; max-height: 90vh;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; border-radius: 10px; background: var(--surface);
+  box-shadow: 0 18px 48px rgba(15,23,42,0.35);
+}
+.boardsViewerHead { display: flex; align-items: center; gap: 8px; }
+.boardsViewerTitle {
+  flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; color: var(--text);
+}
+.boardsViewerMeta { color: var(--faint); font-size: 12px; }
+.boardsViewerBody {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; min-height: 120px; overflow: auto;
+}
+.boardsViewerImage { max-width: 84vw; max-height: 74vh; object-fit: contain; border-radius: 6px; }
+.boardsViewerFileName { font-size: 13px; color: var(--text); word-break: break-all; }
+.boardsViewerDownload { color: var(--info); font-size: 13px; }
+.boardsViewerBar { display: flex; justify-content: center; gap: 8px; }
+.boardsViewerBar button {
+  height: 26px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.boardsViewerBar button:disabled { opacity: .45; cursor: default; }
+.boardCellOption {
+  height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+  white-space: nowrap; cursor: pointer;
+}
+.boardCellOption:hover { border-color: var(--info); }
+.boardCellOption.on { border-color: var(--info); background: var(--selected); color: var(--info); }
+.boardCellOption.clear { color: var(--faint); }
+.boardCellEditor.bool input { width: 15px; height: 15px; margin: 0; accent-color: var(--info); cursor: pointer; }
+/* 被隐藏的字段在抽屉里划掉：一眼能看出「它有，只是现在不显示」。 */
+.boardsFieldItem.hidden .boardsFieldName { color: var(--faint); text-decoration: line-through; }
+.boardsFieldEye { margin-left: auto; color: var(--faint); font-size: 11px; }
+.boardsFieldEye:hover { color: var(--info); }
+/* 字段抽屉：先列全部字段（图标 + 名称 + 类型），点开一个再改属性——
+   比「一进来就是一个空表单」更像多维表格，也能一眼看到表里有哪些字段。 */
+.boardsFieldList {
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  border: 1px solid var(--border); border-radius: 8px;
+  max-height: 232px; overflow: auto;
+}
+.boardsFieldItem {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  padding: 6px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.boardsFieldItem:hover { background: var(--hover); }
+.boardsFieldItem.active { background: var(--selected); }
+.boardsFieldIcon {
+  flex: 0 0 auto; width: 18px; text-align: center;
+  color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.boardsFieldName {
+  flex: 1 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.boardsFieldType { flex: 0 0 auto; color: var(--faint); font-size: 11px; }
+.boardsFieldSection {
+  display: flex; flex-direction: column; gap: 6px;
+  padding-top: 8px; border-top: 1px solid var(--border);
+}
 
 /* ---- 管理后台（M118，ADR 0024）------------------------------------------
  * 与编辑器共用变量与按钮风格，但版式是「左导航 + 右内容」，不是编辑器那套 grid。
@@ -1231,7 +1479,6 @@ select {
 }
 .consoleHeadBar button:hover { background: var(--hover); }
 .consoleHeadBar button:disabled { opacity: .45; cursor: default; }
-.consoleHeadBar .primary { border-color: var(--info); background: var(--info); color: #fff; }
 .consoleNotice {
   flex: 0 0 auto; padding: 8px 18px; color: var(--muted); font-size: 12px;
   background: var(--surface); border-bottom: 1px solid var(--border);
@@ -1243,10 +1490,6 @@ select {
 .consoleBody.boardsBody { padding: 0; display: flex; min-height: 0; }
 .consoleBody.boardsBody .boardsPanel { flex: 1 1 auto; }
 /* 后台页的信息板不再受 dock 高度限制，状态条移到面板底部通栏。 */
-.consoleFootBar {
-  flex: 0 0 auto; padding: 6px 14px; border-top: 1px solid var(--border);
-  background: var(--surface); min-height: 28px;
-}
 .consoleStatus {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
   padding: 7px 16px; border-radius: 6px; background: var(--text); color: #fff;

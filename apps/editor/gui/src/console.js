@@ -7,10 +7,16 @@
  * 切走前若有未保存编辑，先问一句——panel.isDirty() 就是给这里用的。
  */
 import { ppx } from 'ppx-js'
-import { Tabulator } from 'tabulator-tables'
-import 'tabulator-tables/dist/css/tabulator_simple.min.css'
+// ★ M119：信息板的表格换成 VTable（canvas）。它按子路径导出 vrender 的绘图原语，
+// 表头图标与自绘单元格（标签/进度条/勾选框）都要用；编辑器另外在 vtable-editors 里。
+// 这几个包必须一起进产物：`dist` 里没有 `getCellOriginRecord` 就说明表格没打进去，
+// 真机上的表现是「表格区一片空白」，而且不报错——所以判据会去产物里认这个串。
+import { ListTable, themes } from '@visactor/vtable'
+import { InputEditor } from '@visactor/vtable-editors'
+import { createGroup, createRect, createText, createCircle, createImage } from '@visactor/vtable/es/vrender'
 import './style.css'
 import { createBoardsPanel } from './boards/panel.js'
+import { createCells, typeIcon } from './boards/cells.js'
 import { createFlowsView } from './console/flows.js'
 import { createRunsView } from './console/runs.js'
 
@@ -60,7 +66,17 @@ function show(view) {
 
 for (const item of navItems) item.addEventListener('click', () => show(item.dataset.view))
 
-boardsPanel = createBoardsPanel({ document, ppx, tabulator: Tabulator, onStatus: setStatus })
+// 表格控件整套注入给面板：panel.js 自己不 import 任何东西（判据能脱开真控件跑）。
+const tableKit = {
+  ListTable,
+  themes,
+  editors: { InputEditor },
+  cells: createCells({ createGroup, createRect, createText, createCircle, createImage }),
+  typeIcon,
+}
+boardsPanel = createBoardsPanel({ document, ppx, tableKit, onStatus: setStatus })
+// 真实产物探针要从外面拿到面板与表格实例（算单元格坐标、读数据真值）。
+window.__boardsPanel = boardsPanel
 flowsView = createFlowsView({
   document,
   ppx,
