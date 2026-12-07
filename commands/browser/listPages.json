@@ -23,6 +23,7 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "可选：关联网页对象（不填也会列举当前浏览器全部已打开标签页）"
       }
     },

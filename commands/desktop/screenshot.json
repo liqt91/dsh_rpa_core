@@ -8,7 +8,7 @@
   "resources": ["desktop.session", "desktop.element"],
   "stability": "stable",
   "effect": {"kind": "idempotent-write", "replay": "idempotent", "idempotency": "derived"},
-  "input_schema": {"type": "object", "required": ["elementId", "savePath"], "properties": {"sessionId": {"type": "string", "minLength": 1}, "elementId": {"type": "string", "minLength": 1}, "savePath": {"type": "string", "minLength": 1, "description": "截图保存路径"}}, "additionalProperties": false, "x-comment": "截图%elementId%保存到%savePath%"},
+  "input_schema": {"type": "object", "required": ["elementId", "savePath"], "properties": {"sessionId": {"type": "string", "x-fx": true, "minLength": 1}, "elementId": {"type": "string", "minLength": 1}, "savePath": {"type": "string", "x-fx": true, "minLength": 1, "description": "截图保存路径"}}, "additionalProperties": false, "x-comment": "截图%elementId%保存到%savePath%"},
   "output_schema": {"type": "object", "required": ["filePath"], "properties": {"filePath": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "filePath": {"label": "截图路径", "primary": true}

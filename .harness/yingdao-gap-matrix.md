@@ -53,7 +53,7 @@
 | 影刀指令 | 建议 command id | 状态 | 频度 | 难度 | 依赖/通道 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 打开网页 / 关闭 / 刷新 | `navigate`/`close`/`stopLoading` | ✅现有 | P0 | – | – | |
-| 点击 / 输入 / 复选框 / 等待 | `click`/`input`/`check`/`waitFor`/`waitLoad` | ✅现有 | P0 | – | – | |
+| 点击 / 输入 / 复选框 / 等待 | `click`/`input`/`check`/`waitFor`/`waitLoad` | ✅现有 | P0 | – | – | 等待三条（waitLoad/waitFor/stopLoading）不再自造出参，与影刀一致 |
 | 执行 JS / 截图 / 下拉 / 上传下载 等 | `executeScript`/`screenshot`/`select`/`upload`/`download` 等 | ✅现有 | P0~P2 | – | – | BACKLOG Phase 2–4 已落地 |
 | 组合键（Ctrl+C 等） | `browser.hotkey` | 🚫 | P0 | 中 | 扩展协议 | desktop_win32 已有 `hotkey`，browser 缺；走扩展 `sendKeys` |
 | 剪贴板读取/写入 | `browser.clipboard.*` | 🚫 | P2 | 中 | 扩展协议 | 或用系统剪贴板 |
@@ -88,8 +88,11 @@
 | --- | --- | --- | --- |
 | 变量选择器 | `fx` 按钮，**普通 / Python 两种模式下都在** | `fx` 按钮——**不是开关**（`setCheckable(False)`），点击即弹变量列表、选中直接插到光标处 | ✅（M57，2026-10-13） |
 | 变量 + 文本混排 | **普通模式即可**（fx 插 chip，前后可写文本） | 插入变量即进 fx 态（`[name]` 标签、可与文本混排）；标签删光**自动撤销** | 🟡（形态差异：字面文本 vs chip；**有意分歧**） |
-| Python 表达式模式 | **左侧 Python 图标**一键切，同一输入框上 | 桌面 `Py` 按钮（可选中），门控读字段级 `x-python`（**4 字段**）；Web 同源 | ✅（门控窄） |
-| 可用字段范围 | 约 60% 参数，**含枚举**（「浏览器类型」镜像 10 处取证） | 桌面与 Web **统一**读字段级 `x-fx`(12) / `x-python`(4)；**枚举仍无入口** | 🟡 |
+| Python 表达式模式 | **左侧 Python 图标**一键切，同一输入框上 | 桌面 `Py` 按钮（可选中），门控读字段级 `x-python`（**6 字段**）；Web 同源 | ✅（门控窄） |
+| 可用字段范围 | 约 60% 参数，**含枚举**（「浏览器类型」镜像 10 处取证） | 桌面与 Web **统一**读字段级 `x-fx`(155) / `x-python`(6)；**枚举仍无入口** | 🟡 |
+| 网页对象产出 | 只有「打开网页 / 获取已打开网页对象」的输出参数里有「保存网页对象到」，其余命令只引用 | 同口径（2026-12-07）：只有 `browser.navigate` / `browser.attach` / `desktop.attachWindow` 声明 `sessionId` 输出；13 条副作用类浏览器命令不再回带实例句柄 | ✅ |
+| **网页对象的引用入口** | **下拉选择**，只列「之前通过【打开网页】或【获取已打开的网页对象】创建的」对象；不能手打（官方文档「填写输入框(web)」原文） | `sessionId` 是动态枚举 `x-enum-source: webpages`，选项由 `rpa.listWebpages` 现算（`visible_scope.webpages`，只收 browser 侧 primary sessionId 输出 + 已起别名）；36 个 browser manifest 撤掉 `x-fx`。**编译期仍不校验类型**：`${inputs.keyword}` 填进 `sessionId` 能编译过，运行期才 `SESSION_NOT_FOUND` | 🟡（形态已对齐，类型约束缺） |
+| 网页对象是「对象」还是「id」 | 类型化对象，Python 模式可点属性 | 字符串会话 id；`${webpage.url}` 编译通过、运行期 `ReferenceError` | ❌（模型层无对象类型，属更大改造） |
 | 变量插入形态 | chip（普通模式）／变量名原文（Python 模式） | `[name]` 字面文本 / Python 模式变量名原文 | ➖（有意分歧） |
 | **菜单里列出哪些变量** | 用户在影刀里**设置过**的变量（流程参数 / 流程变量） | **只列用户命名的**：流程参数 `inputs.*` + 输出别名 + 变量写入目标 + 显式命名的循环/错误变量；`steps.<节点id>.outputs.<字段>` 自动路径与内置作用域**不进菜单**（仍可手打） | ✅（M57 追加，2026-10-13） |
 | **切模式时的内容** | 编辑态**两份值**（切 py 内容跟着换），落盘只存「模式 + 一份值」 | 编辑态**双缓冲** `_expr_slots`：切模式「存当前槽 → 取目标槽」，目标槽首次继承不清空；落盘同样只出一份值 + `_exprModes` | ✅（M58，2026-10-13） |

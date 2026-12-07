@@ -25,18 +25,22 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "浏览器实例会话；同时决定 cookie 的作用域 URL（该会话所绑标签页的当前地址）"
       },
       "name": {
         "type": "string",
+        "x-fx": true,
         "description": "按名称精确匹配（可选；Chrome cookie 过滤器语义，不是子串）"
       },
       "domain": {
         "type": "string",
+        "x-fx": true,
         "description": "按域筛选（可选）：本域及其子域，如 example.com 也会匹配 a.example.com"
       },
       "path": {
         "type": "string",
+        "x-fx": true,
         "description": "按路径精确匹配（可选；Chrome cookie 过滤器语义，不是子串）"
       }
     },

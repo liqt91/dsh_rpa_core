@@ -8,7 +8,7 @@
   "resources": ["desktop.session", "desktop.element"],
   "stability": "stable",
   "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["elementId"], "properties": {"sessionId": {"type": "string", "minLength": 1}, "elementId": {"type": "string", "minLength": 1}, "timeoutMs": {"type": "integer", "minimum": 1}}, "additionalProperties": false, "x-comment": "读取%elementId%的文本"},
+  "input_schema": {"type": "object", "required": ["elementId"], "properties": {"sessionId": {"type": "string", "x-fx": true, "minLength": 1}, "elementId": {"type": "string", "minLength": 1}, "timeoutMs": {"type": "integer", "minimum": 1}}, "additionalProperties": false, "x-comment": "读取%elementId%的文本"},
   "output_schema": {"type": "object", "required": ["value"], "properties": {"value": {"type": "string"}}, "additionalProperties": false},
   "x-outputs": {
     "value": {"label": "文本内容", "primary": true}

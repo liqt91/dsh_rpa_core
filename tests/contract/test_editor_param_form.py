@@ -542,3 +542,75 @@ def test_for_range_while_break_continue_editor_lifecycle(editor):
     )
     assert good_while["ok"] is True, good_while
     assert editor.structural_detail(rel, br_id)["editable"] is False
+
+
+# ---- 网页对象下拉（sessionId） ----------------------------------------------
+# 影刀口径：网页对象是「选择一个之前通过【打开网页】或【获取已打开的网页对象】
+# 指令创建的网页对象」，只能选不能手打。这两条走**真实 RPC**：`node_detail` 把
+# `enumSource` 交给前端、`list_webpages` 给出候选值。只测 compiler 的话，中间那层
+# 「字段不带 enumSource ⇒ 前端永远渲染成文本框」是测不到的。
+def test_session_field_advertises_webpage_enum_source(editor):
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "openHome",
+                "command": "browser.navigate",
+                "with": {"browserType": "chrome", "url": "https://example.com", "action": "goto"},
+                "output_aliases": {"sessionId": "webpage"},
+            },
+            {
+                "type": "action",
+                "id": "read1",
+                "command": "browser.getText",
+                "with": {"sessionId": "${webpage}", "selector": "body"},
+            },
+        ],
+    )
+    fields = {f["key"]: f for f in editor.node_detail(rel, "read1")["fields"]}
+    field = fields["sessionId"]
+    assert field["enumSource"] == "webpages", field
+    assert field["fx"] is False, "网页对象字段还挂着 fx：等于同一格两个入口"
+
+
+def test_list_webpages_returns_visible_browser_objects_only(editor):
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "openHome",
+                "command": "browser.navigate",
+                "with": {"browserType": "chrome", "url": "https://example.com", "action": "goto"},
+                "output_aliases": {"sessionId": "webpage"},
+            },
+            # 桌面窗口实例：同名输出，但不是网页对象
+            {
+                "type": "action",
+                "id": "win1",
+                "command": "desktop.attachWindow",
+                "with": {},
+                "output_aliases": {"sessionId": "win"},
+            },
+            _log_node(),
+        ],
+    )
+    before = editor.list_webpages(rel, "openHome")
+    assert before["ok"] is True, before
+    assert before["webpages"] == [], "产出点自身不该出现在自己的可选清单里"
+
+    after = editor.list_webpages(rel, "log1")
+    assert after["ok"] is True, after
+    refs = [item["ref"] for item in after["webpages"]]
+    assert refs == ["webpage"], f"混进了非网页对象：{refs}"
+    # 来源节点 id 要给界面显示「这个对象是哪一步开的」
+    assert after["webpages"][0]["nodeId"] == "openHome", after["webpages"][0]
+    assert "openHome" in after["webpages"][0]["label"], after["webpages"][0]
+
+
+def test_list_webpages_reports_missing_node(editor):
+    rel = _make_flow(editor, [_log_node()])
+    res = editor.list_webpages(rel, "nope")
+    assert res["ok"] is False and res["code"] == "NODE_NOT_FOUND", res
+    assert res["webpages"] == []

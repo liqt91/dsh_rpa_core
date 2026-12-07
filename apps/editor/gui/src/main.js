@@ -1186,22 +1186,47 @@ function onScopeOutside(event) {
   if (scopeMenuEl && !scopeMenuEl.contains(event.target)) closeScopeMenu()
 }
 
-/** 在光标处插入变量：struct 模式插 `${ref}`；Py 模式插裸引用 `ref`；普通/fx 模式插 `[ref]` 并切入 fx 态。 */
-function insertTag(control, ref) {
-  const key = control.dataset ? control.dataset.key : ''
-  const inStruct = panelMode === 'struct'
-  const inPy = !inStruct && Boolean(key && (exprModes[key] || '') === 'python')
-  if (!inStruct && !inPy && key && typeof control._setExprMode === 'function') {
-    control._setExprMode('fx')
-  }
-  const snippet = inStruct ? `\${${ref}}` : (inPy ? ref : `[${ref}]`)
+/** 在光标处插入一段文本：fx 菜单与「选变量」下拉共用一份光标口径，否则两处插法会漂。 */
+function insertAtCaret(control, snippet) {
   const start = typeof control.selectionStart === 'number' ? control.selectionStart : control.value.length
   const end = typeof control.selectionEnd === 'number' ? control.selectionEnd : start
   control.value = control.value.slice(0, start) + snippet + control.value.slice(end)
   const caret = start + snippet.length
   if (typeof control.setSelectionRange === 'function') control.setSelectionRange(caret, caret)
   if (typeof control.focus === 'function') control.focus()
+}
+
+/** 在光标处插入变量：struct 模式插 `${ref}`；Py 模式插裸引用 `ref`；普通/fx 模式插 `[ref]` 并切入 fx 态。 */
+function insertTag(control, ref) {
+  const key = control.dataset ? control.dataset.key : ''
+  const inStruct = panelMode === 'struct'
+  const inPy = !inStruct && Boolean(key && (exprModes[key] || '') === 'python')
+  // 切模式会重写 `value`（真实浏览器里这会把光标甩到末尾），先把位置记下来再还原，
+  // 否则「点到哪插到哪」只在替身里成立。
+  const caret = typeof control.selectionStart === 'number' ? control.selectionStart : null
+  if (!inStruct && !inPy && key && typeof control._setExprMode === 'function') {
+    control._setExprMode('fx')
+    if (caret !== null && typeof control.setSelectionRange === 'function') {
+      control.setSelectionRange(caret, caret)
+    }
+  }
+  const snippet = inStruct ? `\${${ref}}` : (inPy ? ref : `[${ref}]`)
+  insertAtCaret(control, snippet)
   if (!inStruct && key) syncSlot(key, control.value, exprModes[key] || '')
+}
+
+/**
+ * 变量清单只取一次（同一节点内）。`fx` 菜单、`Py` 插入、「选变量」下拉三处消费同一份缓存：
+ * 三次各拉一遍不仅慢，缓存不同步还会让「下拉里有、菜单里没有」这种假分歧出现。
+ */
+async function loadScope() {
+  if (scopeCache) return scopeCache
+  const res = await ppx.call('rpa.variableScopes', {
+    path: currentPath,
+    node_id: selected.id,
+  })
+  scopeCache = res || { groups: [] }
+  return scopeCache
 }
 
 /**
@@ -1214,18 +1239,14 @@ async function openScopeMenu(anchor, field, control) {
     closeScopeMenu()
     return
   }
-  if (!scopeCache) {
-    try {
-      scopeCache = await ppx.call('rpa.variableScopes', {
-        path: currentPath,
-        node_id: selected.id,
-      })
-    } catch (error) {
-      setStatus(`变量清单取不到：${error.code || ''} ${error.message || error}`.trim())
-      return
-    }
+  let scope
+  try {
+    scope = await loadScope()
+  } catch (error) {
+    setStatus(`变量清单取不到：${error.code || ''} ${error.message || error}`.trim())
+    return
   }
-  const groups = (scopeCache && scopeCache.groups) || []
+  const groups = (scope && scope.groups) || []
   const inStruct = panelMode === 'struct'
   const inPy = !inStruct && Boolean(control.dataset && (exprModes[control.dataset.key] || '') === 'python')
   const menu = mk('div', 'scopeMenu')
@@ -1264,6 +1285,89 @@ async function openScopeMenu(anchor, field, control) {
   host.append(menu)
   scopeMenuEl = menu
   setTimeout(() => document.addEventListener('mousedown', onScopeOutside, { once: true }), 0)
+}
+
+/* ---- 参数面板的「选变量」下拉 ---------------------------------------------
+ * 变量路径（`inputs.keyword` / `webpage1` / `loop.row`）靠记是记不住的，手打
+ * `${…}` 又多一层转义。每个能写字符串的参数配一格下拉：选一次就落值。
+ *
+ * 与 fx 菜单的分工：fx 是「插到光标」的编辑器（适合混排），下拉是「这格就填这个
+ * 变量」的一次性动作。两者吃同一份 `rpa.variableScopes`——菜单里没有的下拉里也
+ * 不会凭空长出来。
+ */
+
+/** 摊平分组清单：`<select>` 装不下组标题，把来源塞进选项文字里。 */
+function scopeItems(scope) {
+  const out = []
+  for (const group of (scope && scope.groups) || []) {
+    for (const item of group.items || []) {
+      out.push({ ref: item.ref, name: item.name, origin: item.origin, group: group.label })
+    }
+  }
+  return out
+}
+
+/**
+ * 选中变量后落值：**只有整格 `${ref}` 一种形态**。
+ *
+ * 下拉只出现在「没有 fx / Py 入口」的字段上（见 `buildVarPick` 的门），那些字段
+ * 本来就不能混排（`${…}` 不能与文本并存，是 resolver 的口径），所以这里不需要
+ * 再按模式分流——早先的 struct / fx / Py 三个分支都随着「有 fx 就不挂下拉」失效了。
+ */
+function applyVarPick(control, ref) {
+  const key = control.dataset ? control.dataset.key : ''
+  const replaced = Boolean((control.value || '').trim())
+  control.value = `\${${ref}}`
+  if (key) syncSlot(key, control.value, '')
+  if (replaced) setStatus('该参数不支持与文本混排：已把整格替换成变量引用')
+  refreshDirty()
+}
+
+/** 选项异步补：拿不到就只留占位项，绝不猜变量名（猜错的代价是保存时才红）。 */
+async function fillVarPick(select) {
+  let items = []
+  try {
+    items = scopeItems(await loadScope())
+  } catch {
+    select.title = '变量清单取不到：确认流程已保存，或重启编辑器再试'
+    return
+  }
+  if (!items.length) {
+    select.title = '这里还没有可引用的变量：在前面用「设置变量」建一个，或在本节点的接收变量里起个名'
+    return
+  }
+  for (const item of items) {
+    addOption(select, item.ref, item.origin ? `${item.name} · ${item.origin}` : item.name)
+  }
+}
+
+function buildVarPick(field, control) {
+  // ★ 与右上角 fx **二选一**：字段能写表达式（声明了 x-fx / x-python）就只留 fx——
+  //   两个入口落的是同一个值，并排放只会让人问「这两个有什么区别」。
+  //   对齐影刀：它的参数行也只有一个变量选择器（fx），模式开关是左边的 Python 图标。
+  if (field && (field.fx || field.python)) return null
+  // 只挂在能写字符串的控件上：枚举/布尔本身就是 `<select>`，元素引用态是隐藏 input，
+  // 自定义控件自己管值——给它们配下拉只会多一个点不动的入口。
+  if (control.tagName !== 'INPUT' && control.tagName !== 'TEXTAREA') return null
+  if (control.type === 'hidden') return null
+  // 数字字段写入 `${ref}` 会在校验层被当成字符串：宁可少给一个入口，也不给一个
+  // 「选完必红」的入口。数字若要引用变量，仍可走 fx（M57 的口径）。
+  if (field && ['integer', 'number', 'boolean'].includes(field.type)) return null
+  // 数组/对象/JSON 参数在普通模式下必须是合法 JSON，塞一条引用就是坏值；结构表单
+  // （if / forEach）吃的正是 `${ref}`，那边照给。
+  if (panelMode !== 'struct' && field && ['array', 'object', 'json'].includes(field.type)) return null
+  const select = mk('select', 'varPick')
+  addOption(select, '', '变量▾')
+  select.title = '把这个变量整格填进这一格（本参数不支持与文本混排）'
+  // 不给 data-key：`currentValues()` 按 data-key 收值，下拉是动作不是值。
+  fillVarPick(select)
+  select.addEventListener('change', () => {
+    const ref = select.value
+    select.value = '' // 每次都是「执行一次」的动作，不停在选中态
+    if (!ref) return
+    applyVarPick(control, ref)
+  })
+  return select
 }
 
 /** 字段右上角的模式按钮组（不是所有字段都有；没有声明就返回 null）。 */
@@ -1409,6 +1513,37 @@ function buildControl(field) {
     }).catch(() => {
       addOption(control, '', '（读取失败）')
     })
+  } else if (field.enumSource === 'webpages') {
+    // 网页对象只能选、不能手打。影刀官方文档（填写输入框(web)）原文：「选择一个之前
+    // 通过【打开网页】或【获取已打开的网页对象】指令创建的网页对象」。
+    // 选项来自 `rpa.listWebpages`，后端取的就是编译期可见集 ⇒ 能选到的必然编译通过，
+    // 不会出现「选了立刻红」。空选项保留「当前网页」——那是运行期的缺省兜底
+    // （显式 > 最近激活 > 唯一会话），不是所有流程都必须写死一个对象。
+    control = document.createElement('select')
+    addOption(control, '', '（当前网页）')
+    ppx
+      .call('rpa.listWebpages', { path: currentPath, node_id: selected.id })
+      .then((res) => {
+        const pages = res?.webpages || []
+        const current = field.set ? String(field.value) : ''
+        for (const page of pages) {
+          addOption(control, '${' + page.ref + '}', page.label)
+        }
+        // 已填、但不在清单里的值（手写的裸名，或对象建在别的分支里）：不补这一条，
+        // `<select>` 会回落成空选项 ⇒ 用户以为「没设」，一保存就把原值抹掉。
+        if (current && !pages.some((p) => '${' + p.ref + '}' === current)) {
+          addOption(control, current, `${current}（当前值，不在清单内）`)
+        }
+        if (!pages.length && !current) {
+          // 用 `children[0]` 而不是 `options[0]`：后者只有真 `<select>` 有，
+          // 判据里的替身元素没有这个集合，用了就等于「只有真机跑得通」。
+          control.children[0].textContent = '（当前网页 · 没有可选对象，先加「打开网页」）'
+        }
+        control.value = current
+      })
+      .catch(() => {
+        addOption(control, '', '（读取失败）')
+      })
   } else if (field.enum.length) {
     control = document.createElement('select')
     // 结构字段的 enum（条件操作符）必有值，不给「未设置」——空操作符没有语义
@@ -1456,7 +1591,16 @@ function buildControl(field) {
     control.addEventListener('input', applyDepends)
     control.addEventListener('change', applyDepends)
   }
-  wrap.append(control)
+  // 「选变量」下拉与控件同一行：一个 13 参数的节点若每个字段都多一行下拉，面板会
+  // 被撑长一屏。并排之后宽度从输入框让出来，视觉上仍读作「这一格」。
+  const varPick = buildVarPick(field, control)
+  if (varPick) {
+    const valueRow = mk('div', 'valueRow')
+    valueRow.append(control, varPick)
+    wrap.append(valueRow)
+  } else {
+    wrap.append(control)
+  }
   if (unbinding) {
     // 顶部面板删了，撤销解除得就地给——否则误点一次就只能整单重开节点。
     const row = mk('div', 'refBoundRow refPending')
@@ -1700,6 +1844,9 @@ function applyDepends() {
     // fx / Py 模式的这一格内容由求值决定，静态条件管不到它
     const off = blocked && !field.mode
     control.disabled = off
+    // 下拉要跟着置灰：能点但落不进值，比灰着更像坏了。
+    const pick = wrap.querySelector('.varPick')
+    if (pick) pick.disabled = off
     wrap.classList.toggle('depOff', off)
     const hint = wrap.querySelector('.depHint')
     if (hint) hint.textContent = `仅当 ${why.join(' 且 ')} 时生效`

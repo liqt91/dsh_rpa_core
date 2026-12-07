@@ -112,7 +112,7 @@ def n4_wrong_filter(doc):
 
 
 def n5_forward_ref(doc):
-    find_node(doc["root"], "eachPost")["items"] = "${steps.grabItems.outputs.result}"
+    find_node(doc["root"], "eachPost")["items"] = "${itemsJson}"
 
 
 def n6_one_scroll(doc):
@@ -246,7 +246,7 @@ CASES: list[dict[str, Any]] = [
 ]
 
 # 元验证：把 N3 命中的那条断言本身放宽，同一处注入必须变绿。
-ANCHOR = '    assert node["condition"]["left"] == "${steps.probeAiPanel.outputs.result}"'
+ANCHOR = '    assert node["condition"]["left"] == "${aiPanelProbe}"'
 RELAXED = '    assert True  # ' + SENTINEL
 META = dict(
     id="META", desc="放宽 N3 命中的判据后，同一注入应变绿（证明红是它报的）",

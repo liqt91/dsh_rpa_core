@@ -30,6 +30,7 @@ PAGE_CALL_METHODS = (
     "scroll",
     # 阶段 D 补齐：DOM 读取/写入原语
     "queryAll",
+    "pressKey",
     "getPosition",
     "getScrollPosition",
     "getSelectOptions",

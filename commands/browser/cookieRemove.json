@@ -25,10 +25,12 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "浏览器实例会话；同时决定 cookie 的作用域 URL（该会话所绑标签页的当前地址）"
       },
       "name": {
         "type": "string",
+        "x-fx": true,
         "minLength": 1,
         "description": "要删除的 Cookie 名称；缺省则清空全部 Cookie"
       }
@@ -46,11 +48,6 @@
       }
     },
     "additionalProperties": false
-  },
-  "x-outputs": {
-    "sessionId": {
-      "label": "浏览器实例"
-    }
   },
   "errors": [
     "SESSION_NOT_FOUND",

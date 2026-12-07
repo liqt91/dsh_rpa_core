@@ -514,7 +514,7 @@
     },
     {
       "id": "param-wiring",
-      "title": "参数机制接线（M108，B+C 档）：标签走 i18n、fx/Py 双缓冲、输出变量列 + saveNodeAliases、改名联动改写全流程引用、分组改 Tab + 联动铺开",
+      "title": "参数机制接线（M108，B+C 档）：标签走 i18n、fx/Py 双缓冲、输出变量列 + saveNodeAliases、改名联动改写全流程引用、分组改 Tab + 联动铺开；变量入口一字段一入口、网页对象走下拉",
       "passes": true
     },
     {
@@ -610,6 +610,16 @@
     {
       "id": "script-comment-and-error-context",
       "title": "脚本节点注释与错误定位（M126）：中文用途注释上卡片、可编辑保存；运行失败显示并可定位节点；修复 listPosts 数字参数类型",
+      "passes": true
+    },
+    {
+      "id": "wait-cmd-no-output",
+      "title": "等待类命令不再自造输出：waitLoad/stopLoading 的 url 与 waitFor 的 matchedCount 删成纯动作（对标影刀），矩阵加 noOutputs 判据",
+      "passes": true
+    },
+    {
+      "id": "expr-ref-form",
+      "title": "变量引用形态收口：steps.<id>.outputs.* 全清零（xhs 9 + baidu 4 个输出起别名），inputs.*/loop.* 因是作用域根无法省；补 queryAll.attributeName 声明",
       "passes": true
     }
   ]

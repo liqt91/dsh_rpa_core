@@ -5156,6 +5156,92 @@
       }
     ]
   },
+  "browser.pressKey": {
+    "stub": {
+      "page.call": {
+        "matchedCount": 1,
+        "result": null
+      }
+    },
+    "variants": [
+      {
+        "name": "keys-and-selector-are-forwarded",
+        "inputs": {
+          "sessionId": "s",
+          "keys": "Escape",
+          "selector": "#box"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "tabId": "7",
+              "selector": "#box",
+              "method": "pressKey",
+              "args": {
+                "keys": "Escape"
+              }
+            }
+          },
+          "outputs": {
+            "matchedCount": 1
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "blank-selector-still-dispatches",
+        "inputs": {
+          "sessionId": "s",
+          "keys": "Enter"
+        },
+        "expect": {
+          "onlyCall": {
+            "args": {
+              "method": "pressKey",
+              "args": {
+                "keys": "Enter"
+              }
+            }
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "second-key-value-passes-through-unchanged",
+        "inputs": {
+          "keys": "Tab"
+        },
+        "expect": {
+          "onlyCall": {
+            "args": {
+              "args": {
+                "keys": "Tab"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "zero-match-reports-element-not-found",
+        "stub": {
+          "page.call": {
+            "matchedCount": 0,
+            "result": null
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "keys": "Escape",
+          "selector": "#missing"
+        },
+        "expect": {
+          "errorCode": "ELEMENT_NOT_FOUND"
+        },
+        "negative": true
+      }
+    ]
+  },
   "browser.queryAll": {
     "stub": {
       "page.call": {
@@ -5207,6 +5293,54 @@
                 "q2"
               ],
               "count": 2
+            },
+            "effect": "read"
+          }
+        }
+      },
+      {
+        "name": "attributeName-reads-attribute-instead-of-text",
+        "stub": {
+          "page.call": {
+            "matchedCount": 2,
+            "result": [
+              "https://a",
+              "https://b"
+            ]
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "a",
+          "attributeName": "href"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "queryAll",
+              "args": {
+                "attributeName": "href"
+              }
+            }
+          },
+          "outputs": {
+            "count": 2
+          },
+          "effect": "read"
+        },
+        "l2": {
+          "page": "basic",
+          "inputs": {
+            "selector": "#link",
+            "attributeName": "href"
+          },
+          "expect": {
+            "outputs": {
+              "items": [
+                "/next"
+              ],
+              "count": 1
             },
             "effect": "read"
           }
@@ -6340,6 +6474,7 @@
     ]
   },
   "browser.stopLoading": {
+    "notes": "**无输出**：`url`（曾为 primary「当前网址」）与 waitLoad 同款「顺手回读」，全仓 0 个 stopLoading 节点、0 引用，2026-12-07 一并删掉。",
     "stub": {
       "tabs.stopLoading": {
         "url": "https://example.test/"
@@ -6347,7 +6482,7 @@
     },
     "variants": [
       {
-        "name": "stops-loading-and-returns-current-url",
+        "name": "stops-loading-succeeds-without-outputs",
         "inputs": {
           "sessionId": "s"
         },
@@ -6359,9 +6494,7 @@
             },
             "timeoutSeconds": 30.0
           },
-          "outputs": {
-            "url": "https://example.test/"
-          },
+          "noOutputs": true,
           "effect": "unsafe-write"
         },
         "l2": {
@@ -6376,9 +6509,7 @@
             }
           ],
           "expect": {
-            "outputs": {
-              "url": "{page}"
-            },
+            "noOutputs": true,
             "effect": "unsafe-write"
           }
         }
@@ -6526,7 +6657,7 @@
     ]
   },
   "browser.waitFor": {
-    "notes": "四态语义：visible/hidden 带可见性判据，attached/detached 只看命中数。轮询走 page.call(count)。",
+    "notes": "四态语义：visible/hidden 带可见性判据，attached/detached 只看命中数。轮询走 page.call(count)。**无输出**：`matchedCount` 曾同时是 output_schema/x-outputs 的唯一字段，全仓 0 处引用（14 个 waitFor 节点一颗都没起名），2026-12-07 删成纯等待；命中数仍留在成功 metrics 与 TIMEOUT 的 details 里，排障不受影响。",
     "stub": {
       "page.call": {
         "matchedCount": 1,
@@ -6552,17 +6683,13 @@
               }
             }
           },
-          "outputs": {
-            "matchedCount": 1
-          },
+          "noOutputs": true,
           "effect": "read"
         },
         "l2": {
           "page": "basic",
           "expect": {
-            "outputs": {
-              "matchedCount": 1
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }
@@ -6589,9 +6716,7 @@
               }
             }
           },
-          "outputs": {
-            "matchedCount": 0
-          }
+          "noOutputs": true
         },
         "l2": {
           "page": "basic",
@@ -6599,9 +6724,7 @@
             "selector": "#hidden"
           },
           "expect": {
-            "outputs": {
-              "matchedCount": 0
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }
@@ -6629,9 +6752,7 @@
             "selector": "#hidden"
           },
           "expect": {
-            "outputs": {
-              "matchedCount": 1
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }
@@ -6658,9 +6779,7 @@
               }
             }
           },
-          "outputs": {
-            "matchedCount": 0
-          }
+          "noOutputs": true
         },
         "l2": {
           "page": "basic",
@@ -6668,9 +6787,7 @@
             "selector": "#absent"
           },
           "expect": {
-            "outputs": {
-              "matchedCount": 0
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }
@@ -6742,7 +6859,7 @@
     ]
   },
   "browser.waitLoad": {
-    "notes": "只等页面 load 完成——没有 state 参数（M38 S1.1 删除：声明了但从未转发给扩展，扩展的 tabs.waitLoad 只收 tabId/timeoutMs）；timeoutMs 真实传导到扩展。",
+    "notes": "只等页面 load 完成——没有 state 参数（M38 S1.1 删除：声明了但从未转发给扩展，扩展的 tabs.waitLoad 只收 tabId/timeoutMs）；timeoutMs 真实传导到扩展。**无输出**：`url` 曾在 output_schema + x-outputs（primary「当前网址」），全仓 6 个 waitLoad 节点 0 引用，2026-12-07 删掉——影刀的「等待网页加载完成」也只有网页对象 + 超时两个输入、没有输出；要读地址用 `browser.getDetails`。",
     "stub": {
       "tabs.waitLoad": {
         "url": "https://example.test/"
@@ -6763,17 +6880,13 @@
             },
             "timeoutSeconds": 30.0
           },
-          "outputs": {
-            "url": "https://example.test/"
-          },
+          "noOutputs": true,
           "effect": "read"
         },
         "l2": {
           "page": "basic",
           "expect": {
-            "outputs": {
-              "url": "{page}"
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }
@@ -6797,9 +6910,7 @@
         "l2": {
           "page": "basic",
           "expect": {
-            "outputs": {
-              "url": "{page}"
-            },
+            "noOutputs": true,
             "effect": "read"
           }
         }

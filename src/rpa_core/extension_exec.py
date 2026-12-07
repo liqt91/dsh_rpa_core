@@ -380,7 +380,8 @@ class ExtensionExecClient:
             if target and target != "auto":
                 raise ExtensionChannelError(
                     "TARGET_HOST_OFFLINE",
-                    f"目标浏览器/实例 {target!r} 的自研插件未在线（无对应 bridge 端点）",
+                    f"目标浏览器/实例 {target!r} 的 bridge 端点暂时不可达（无对应端点；"
+                    "可能是扩展正在重连、浏览器已关闭，或插件未安装/未启用）",
                 )
             raise ExtensionChannelError(
                 "CHANNEL_OFFLINE",

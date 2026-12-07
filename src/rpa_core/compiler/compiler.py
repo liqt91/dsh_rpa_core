@@ -247,6 +247,36 @@ def _declared_names(node: ActionNode, catalog: CommandCatalog) -> list[str]:
     return names
 
 
+# 「网页对象」在模型层没有独立的类型，它就是会话句柄字符串，唯一产出字段名叫这个。
+# 判它是不是对象只能看**声明**：只认这一个字段 + `primary`。
+SESSION_OUTPUT_FIELD = "sessionId"
+
+
+def _webpage_aliases(node: ActionNode, catalog: CommandCatalog) -> list[str]:
+    """该节点声明的别名里，哪些绑的是**网页对象**。
+
+    三条同时成立才算，每一条在判据里都有反例钉着：
+
+    1. 命令在 ``browser.*`` 命名空间——桌面 ``desktop.attachWindow`` 也产出
+       ``sessionId``，但那是**窗口实例**，混进网页对象下拉会让用户选到一个
+       浏览器命令根本操作不了的东西；
+    2. 该命令声明了 ``x-outputs.sessionId`` 且 ``primary``——只有产出点会这么声明，
+       引用类命令连这个字段都没有（2026-12-07 已撤掉 13 条副作用命令的回带）；
+    3. 用户给这个字段起了别名——没起名就没有可选的引用；``steps.x.outputs.sessionId``
+       自动路径不进下拉，与 ``variableScopes`` 同口径。
+    """
+    if not str(node.command).startswith("browser."):
+        return []
+    manifest = catalog.get(node.command)
+    if manifest is None:
+        return []
+    declared = (manifest.x_outputs or {}).get(SESSION_OUTPUT_FIELD) or {}
+    if not declared.get("primary"):
+        return []
+    alias = (node.output_aliases or {}).get(SESSION_OUTPUT_FIELD) or ""
+    return [alias] if alias else []
+
+
 @dataclass(frozen=True)
 class VisibleScope:
     """某个节点上「可引用」的作用域（用户变量 + 词法可见的循环/错误变量）。
@@ -258,12 +288,18 @@ class VisibleScope:
     ``sources`` 是 ``(变量名, 声明它的节点 id)``，只为**界面展示来源**而存在
     （「alpha · 来自 n3」）。它不参与任何判定：可见性只由前三组决定——多一个
     来源条目不会让一个不可见的变量变可见，少一个也不会让它消失。
+
+    ``webpages`` 是 ``variables`` 里那部分**确实是网页对象**的名字，供参数面板把
+    `sessionId` 渲染成下拉（影刀口径：网页对象只能选、不能手打）。它同样不是
+    独立判定，而是 ``variables`` 的**子集**——判据里有一条钉住这一点，否则会出现
+    「下拉里有、编译期说不存在」的分裂。
     """
 
     variables: tuple[str, ...]
     loop_vars: tuple[str, ...]
     error_vars: tuple[str, ...]
     sources: tuple[tuple[str, str], ...] = ()
+    webpages: tuple[str, ...] = ()
 
 
 def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> VisibleScope | None:
@@ -283,6 +319,7 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
     """
     seen: list[str] = []
     sources: list[tuple[str, str]] = []
+    webpages: list[str] = []
     hit: VisibleScope | None = None
 
     def visit(node: WorkflowNode, loop_vars: set[str], error_vars: set[str]) -> None:
@@ -296,12 +333,14 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
                 tuple(dict.fromkeys(loop_vars)),
                 tuple(dict.fromkeys(error_vars)),
                 tuple(dict.fromkeys(sources)),
+                tuple(dict.fromkeys(webpages)),
             )
             return
         if isinstance(node, ActionNode):
             for name in _declared_names(node, catalog):
                 seen.append(name)
                 sources.append((name, node.id))
+            webpages.extend(_webpage_aliases(node, catalog))
             return
         if isinstance(node, SequenceNode | WhileNode):
             for child in node.children:

@@ -25,6 +25,7 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "要等待加载完成的网页对象"
       },
       "timeoutMs": {
@@ -37,21 +38,7 @@
   },
   "output_schema": {
     "type": "object",
-    "required": [
-      "url"
-    ],
-    "properties": {
-      "url": {
-        "type": "string"
-      }
-    },
     "additionalProperties": false
-  },
-  "x-outputs": {
-    "url": {
-      "label": "当前网址",
-      "primary": true
-    }
   },
   "errors": [
     "SESSION_NOT_FOUND",

@@ -5,6 +5,107 @@
 
 ## 当前任务
 
+- [x] **引用形态：`steps.<id>.outputs.*` 已全清零，`inputs.*` / `loop.*` 无法简写**（`done`，2026-12-07）——
+  实测全仓 43 个流程 JSON 共 184 处 `${}`，只有 `steps.<id>.outputs.<键>` 这一类**能**收敛：
+  它是「节点 id + 输出键」的自动路径，长度与用户无关。维护者拍板「全部起别名，统一成短名」，
+  于是 40 处 → **0**：xhs 三份 AST 9 个输出（`searchProbe`/`aiPanelProbe`/`postList`/
+  `riskPageText`/`listScrollY`/`pageScrollY`/`postJson`/`commentsJson`/`itemsJson`）、
+  baidu 两个示例 4 个输出（`titles`/`limitedTitles` × 2 份）、以及此前的 `webpage`。
+  **另两类在语法上省不掉**：`inputs.<名>`（`resolver._lookup` 的 `parts[0]` 必须命中
+  `scopes` 顶层键，`${keyword}` 报 `Unsupported reference root`）、`loop.<名>`（编译器
+  只有 `root == "loop"` 分支才去 `loop_vars` 里找下一段）。现状 184 = 裸名 145 + `inputs.*` 27
+  + `loop.*` 12。
+  ★ 起别名的收益跟**引用次数**成正比：`sessionId` 一处 33 次引用，起名后省 32 段路径；
+  而这批多为单次引用，起名等于「多一个名字要维护、只少写一次」——维护者仍选统一，代价是
+  参数面板变量下拉多了 11 个名字，且**改引用写法要同步一串测试**（工作台契约 6 处、
+  `test_xhs_native_commands`/`test_xhs_risk_probe`/`test_xhs_scroll_commands` 各 1 处、
+  负向脚本 `.harness/spike/negative_xhs_workflow.py` 的 2 个锚点）。
+  验证：三份 xhs AST root 同 hash、五份流程全编译通过、负向「改坏别名」编译报错 ×2。
+
+- [ ] **编译期不校验 `steps.<id>.outputs.<键>` 是否存在**（`planned`，2026-12-07）——
+  `check_reference` 对 `steps` 只判「节点 id 存在、且不是前向引用」（`compiler.py` 里
+  `len(parts) < 2 or parts[0] not in step_ids`），**第三段输出键名从不校验**。
+  删掉 `waitLoad` / `stopLoading` 的 `url`、`waitFor` 的 `matchedCount` 之后，老流程里
+  手写的 `${steps.waitHome.outputs.url}` 仍能编译通过，运行期才 `Unknown reference`。
+  收口要让 manifest 的 `x-outputs` 键集参与编译，并先定口径：以 `x-outputs`（输出面，
+  进 GUI）还是 `output_schema`（运行期校验面）为准——两者现在允许不等（撤 `sessionId`
+  别名入口时就是「schema 有、x-outputs 无」）；`${别名.字段}` 的子路径另算一层。
+
+- [ ] **参数面板变量入口：真机复验 + x-fx 声明继铺**（`planned`，2026-12-07）——
+  已收敛（对标影刀「一个字段只有一个变量入口」）：`x-fx` / `x-python` 声明从 29 个字段
+  铺到 **155 个**（browser 全部 sessionId / selector / 文本 / 路径类，desktop 全部
+  sessionId / title / className / text / value，data 路径 / 模板 / 文本），随后
+  `buildVarPick` 在字段声明了 fx / Py 时直接返回 `null` ⇒ 一个参数只会出现**一个**
+  变量入口：能混排的走右上角 fx（插到光标），不能的走整格下拉（`${ref}`）。
+  刻意**不开** fx 的 37 处：`data.setVar.varName`（变量写入目标）、`*.elementId`
+  （元素引用槽位，ADR-002 ref-only）、`browser.executeScript.script`（JS 里 `arr[0]`
+  与 `[ref]` 语法冲突）、`classNameRe` / `titlePattern`（正则字符类冲突）、
+  6×`data.table.*.table`（固定 default）、`imageBase64` / `imageTemplate`（长串混排无意义）、
+  `board.*`（已有 enum-source 下拉）、`data.writeJson.data`（JSON 内容）。
+  待做：① 真机（PPX 壳 WebView）看整格下拉宽度与 Windows 原生 `<select>` 弹层在暗色
+  主题下的表现；② ~~影刀的「网页对象」是下拉选择，我方只能在 fx 菜单里点变量名~~
+  **已做（同日）**：见下方「网页对象下拉」条目；③ 枚举参数仍无变量入口（影刀有）。
+
+- [ ] **网页对象下拉：真机复验 + 桌面侧对齐**（`planned`，2026-12-07）——
+  已落地（对标影刀「选择一个之前通过【打开网页】或【获取已打开的网页对象】指令创建的
+  网页对象」）：`sessionId` 从「文本框 + fx」改成动态枚举源 `x-enum-source: webpages`，
+  选项由 `rpa.listWebpages` 现算（后端取 `compiler.visible_scope.webpages`，只收
+  `browser.*` 且 `x-outputs.sessionId.primary` 且被起了别名的），空选项保留「当前网页」
+  （运行期缺省兜底），已填但不在清单里的值补一条「当前值，不在清单内」防止静默抹掉。
+  **36 个 browser manifest** 同步撤掉 `x-fx`（一个字段一个入口），**32 个 desktop 不动**
+  （`desktop.attachWindow` 的 `sessionId` 是窗口实例，不是网页对象）。
+  判据：`tests/contract/test_webpage_scope.py` 六条（子集关系 / 只收三类反例 / 时序 /
+  未起名不列 / 两条 manifest 声明）+ `check_param_form_ui.mjs` 四条渲染用例；
+  7 注入负向验证全部精确红并 md5 还原。
+  待做：① 真机（PPX 壳）看下拉在窄浮层里的实际宽度与原生弹层观感；② 桌面窗口实例
+  要不要做对称的 `windows` 源（本次刻意不做：混进来会让浏览器命令选到窗口句柄）；
+  ③ 编译期仍不校验「这个引用是不是网页对象」（`${inputs.keyword}` 填进 `sessionId`
+  编译通过、运行期才报 `SESSION_NOT_FOUND`）——类型约束是下一步。
+
+- [ ] **网页对象输出收敛：真机复验 + 运行期回带清理**（`planned`，2026-12-07）——
+  已按影刀口径收敛：只有 `browser.navigate` / `browser.attach` / `desktop.attachWindow`
+  声明 `sessionId` 输出（标签「保存网页对象到 / 窗口实例」，`primary: true`），
+  **13 条副作用类浏览器命令**（click/input/executeScript/hover/select/drag/upload/
+  dataScraping/cookieRemove/getDetails/getResponses/start|stopMonitorNetwork）的
+  `x-outputs.sessionId` 全部撤掉（其中 3 条因此整块 `x-outputs` 移除）⇒ 参数面板不再
+  给同一 tab 起第二、第三个名字。判据 `tests/contract/test_browser_session_output.py`
+  三条（总集 == 三个产出点 / 产出点是主输出且标签对 / 13 条点名不许回潮）。
+  待做：① 真机看「输出变量」列只剩真正产出点后是否够用；② 运行期 `outputs["sessionId"]`
+  仍会回带（内部链路与 `test_browser_l2_matrix` 等拿它串会话），若要彻底删需一并改
+  那些测试，单独评估；③ 工作台两份流程仍各自带 `output_aliases`，未做「生成器统一产出」。
+
+- [ ] **xhs-modal-lazy 流程收敛：剩余脚本替换 + 真机复验**（`wip`，2026-12-07）——
+  已做：① 风控探针落地——`openPost` 后 `browser.getText` 读 body → `if contains`
+  「该笔记无法查看」→ `data.log`(error) + `return`，不再干等 `waitPost` 超时；
+  ② `openPost` 去掉 `setAttribute('target','_self')`，改捕获阶段 `preventDefault`
+  拦默认导航、让页面自己的点击处理器开弹层；③ 滚动位置记忆/恢复从两段脚本换成
+  `browser.getScrollPosition` / `browser.scroll`。★ 同一 AST 有**三份**：`workflows/xhs-modal-lazy/workflow.json`、
+  `apps/xhs-workbench/workflows/xhs-modal-lazy.json`、`apps/xhs-workbench/workflows/xhs_product_search.json`，
+  三份 root 必须逐字节相等（工作台契约钉死），改一处就要同步三处。
+  本轮续做（2026-12-07 第二批）：④ `clickFilter`/`clickLatest`/`clickOneDay` 三个
+  逐字相同的文本点击脚本 → `browser.click` + `xpath:` 文本匹配（扩展 domOp 已支持）；
+  ⑤ `rememberScroll` → `browser.getScrollPosition`，`probeBatch` 改从 args 取上一轮
+  滚动位置（不再读 sessionStorage）；⑥ 能力层新增 `browser.queryAll.attributeName`
+  （批量取 href）与 `browser.pressKey`（合成键盘事件）。脚本数 20 → 15。
+  ★ `attributeName` 的 **manifest 声明当日补齐**：当时只做了执行器 `_phase_d_method_args`、
+  扩展 `page.call` 与 i18n 标签，三份 `queryAll.json` 都漏了字段 ⇒ `additionalProperties: false`
+  下参数传不进去，`test_query_all_attribute` 第 1 条一直是红的（判据抓到了真缺口，不是误报）。
+  剩四件事：a) **真机复验**——弹层是否真开、风控探针是否真命中、滚动恢复是否与原
+  `scrollTo` 一致、xpath 文本点击是否真命中（合成事件与页面脚本 `el.click()` 不等价）；
+  b) 仍有 15 个 `browser.executeScript`：`grabPost`/`grabComments`/`listPosts`/
+  `probeBatch`/`openPost` 的 selector fallback 链是业务知识，做成通用指令等于把脚本
+  搬进 manifest，暂留；评论容器滚动、AI 面板关闭要先抓稳定 selector 再换；
+  c) `browser.pressKey` **尚未接进流程**——`closePost` 仍用脚本做「优先点关闭按钮、
+  否则 Esc」，接指令需用 try/catch 保住兜底语义并真机复验（纯函数层绿 ≠ 接线层绿）；
+  d) **sessionStorage 三段（initCollect/appendPost/grabItems）本轮不动**：工作台
+  `src/runs.py::_item_count`、`src/snapshots.py::from_outcome`、`scripts/verify_live.py`
+  及 4 处测试都钉死 `grabItems.outputs.result` 是 JSON 字符串数组；改成 workflow 变量
+  会改输出形态、牵动落库/计数/验证整条消费链，与「少用脚本」收益不匹配，须独立里程碑。
+  e) `fallbackNav` **不能用 `browser.navigate(goto)` 替换**：goto 语义是新标签页，
+  后续节点全绑 `openHome` 的 sessionId，换掉就断链；保持脚本，除非以后给 navigate
+  补「在已有会话内导航」参数。f) 风控命中只记 error 日志、run 仍 `succeeded`——
+  要报 `failed` 需新增「主动失败」能力，待拍板。
+
 - [ ] **管理后台页 console（M118）**（`wip`，2026-11-30，S1 已落地）——维护者指出信息板与流程多对多、
   不该挂 dock tab，要求独立管理后台（流程列表 / 定时任务 / 信息板）。**这是 ADR 0017 在 PPX
   端的重建**（M27 的 Qt 版 `gui/home.py` 随 Qt 退役删除，决策未作废），新增 ADR 0024。

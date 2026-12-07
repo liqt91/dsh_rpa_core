@@ -19,6 +19,9 @@
           "url": "https://www.baidu.com",
           "browserType": "msedge",
           "timeoutMs": 20000
+        },
+        "output_aliases": {
+          "sessionId": "webpage"
         }
       },
       {
@@ -26,7 +29,7 @@
         "id": "typeQuery",
         "command": "browser.input",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "sessionId": "${webpage}",
           "text": "${inputs.query}",
           "clickBeforeInput": true
         },
@@ -39,7 +42,7 @@
         "id": "clickSearch",
         "command": "browser.click",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "sessionId": "${webpage}",
           "clickType": "single"
         },
         "elementRefs": {
@@ -51,7 +54,7 @@
         "id": "waitResults",
         "command": "browser.waitFor",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "sessionId": "${webpage}",
           "selector": "${inputs.resultSelector}",
           "timeoutMs": 15000
         }
@@ -61,8 +64,11 @@
         "id": "grabTitles",
         "command": "browser.queryAll",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "sessionId": "${webpage}",
           "selector": "${inputs.resultSelector}"
+        },
+        "output_aliases": {
+          "items": "titles"
         }
       },
       {
@@ -70,8 +76,11 @@
         "id": "limitTitles",
         "command": "data.limit",
         "with": {
-          "items": "${steps.grabTitles.outputs.items}",
+          "items": "${titles}",
           "count": 10
+        },
+        "output_aliases": {
+          "items": "limitedTitles"
         }
       },
       {
@@ -81,7 +90,7 @@
         "with": {
           "workspace": "${inputs.workspace}",
           "path": "ai-baidu-top10.txt",
-          "lines": "${steps.limitTitles.outputs.items}"
+          "lines": "${limitedTitles}"
         }
       },
       {
@@ -89,7 +98,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}"
+          "sessionId": "${webpage}"
         }
       }
     ]

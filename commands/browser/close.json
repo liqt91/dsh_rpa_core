@@ -9,7 +9,7 @@
   "resources": ["browser.session"],
   "stability": "stable",
   "effect": {"kind": "session", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": [], "properties": {"sessionId": {"type": "string", "description": "要解绑关闭的网页对象（仅断开控制会话，不关闭用户浏览器标签页）"}}, "additionalProperties": false},
+  "input_schema": {"type": "object", "required": [], "properties": {"sessionId": {"type": "string", "x-enum-source": "webpages", "description": "要解绑关闭的网页对象（仅断开控制会话，不关闭用户浏览器标签页）"}}, "additionalProperties": false},
   "output_schema": {"type": "object", "additionalProperties": false},
   "errors": ["SESSION_NOT_FOUND", "CANCELLED", "EXECUTOR_FAILED"],
   "implementation": {"handler": "browser.playwright:close"},

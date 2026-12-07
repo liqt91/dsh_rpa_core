@@ -416,6 +416,12 @@ def check_expect(
 
     if "outputs" in expect:
         problems.extend(subset_problems(result.outputs, expect["outputs"], "outputs"))
+    # `noOutputs: true`：纯动作命令（等待加载 / 停止加载 / 等元素）必须**一个输出都没有**。
+    # `outputs` 是子集断言，把它删掉只证明「不再依赖某个键」，证明不了「没有多出来的键」；
+    # 而多返一个键会被 orchestrator 的 `additionalProperties: false` 判失败，属于
+    # 「矩阵绿、真跑红」的形态，所以在这里先钉住。
+    if expect.get("noOutputs") and result.outputs:
+        problems.append(f"期望无输出，实得输出 {sorted(result.outputs)}")
     problems.extend(check_list_contains(expect, result))
     if "outputKeys" in expect:
         missing = [key for key in expect["outputKeys"] if key not in result.outputs]

@@ -151,6 +151,12 @@ PURE_FUNCTION_SCRIPTS = (
     "check_xhs_products_view.mjs",
     # 弹层/懒加载采集：真正执行 workflow 的脚本（DOM 夹具），而非只查 selector 字符串。
     "check_xhs_modal_scripts.mjs",
+    # queryAll 属性模式：executor 透传 + manifest 声明只能证明接口形状，
+    # 扩展侧是否真按 attributeName 取值要切出 queryAll 分支跑一遍。
+    "check_query_all_attribute.mjs",
+    # pressKey：executor/manifest 只能证明接口形状，「Esc 到底派给谁、是否成对」
+    # 只有切出扩展分支真跑才算数。
+    "check_press_key.mjs",
 )
 node = shutil.which("node")
 if node is None:

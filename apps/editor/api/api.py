@@ -668,6 +668,10 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
                 "depends": [],
                 "group": "未声明",
                 "hidden": False,
+                # 与声明字段保持同一套键：少一个键，前端就读到 undefined，
+                # 「字段形状一样」这件事得由后端保证，不能靠前端到处写 `|| ''`。
+                "customWidget": "",
+                "enumSource": "",
             }
         )
     if leftovers:
@@ -1280,6 +1284,53 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
         "nodeId": node_id,
         "groups": groups,
         "total": sum(len(group["items"]) for group in groups),
+    }
+
+
+@api_method("rpa.listWebpages")
+def list_webpages(path: str, node_id: str) -> dict[str, Any]:
+    """该节点可引用的**网页对象**清单，供 `sessionId` 参数渲染成下拉。
+
+    影刀口径（官方文档「填写输入框(web)」原文）：网页对象是「选择一个之前通过
+    【打开网页】或【获取已打开的网页对象】指令创建的网页对象」——只能选、不能手打。
+    所以这里返回的是**候选值**，不是提示清单；前端把它填成 `<select>`。
+
+    ``webpages`` 直接取自 ``visible_scope``（编译期可见性的唯一权威），于是
+    「下拉里能选到的」⊆「编译期认为存在的」天然成立，不会出现选中即编译红的项。
+    判定「是不是网页对象」在 ``compiler._webpage_aliases`` 里，本函数不重复实现
+    ——两处各写一份的话，一边放宽就会造出「下拉有、运行期说没有」的分裂。
+
+    返回的 ``ref`` 是**裸名**（如 ``webpage``），不带 ``${}``：语法由调用方决定，
+    与 ``variableScopes`` 同口径。
+    """
+    target = _flow_path(path)
+    document, _raw = _read_document(target)
+    workflow = Workflow.model_validate(document)
+    scope = visible_scope(workflow.root, _catalog_snapshot(), node_id)
+    if scope is None:
+        return {
+            "ok": False,
+            "code": "NODE_NOT_FOUND",
+            "error": f"节点不存在：{node_id}",
+            "nodeId": node_id,
+            "webpages": [],
+            "total": 0,
+        }
+    origins = dict(scope.sources)
+    pages = [
+        {
+            "ref": name,
+            # 来源节点 id 给界面显示「这个对象是哪一步开的」；缺失时留空，不编造。
+            "nodeId": origins.get(name, ""),
+            "label": f"{name}（{origins[name]}）" if origins.get(name) else name,
+        }
+        for name in scope.webpages
+    ]
+    return {
+        "ok": True,
+        "nodeId": node_id,
+        "webpages": pages,
+        "total": len(pages),
     }
 
 

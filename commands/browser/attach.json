@@ -23,10 +23,12 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "同浏览器下的任一已有会话，用于定位 context"
       },
       "pattern": {
         "type": "string",
+        "x-fx": true,
         "minLength": 1,
         "description": "匹配内容（matchBy=active 时可留空）"
       },

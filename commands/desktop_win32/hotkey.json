@@ -8,7 +8,7 @@
   "resources": ["desktop.session", "desktop.window"],
   "stability": "stable",
   "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["keys"], "properties": {"sessionId": {"type": "string", "minLength": 1}, "keys": {"type": "string", "minLength": 1}}, "additionalProperties": false,
+  "input_schema": {"type": "object", "required": ["keys"], "properties": {"sessionId": {"type": "string", "x-fx": true, "minLength": 1}, "keys": {"type": "string", "x-fx": true, "minLength": 1}}, "additionalProperties": false,
     "x-comment": "按下%keys%"
   },
   "output_schema": {"type": "object", "additionalProperties": false},

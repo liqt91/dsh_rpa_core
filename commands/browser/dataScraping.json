@@ -13,7 +13,7 @@
     "type": "object",
     "required": ["selector"],
     "properties": {
-      "sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"},
+      "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"},
       "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "要抓取的表格或列表容器元素"},
       "rowSelector": {"type": "string", "x-fx": true, "description": "可选：自定义每行元素选择器（留空时 <table> 自动取 tr，其它容器取直接子元素）"},
       "colSelectors": {"type": "array", "items": {"type": "string"}, "description": "可选：自定义每列子元素选择器列表（留空时自动提取单元格文本）", "default": []},
@@ -35,8 +35,7 @@
   },
   "x-outputs": {
     "rows": {"label": "数据行列表", "primary": true},
-    "rowCount": {"label": "抓取行数"},
-    "sessionId": {"label": "浏览器实例"}
+    "rowCount": {"label": "抓取行数"}
   },
   "errors": ["ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED"],
   "implementation": {"handler": "browser.playwright:dataScraping"},

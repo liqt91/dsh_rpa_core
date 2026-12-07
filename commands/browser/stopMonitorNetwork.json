@@ -13,7 +13,7 @@
     "type": "object",
     "required": [],
     "properties": {
-      "sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"}
+      "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"}
     },
     "additionalProperties": false
   },
@@ -22,9 +22,6 @@
     "required": ["sessionId"],
     "properties": {"sessionId": {"type": "string"}},
     "additionalProperties": false
-  },
-  "x-outputs": {
-    "sessionId": {"label": "浏览器实例"}
   },
   "errors": ["SESSION_NOT_FOUND", "CANCELLED", "EXECUTOR_FAILED"],
   "implementation": {"handler": "browser.playwright:stopMonitorNetwork"},

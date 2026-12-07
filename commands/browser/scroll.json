@@ -26,6 +26,7 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "目标网页对象（留空默认作用于当前激活网页）"
       },
       "position": {
@@ -41,6 +42,7 @@
       },
       "selector": {
         "type": "string",
+        "x-fx": true,
         "minLength": 1,
         "description": "可选：在指定元素内部滚动（元素有独立滚动条时），缺省滚动整个页面"
       },

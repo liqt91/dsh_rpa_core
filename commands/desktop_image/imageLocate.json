@@ -23,6 +23,7 @@
       },
       "imageKeyword": {
         "type": "string",
+        "x-fx": true,
         "minLength": 1,
         "description": "目标控件文本关键词。与 imageTemplate 二选一；走 OCR 文本检测命中"
       },

@@ -12,7 +12,7 @@
     "type": "object",
     "required": ["template", "values"],
     "properties": {
-      "template": {"type": "string", "minLength": 1},
+      "template": {"type": "string", "x-fx": true, "minLength": 1},
       "values": {"type": "object"}
     },
     "additionalProperties": false

@@ -13,7 +13,7 @@
     "type": "object",
     "required": [],
     "properties": {
-      "sessionId": {"type": "string", "description": "目标网页会话（留空默认作用于当前激活网页）"},
+      "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"},
       "url": {"type": "string", "x-fx": true, "description": "按网址二次筛选已捕获的请求（留空返回全部已捕获记录）", "default": ""},
       "useWildcard": {"type": "boolean", "description": "是否将网址筛选按通配符 * 匹配", "default": false},
       "resourceType": {
@@ -52,8 +52,7 @@
   },
   "x-outputs": {
     "responses": {"label": "监听结果列表", "primary": true},
-    "count": {"label": "结果数量"},
-    "sessionId": {"label": "浏览器实例"}
+    "count": {"label": "结果数量"}
   },
   "errors": ["SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED"],
   "implementation": {"handler": "browser.playwright:getResponses"},

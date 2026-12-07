@@ -19,6 +19,9 @@
           "url": "https://www.baidu.com",
           "browserType": "msedge",
           "timeoutMs": 20000
+        },
+        "output_aliases": {
+          "sessionId": "webpage"
         }
       },
       {
@@ -28,7 +31,7 @@
         "with": {
           "text": "${inputs.query}",
           "pressEnter": true,
-          "sessionId": "${steps.open.outputs.sessionId}"
+          "sessionId": "${webpage}"
         },
         "elementRefs": {
           "selector": "baidu_kw"
@@ -41,7 +44,7 @@
         "with": {
           "state": "visible",
           "timeoutMs": 15000,
-          "sessionId": "${steps.open.outputs.sessionId}"
+          "sessionId": "${webpage}"
         },
         "elementRefs": {
           "selector": "baidu_results"
@@ -52,10 +55,13 @@
         "id": "grab",
         "command": "browser.queryAll",
         "with": {
-          "sessionId": "${steps.open.outputs.sessionId}"
+          "sessionId": "${webpage}"
         },
         "elementRefs": {
           "selector": "baidu_result_titles"
+        },
+        "output_aliases": {
+          "items": "titles"
         }
       },
       {
@@ -63,8 +69,11 @@
         "id": "top",
         "command": "data.limit",
         "with": {
-          "items": "${steps.grab.outputs.items}",
+          "items": "${titles}",
           "count": 5
+        },
+        "output_aliases": {
+          "items": "limitedTitles"
         }
       },
       {
@@ -74,7 +83,7 @@
         "with": {
           "workspace": "${inputs.workspace}",
           "path": "baidu-top5.txt",
-          "lines": "${steps.top.outputs.items}"
+          "lines": "${limitedTitles}"
         }
       },
       {
@@ -82,7 +91,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${steps.open.outputs.sessionId}"
+          "sessionId": "${webpage}"
         }
       }
     ]

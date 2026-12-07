@@ -23,6 +23,7 @@
     "properties": {
       "sessionId": {
         "type": "string",
+        "x-enum-source": "webpages",
         "description": "目标网页对象（留空默认作用于当前激活网页）"
       },
       "timeoutMs": {
@@ -35,21 +36,7 @@
   },
   "output_schema": {
     "type": "object",
-    "required": [
-      "url"
-    ],
-    "properties": {
-      "url": {
-        "type": "string"
-      }
-    },
     "additionalProperties": false
-  },
-  "x-outputs": {
-    "url": {
-      "label": "当前网址",
-      "primary": true
-    }
   },
   "errors": [
     "SESSION_NOT_FOUND",

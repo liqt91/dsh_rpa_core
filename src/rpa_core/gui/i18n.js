@@ -304,6 +304,7 @@ window.RPA_I18N = {
     "browser.setValue": { sessionId: "网页对象", setWay: "设置方式", value: "要设置的值" },
     "browser.setAttribute": { sessionId: "网页对象", name: "属性名", value: "属性值" },
     "browser.getText": { sessionId: "网页对象", infoType: "信息类型", attributeName: "属性名", completeUrlPrefix: "智能补全地址前缀" },
+    "browser.queryAll": { sessionId: "网页对象", selector: "元素选择器", attributeName: "属性名（留空读文本）" },
     "browser.getScrollPosition": { sessionId: "网页对象", direction: "滚动条方向", position: "获取位置" },
     // M60：验证码识别指令族（ddddocr）。图片输入与自定义模型路径是字符串字段，
     // 走 fx 变量引用；withProbability 是布尔开关。

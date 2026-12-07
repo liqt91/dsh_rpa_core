@@ -30,7 +30,8 @@ EXPECTED_ACTIONS = frozenset(
         "clickFilter", "sleepFilter", "clickLatest", "sleepLatest",
         "clickOneDay", "sleepReload", "waitReload", "shotResults",
         "initCollect", "initBatchCount", "initStaleBatches",
-        "listPosts", "openPost", "rememberListScroll", "waitPost", "sleepPost", "grabPost",
+        "listPosts", "openPost", "probeRiskPage", "reportRisk",
+        "rememberListScroll", "waitPost", "sleepPost", "grabPost",
         "scrollComments1", "sleepComments1",
         "scrollComments2", "sleepComments2",
         "scrollComments3", "sleepComments3",
@@ -213,8 +214,13 @@ def test_single_tab_session_is_used_and_closed() -> None:
         for node in acts
         if "sessionId" in (node.get("with") or {})
     }
-    assert sessions == {"${steps.openHome.outputs.sessionId}"}
-    assert by_id()["close"]["with"]["sessionId"] == "${steps.openHome.outputs.sessionId}"
+    assert sessions == {"${webpage}"}
+    assert by_id()["close"]["with"]["sessionId"] == "${webpage}"
+    # `${webpage}` 不是魔法字符串：它必须是 openHome 给自己的 sessionId 起的别名。
+    # 少了这条，「别名被删、引用还在」会一路走到编译期才红（或者更糟，被别处同名变量接住）。
+    home = next(n for n in nodes() if n.get("id") == "openHome")
+    assert home["command"] == "browser.navigate"
+    assert home.get("output_aliases") == {"sessionId": "webpage"}
     navigates = [n["id"] for n in acts if n["command"] == "browser.navigate"]
     assert navigates == ["openHome"], f"中途新开标签页：{navigates}"
     for node_id in ("fallbackNav", "openPost"):
@@ -263,7 +269,7 @@ def test_enter_search_has_fallback_when_url_does_not_change() -> None:
     assert "search_result" in probe and "location.href" in probe
     node = _controls()["needFallback"]
     assert node["type"] == "if" and node["condition"]["op"] == "truthy"
-    assert node["condition"]["left"] == "${steps.probeSearch.outputs.result}"
+    assert node["condition"]["left"] == "${searchProbe}"
     assert [c["id"] for c in node["then"]] == ["fallbackNav"]
     assert node["else"] == []
     fallback = acts["fallbackNav"]
@@ -280,7 +286,7 @@ def test_ai_panel_close_is_conditional() -> None:
     assert "点点" in probe and "close" in probe
     node = _controls()["hasAiPanel"]
     assert node["type"] == "if" and node["condition"]["op"] == "truthy"
-    assert node["condition"]["left"] == "${steps.probeAiPanel.outputs.result}"
+    assert node["condition"]["left"] == "${aiPanelProbe}"
     assert [c["id"] for c in node["then"]] == ["closeAiPanel"]
     assert node["else"] == []
     close = _scripts()["closeAiPanel"]
@@ -292,8 +298,10 @@ def test_filter_clicks_latest_then_one_day() -> None:
     expected = [("clickFilter", "筛选"), ("clickLatest", "最新"), ("clickOneDay", "一天内")]
     for node_id, label in expected:
         node = acts[node_id]
-        assert node["command"] == "browser.executeScript"
-        assert node["with"]["args"] == [label], f"{node_id} 点错了：{node['with']['args']}"
+        assert node["command"] == "browser.click", node_id
+        selector = node["with"]["selector"]
+        assert selector.startswith("xpath:"), (node_id, selector)
+        assert f"normalize-space(.)='{label}'" in selector, (node_id, selector)
     ids = order()
     assert ids.index("clickFilter") < ids.index("clickLatest") < ids.index("clickOneDay")
     # 每个弹层动作后要留加载时间：同步脚本点完立刻点下一个会打在未渲染的 DOM 上
@@ -332,10 +340,13 @@ def test_each_post_opens_captures_and_scrolls_comments() -> None:
     """逐帖：找当前卡片 → 开弹层 → 抓详情/媒体 → 滚评论区 → 抓评论 → 关弹层。"""
     loop = _controls()["eachPost"]
     assert loop["type"] == "forEach"
-    assert loop["items"] == "${steps.listPosts.outputs.result.items}"
+    assert loop["items"] == "${postList.items}"
     assert loop["item_var"] == "post"
     child_ids = [c["id"] for c in loop["children"] if c["type"] == "action"]
-    assert child_ids[:5] == ["openPost", "rememberListScroll", "waitPost", "sleepPost", "grabPost"]
+    # riskHit 是 if 控制节点，不在 action 列表里；探针必须在点击与等待之间
+    assert child_ids[:6] == [
+        "openPost", "probeRiskPage", "rememberListScroll", "waitPost", "sleepPost", "grabPost"
+    ]
     assert child_ids[-5:] == [
         "grabComments", "appendPost", "closePost", "waitClose", "restoreListScroll"
     ]
@@ -380,8 +391,8 @@ def test_each_post_opens_captures_and_scrolls_comments() -> None:
     assert "comment-item" in scripts["grabComments"]
     append = acts["appendPost"]["with"]["args"]
     assert append == [
-        "${steps.grabPost.outputs.result}",
-        "${steps.grabComments.outputs.result}",
+        "${postJson}",
+        "${commentsJson}",
         "${loop.post.href}",
     ]
     assert "__rpa_xhs_rows__" in scripts["appendPost"]
@@ -439,4 +450,4 @@ def test_extracted_result_is_actually_persisted() -> None:
     assert _script_is_function_body(scripts["grabItems"])
     assert order().index("appendPost") < order().index("grabItems")
     assert acts["saveRaw"]["command"] == "data.writeText"
-    assert acts["saveRaw"]["with"]["text"] == "${steps.grabItems.outputs.result}"
+    assert acts["saveRaw"]["with"]["text"] == "${itemsJson}"

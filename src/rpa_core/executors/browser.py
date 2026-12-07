@@ -1519,6 +1519,7 @@ class PlaywrightExecutor(CommandExecutor):
         # -- DOM 读取/写入原语（page.call） -----------------------------------
         page_methods = {
             "browser.queryAll": ("queryAll", EffectKind.READ),
+            "browser.pressKey": ("pressKey", EffectKind.UNSAFE_WRITE),
             "browser.getPosition": ("getPosition", EffectKind.READ),
             "browser.getScrollPosition": ("getScrollPosition", EffectKind.READ),
             "browser.getSelectOptions": ("getSelectOptions", EffectKind.READ),
@@ -1576,6 +1577,12 @@ class PlaywrightExecutor(CommandExecutor):
                     invocation, effect, resource + f":selector:{selector}",
                     {"operation": op, "matchedCount": count},
                     outputs={"items": items, "count": count},
+                )
+            if command == "browser.pressKey":
+                return self._ext_success(
+                    invocation, effect, resource + f":selector:{selector}",
+                    {"operation": op, "matchedCount": count, "keys": inputs.get("keys")},
+                    outputs={"matchedCount": count},
                 )
             if command == "browser.dataScraping":
                 rows = result if isinstance(result, list) else []
@@ -1704,17 +1711,16 @@ class PlaywrightExecutor(CommandExecutor):
             )
         # -- 浏览器级原语 ------------------------------------------------------
         if command == "browser.stopLoading":
-            result = await asyncio.to_thread(
+            await asyncio.to_thread(
                 self._ext.stop_loading, tab_id,
                 timeout_seconds=timeout_s, target_host=target_host,
             )
             return self._ext_success(
                 invocation, EffectKind.UNSAFE_WRITE, resource,
                 {"operation": "stopLoading"},
-                outputs={"url": str(result.get("url") or "")},
             )
         if command == "browser.waitLoad":
-            result = await asyncio.to_thread(
+            await asyncio.to_thread(
                 self._ext.wait_load, tab_id,
                 timeout_ms=int(inputs.get("timeoutMs", 30_000)),
                 timeout_seconds=timeout_s, target_host=target_host,
@@ -1722,7 +1728,6 @@ class PlaywrightExecutor(CommandExecutor):
             return self._ext_success(
                 invocation, EffectKind.READ, resource,
                 {"operation": "waitLoad"},
-                outputs={"url": str(result.get("url") or "")},
             )
         if command == "browser.screenshot":
             save_path = str(inputs["savePath"])
@@ -2191,6 +2196,11 @@ class PlaywrightExecutor(CommandExecutor):
 
     def _phase_d_method_args(self, command: str, inputs: dict[str, Any]) -> dict[str, Any]:
         """阶段 D DOM 命令参数 → 扩展 page.call 参数。"""
+        if command == "browser.queryAll":
+            attribute_name = str(inputs.get("attributeName") or "")
+            return {"attributeName": attribute_name} if attribute_name else {}
+        if command == "browser.pressKey":
+            return {"keys": str(inputs.get("keys") or "")}
         if command == "browser.setValue":
             return {"setWay": inputs.get("setWay") or "value",
                     "value": "" if inputs.get("value") is None else str(inputs["value"])}
@@ -2237,12 +2247,33 @@ class PlaywrightExecutor(CommandExecutor):
         want_present = state in ("visible", "attached")
         deadline = time.monotonic() + timeout_s
         last_count = 0
+        polled = False
         while True:
-            payload = await asyncio.to_thread(
-                self._ext.page_call, tab_id, selector, "count",
-                args={"visible": want_visible},
-                timeout_seconds=min(10.0, timeout_s), target_host=target_host,
-            )
+            try:
+                payload = await asyncio.to_thread(
+                    self._ext.page_call, tab_id, selector, "count",
+                    args={"visible": want_visible},
+                    timeout_seconds=min(10.0, timeout_s), target_host=target_host,
+                )
+            except ExtensionChannelError as exc:
+                if exc.code == "TARGET_HOST_OFFLINE" and polled:
+                    # 端点是在等待途中丢的（此前已有成功往返）：此刻用户该处理的是
+                    # 「目标元素一直没出现」，而不是去装插件——风控页就是这样被通道
+                    # 文案截胡的。通道错误留进 details，排障时仍看得到。
+                    return CommandResult.failure(
+                        ErrorCode.TIMEOUT,
+                        f"waitFor({state}) 未等到目标元素（bridge 端点在等待途中丢失）",
+                        details={
+                            "selector": selector,
+                            "state": state,
+                            "matchedCount": last_count,
+                            "reason": "endpoint_lost_during_wait",
+                            "channelCode": exc.code,
+                            "channelMessage": str(exc),
+                        },
+                    )
+                raise
+            polled = True
             last_count = int(payload.get("matchedCount") or 0)
             hit = last_count > 0 if want_present else last_count == 0
             if hit:
@@ -2250,15 +2281,14 @@ class PlaywrightExecutor(CommandExecutor):
                     invocation, EffectKind.READ,
                     f"browser.session:{session_id}:selector:{selector}",
                     {"operation": "waitFor", "state": state, "matchedCount": last_count},
-                    outputs={"matchedCount": last_count},
                 )
             if cancellation.is_set():
                 return CommandResult(status="cancelled")
             if time.monotonic() >= deadline:
                 return CommandResult.failure(
                     ErrorCode.TIMEOUT,
-                    f"waitFor({state}) timed out on extension channel",
-                    details={"selector": selector, "state": state},
+                    f"waitFor({state}) 未在时限内等到目标元素（最后命中数 {last_count}）",
+                    details={"selector": selector, "state": state, "matchedCount": last_count},
                 )
             await asyncio.sleep(0.3)
 
@@ -2520,8 +2550,8 @@ class PlaywrightExecutor(CommandExecutor):
         if exc.code == "TARGET_HOST_OFFLINE":
             return CommandResult.failure(
                 ErrorCode.EXECUTOR_FAILED,
-                f"目标浏览器的自研插件未在线（{exc}）——请在浏览器类型指定的 Chrome/Edge 里"
-                "安装并启用插件后重试，或在指令里改选已装插件的浏览器。",
+                f"目标浏览器/实例的 bridge 端点暂时不可达（{exc}）——可能是扩展正在重连、"
+                "浏览器已关闭，或插件未安装/未启用；请确认目标浏览器仍在运行且扩展已启用后重试。",
                 details={"channel": "extension", "code": exc.code, "reason": "target_host_offline"},
             )
         return CommandResult.failure(

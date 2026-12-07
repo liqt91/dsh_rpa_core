@@ -1,0 +1,78 @@
+{
+  "id": "browser.pressKey",
+  "x-palette-order": 30,
+  "version": "1.0.0",
+  "executor": "browser.playwright",
+  "kind": "action",
+  "risk": "browser-control",
+  "capabilities": [
+    "browser.control"
+  ],
+  "resources": [
+    "browser.session"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "keys"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "keys": {
+        "type": "string",
+        "x-fx": true,
+        "minLength": 1,
+        "description": "要按的键名，如 Escape / Enter / Tab（大小写不敏感）；一次只按一个键"
+      },
+      "selector": {
+        "type": "string",
+        "x-fx": true,
+        "minLength": 1,
+        "description": "可选：把按键派发到该元素；留空派发到 document 与 body（弹层关闭常用的兜底路径）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "按%keys%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "matchedCount"
+    ],
+    "properties": {
+      "matchedCount": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "matchedCount": {
+      "label": "接收按键的元素数",
+      "primary": true
+    }
+  },
+  "errors": [
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:press_key"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": false
+}

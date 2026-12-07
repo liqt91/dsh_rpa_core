@@ -45,18 +45,22 @@
 
 ## 一、速览
 
-manifest 的参数配置分四层：**能力骨架已具备，但除 `x-outputs` 外几乎都没铺开。**
+manifest 的参数配置分四层：**能力骨架已具备，但除 `x-outputs` / `x-fx` 外大部分仍没铺开。**
+
+> ⚠️ 下表「覆盖」列是 2026-10 的快照（当时 65 条 manifest），规模数字已过期（现 92 条）。
+> 2026-12-07 复核过的两行已在备注里标出；**要准数请直接数 `commands/`**，
+> 口径与差距见 `.harness/yingdao-gap-matrix.md` §六。
 
 | 层 | 关键字 | 覆盖 | 状态 |
 |---|---|---|---|
 | manifest 顶层 | `input_schema` / `output_schema` / `errors` / `default_timeout_seconds` / `effect` | 65/65 | 完整 |
 | manifest 顶层 | `retryable` | 11/65 | 有数据、无 UI 契约（本次修复） |
-| manifest 顶层 | `x-outputs` | 34/65 | 已铺开（label 57 / primary 26 / hidden 6） |
+| manifest 顶层 | `x-outputs` | 34/65 → **62/98**（2026-12-07 复核） | 已铺开；`sessionId` 只由打开/接管类命令声明（网页对象单一产出点）。同日删掉三条自造输出（waitLoad/stopLoading 的 url、waitFor 的 matchedCount），全仓 0 引用 |
 | manifest 顶层 | `x-var-write` | 1/65 | 只 `data.setVar` |
 | input_schema 根 | `x-param-groups` | **11/84** | M108 起铺到 click / input / scroll / getText / navigate / attachWindow（含 win32 后端）|
 | input_schema 根 | `x-depends` | **7/84** | 只支持「单字段等值」；M108 起有前端消费者（置灰）|
 | 字段级 | `x-enum-labels` | **4 / 32 个 enum 字段** | 28 个枚举值在 UI 里仍是英文 |
-| 字段级 | `x-fx` / `x-python` | 4 / 2（共 241 字段） | 变量/表达式入口几乎没声明 |
+| 字段级 | `x-fx` / `x-python` | **155 / 6**（2026-12-07 复核） | 「一个字段只有一个变量入口」：声明了 fx 的字段不再挂整格下拉 |
 | 字段级 | 控件类型 | **无此关键字** | 前端按 key 名硬编码 |
 
 一句话：**参数的「是什么」（JSON Schema）很完整；「怎么给用户看、怎么填」几乎全靠前端硬编码。**

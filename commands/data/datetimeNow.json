@@ -12,7 +12,7 @@
     "type": "object",
     "required": [],
     "properties": {
-      "format": {"type": "string", "description": "strftime 格式化模板；缺省输出 ISO 时间"}
+      "format": {"type": "string", "x-fx": true, "description": "strftime 格式化模板；缺省输出 ISO 时间"}
     },
     "additionalProperties": false,
       "x-comment": "获取当前时间"
