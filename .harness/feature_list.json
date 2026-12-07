@@ -514,7 +514,7 @@
     },
     {
       "id": "param-wiring",
-      "title": "参数机制接线（M108，B+C 档）：标签走 i18n、fx/Py 双缓冲、输出变量列 + saveNodeAliases、改名联动改写全流程引用、分组/联动铺开",
+      "title": "参数机制接线（M108，B+C 档）：标签走 i18n、fx/Py 双缓冲、输出变量列 + saveNodeAliases、改名联动改写全流程引用、分组改 Tab + 联动铺开",
       "passes": true
     },
     {

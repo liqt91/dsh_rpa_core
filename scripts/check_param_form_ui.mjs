@@ -112,7 +112,9 @@ class El {
       fn({ target: this, preventDefault() {}, stopPropagation() {} })
     }
   }
-  focus() {}
+  focus() { this.focused = true }
+  select() {}
+  scrollIntoView() {}
   setSelectionRange(start, end) {
     this.selectionStart = start
     this.selectionEnd = end
@@ -145,10 +147,10 @@ function matches(node, sel) {
   //
   // 属性选择器可以**挂在类选择器后面**（`.field[data-field="x"]`）：x-depends 整行
   // 置灰要按 data-field 找行，只支持裸 `[data-...]` 会让那条判据永远走不到。
-  const attrMatch = /\[data-([\w-]+)="([^"]*)"\]$/.exec(sel)
+  const attrMatch = /\[(?:data-([\w-]+)|hidden)(?:="([^"]*)")?\]$/.exec(sel)
   let base = sel
   if (attrMatch) {
-    const key = attrMatch[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase())
+    const key = (attrMatch[1] || 'hidden').replace(/-([a-z])/g, (_, c) => c.toUpperCase())
     if (String(node.dataset[key]) !== attrMatch[2]) return false
     base = sel.slice(0, attrMatch.index)
   }
@@ -300,6 +302,72 @@ check('渲染层：声明 x-fx 才有 fx 按钮，声明 x-python 才有 Py', ()
 
   const none = primeForm({ ...FIELD, fx: false, python: false })
   assert(!none.querySelector('.exprBar'), '两个能力都没声明却渲染了模式按钮组')
+})
+
+// ---------- 1b. 参数分类 Tab ----------
+function primeGroupedForm() {
+  const common = { ...FIELD, fx: false, python: false }
+  const commonField = { ...common, key: 'message', label: '内容', group: '常规', value: '原文', valueText: '原文' }
+  const advancedField = {
+    ...common,
+    key: 'delay', label: '延时', group: '高级', required: false,
+    set: false, value: null, valueText: '',
+  }
+  primeForm(commonField)
+  run(`fields = ${JSON.stringify([commonField, advancedField])}`)
+  run('groups = [{ label: "常规", collapsed: false }, { label: "高级", collapsed: true }]')
+  run('renderForm()')
+  return run('el.form')
+}
+
+check('参数分类：manifest 分组渲染为互斥 Tab，保留顺序与已填计数', () => {
+  const form = primeGroupedForm()
+  const tabs = form.querySelectorAll('.paramTab')
+  const panels = form.querySelectorAll('.paramGroup')
+  assert(tabs.length === 2 && panels.length === 2, '两组参数没有各自生成 Tab 与面板')
+  assert(tabs[0].getAttribute('role') === 'tab', '分类按钮没有 tab 语义')
+  assert(tabs[0].querySelector('.paramTabLabel').textContent === '常规', '首个分类不是 manifest 的常规组')
+  assert(tabs[1].querySelector('.paramTabLabel').textContent === '高级', '高级组顺序丢失')
+  assert(tabs[0].querySelector('.paramTabCount').textContent === '1/1', '常规组已填计数不对')
+  assert(tabs[1].querySelector('.paramTabCount').textContent === '0/1', '高级组已填计数不对')
+  assert(tabs[0].getAttribute('aria-selected') === 'true', '首个 Tab 没默认选中')
+  assert(panels[0].hidden === false && panels[1].hidden === true, '初始不是只显示常规组')
+  assert(form.querySelectorAll('.paramTabs').length === 1, '缺参数分类 Tab 容器')
+  assert(form.querySelectorAll('details.paramGroup').length === 0, '旧折叠面板不该与 Tab 并存')
+})
+
+check('参数分类：切换不清草稿、不移除控件，键盘可切换且提交仍为全量', () => {
+  const form = primeGroupedForm()
+  const tabs = form.querySelectorAll('.paramTab')
+  const panels = form.querySelectorAll('.paramGroup')
+  const message = form.querySelector('[data-key="message"]')
+  message.value = '尚未保存的草稿'
+  tabs[1].dispatch('click')
+  assert(panels[0].hidden === true && panels[1].hidden === false, '点击没有互斥切换面板')
+  assert(tabs[1].getAttribute('aria-selected') === 'true', '点击后 aria-selected 没跟随')
+  assert(form.querySelector('[data-key="message"]') === message, '切 Tab 把原分类控件移除了')
+  tabs[1].dispatch('input') // 仅确认无关事件不会误切
+  const values = run('currentValues()')
+  assert(values.message === '尚未保存的草稿', '隐藏面板的草稿没有进入全量提交')
+  assert(values.delay === '', '高级组未设置字段从全量提交里丢失')
+
+  tabs[1].dispatch('keydown') // 无 key：应保持当前分类
+  tabs[1].handlers.keydown[0]({ key: 'ArrowLeft', target: tabs[1], preventDefault() {} })
+  assert(panels[0].hidden === false && panels[1].hidden === true, 'ArrowLeft 没切回常规组')
+  assert(tabs[0].focused === true, '键盘切换后焦点没落到选中 Tab')
+  assert(message.value === '尚未保存的草稿', '来回切换后草稿被清了')
+})
+
+check('参数分类：字段定位先激活所在 Tab；联动重画保留当前分类', () => {
+  const form = primeGroupedForm()
+  assert(run('focusFieldControl("delay")') === true, '高级组字段定位失败')
+  const panels = form.querySelectorAll('.paramGroup')
+  assert(panels[1].hidden === false && panels[0].hidden === true, '定位字段时没有激活高级 Tab')
+  assert(form.querySelector('[data-key="delay"]').focused === true, '定位后控件没拿到焦点')
+  run('renderForm()')
+  assert(run('paramTab') === '高级', '表单重画把当前 Tab 弹回首组')
+  const redrawn = run('el.form').querySelectorAll('.paramGroup')
+  assert(redrawn[1].hidden === false && redrawn[0].hidden === true, '重画后可见面板与 paramTab 不一致')
 })
 
 // ---------- 2. 行为层 ----------

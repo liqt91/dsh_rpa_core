@@ -331,14 +331,29 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 .paramForm .hint { color: var(--faint); font-size: 12px; }
 
-.paramGroup { margin-bottom: 8px; }
-.paramGroup > summary {
-  padding: 4px 2px; cursor: pointer; user-select: none;
-  color: var(--muted); font-size: 11.5px; letter-spacing: .3px;
-  border-bottom: 1px dashed var(--border);
-  margin-bottom: 8px;
+/* 参数分类改成 Tab：面板都留在 DOM 里，隐藏不等于移除，保存仍能全量取值。 */
+.paramGroups { margin: 4px 0 10px; }
+.paramTabs {
+  position: sticky; top: -10px; z-index: 2;
+  display: flex; align-items: stretch; gap: 2px;
+  margin: 0 0 10px; padding: 4px 0 0;
+  overflow-x: auto; background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
-.paramGroup[open] > summary { margin-bottom: 10px; }
+.paramTab {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 5px;
+  min-height: 30px; padding: 3px 9px;
+  border: 0; border-bottom: 2px solid transparent; border-radius: 5px 5px 0 0;
+  background: transparent; color: var(--muted); font: inherit; font-size: 12px;
+  cursor: pointer; white-space: nowrap;
+}
+.paramTab:hover { background: var(--hover); color: var(--text); }
+.paramTab.active { color: var(--info); border-bottom-color: var(--info); background: var(--selected); }
+.paramTab:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.paramTabCount { color: var(--faint); font-size: 10.5px; }
+.paramTab.active .paramTabCount { color: var(--info); }
+.paramGroup[hidden] { display: none; }
+.paramGroup:not([hidden]) { display: block; }
 
 /* M110：引用入口跟着字段走 —— 元素名/更换/解除同一行，不再在表单顶部铺一块
    重复的「元素引用」面板。孤立引用（manifest 里找不到字段）才用底部兜底区。 */

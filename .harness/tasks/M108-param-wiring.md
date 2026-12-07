@@ -143,3 +143,18 @@ xhs-workbench 的「产物必须由源码重建」判据红（`dist JS 产物缺
 - `x-depends` 只支持「控制字段 == 标量」。真正需要 `in` / `!=` / 与或时**先改 schema**，
   不要在前端猜（`_depends_of` 的文档已经这么写）。
 - `x-widget`（控件类型）仍未落地，`varName` / `sessionId` / `selector` 三处前端特判还在。
+
+## 七、后续展示调整（2026-12-07）
+
+- 维护者要求「指令的参数分类用 tab 来区分」。PPX 指令编辑浮层把原 `<details>`
+  折叠分组改成 Tab：沿用 manifest 分组顺序，Tab 显示已填数量；每次仅显示一个分类。
+- 所有面板保留在 DOM，切换只改 `hidden`，不重建控件，因此草稿、fx/Py 态和全量提交
+  不受影响；左右方向键/Home/End 可切 Tab。摘要 token 定位字段时自动激活所在 Tab。
+- 参数定义、保存协议、运行逻辑与当前排期均不变。`param-wiring` 的特性标题同步补一句，
+  不改历史 PROGRESS 条目。
+- 负向验证分别摘掉点击切换与字段定位激活：两处都只让预期判据红，其余仍绿；
+  源码按 MD5 逐字节还原。期间发现摘要判据的单组夹具无法证伪，改成常规/高级双组。
+- 本机 `.venv` 启动器统一 exit 5，沿用已有基础 Python 3.12 + `.venv` 依赖启动器。
+  pytest 1475 passed / 20 skipped / 2 xfailed，架构、台账、参数消费、错误契约等均绿；
+  `check_branch_scope` 被 HEAD 既有 `workbuddy-suite/.../assembly.md` 越界挡住，非本轮文件。
+  该文件原样保留、不改他人提交。其余未跑到的检查单独复验，**不写成 FULL GATE PASSED**。

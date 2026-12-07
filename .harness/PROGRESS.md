@@ -555,3 +555,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-04 | xhs-modal-lazy-batch | done | M125 搜索列表改有界批次扫描：身份键 origin+pathname 去签名去重，当前卡片点击开弹层，抓标题/正文/媒体/评论，成功后记 processed，关弹层后恢复列表位置；无新帖才滚屏，连续三批无新增停止。媒体元数据入库+工作台展示。应用 214 绿，负向 20+5+3 全命中，1474 passed，FULL GATE PASSED；真实页面选择器待校准。
 2026-12-04 | xhs-modal-lazy-batch | done | 可见性修复：通用端补 workflows/xhs-modal-lazy 目录（流程+元素），专用端 bootstrap 真接适配（原 dispatch flows=[]）；同名流程注册两个入口，原 xiaohongshu 不动。通用 openFlow 64 卡、专用 compileCheck/元素 detail 实测通过；契约钉主流程与通用副本 AST 相等。
 2026-12-07 | script-comment-and-error-context | done | M126：脚本卡片显示可编辑中文用途注释；runFinished 从 error.details.nodeId 显示并定位失败节点；run-49 的 listPosts 数字 args 改文本 batchSizeText。模型/保存/双工作台同步与负向验证齐全，1475 passed，FULL GATE PASSED；未重跑真实页面。
+2026-12-07 | param-wiring | done | 指令编辑浮层参数分类改 Tab，保留 manifest 顺序与已填计数；切换不清草稿/全量提交，字段定位自动切组，支持键盘。判据 25+7，负向 2 组精确命中并 MD5 还原；修正摘要单组假绿夹具。vite 构建过、pytest 1475 passed；全门禁被 HEAD 既有 workbuddy-suite/assembly.md 分支越界挡住，未报 FULL GATE PASSED。

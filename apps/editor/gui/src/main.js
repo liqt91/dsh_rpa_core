@@ -567,7 +567,8 @@ let cards = []
 const breakpoints = new Set()
 let selected = null // 当前选中的卡片
 let fields = [] // 该节点的可编辑字段（服务端算的，含未设置的声明字段）
-let groups = [] // 分组定义（顺序 + 折叠），服务端给
+let groups = [] // 分组定义与顺序，服务端给；展示层用 Tab 分区
+let paramTab = '' // 当前参数分类；节点切换时重置，表单联动重画时保留
 // 输出变量列：与参数列是同一张表单的两半。`x-outputs` 声明「有哪些输出」，
 // 值就是 node.output_aliases（跨节点引用的唯一稳定入口）。
 let outputs = []
@@ -1496,7 +1497,7 @@ function buildControl(field) {
   return wrap
 }
 
-/** 按服务端给的 groups 顺序切桶；没分组的字段直接铺开。 */
+/** 按服务端给的 groups 顺序切桶；有分类时，未分组字段归入「常规」Tab。 */
 function groupFields() {
   const buckets = new Map()
   for (const field of fields) {
@@ -1508,12 +1509,83 @@ function groupFields() {
   for (const group of groups) {
     const items = buckets.get(group.label)
     if (items && items.length) {
-      ordered.push({ label: group.label, collapsed: group.collapsed, fields: items })
+      ordered.push({ label: group.label, fields: items })
       buckets.delete(group.label)
     }
   }
-  for (const [label, items] of buckets) ordered.push({ label, collapsed: false, fields: items })
+  for (const [label, items] of buckets) ordered.push({ label, fields: items })
+  if (ordered.some((group) => group.label)) {
+    for (const group of ordered) {
+      if (!group.label) group.label = '常规'
+    }
+  }
   return ordered
+}
+
+/** 只切可见面板，不重建控件：其他 Tab 的草稿、fx/Py 态和全量提交都原样保留。 */
+function activateParamTab(label, { focus = false } = {}) {
+  const tabs = el.form.querySelectorAll('.paramTab')
+  const panels = el.form.querySelectorAll('.paramGroup')
+  const target = tabs.find((tab) => tab.dataset.group === label)
+  if (!target) return false
+  paramTab = label
+  for (const tab of tabs) {
+    const active = tab === target
+    tab.classList.toggle('active', active)
+    tab.setAttribute('aria-selected', active ? 'true' : 'false')
+    tab.tabIndex = active ? 0 : -1
+  }
+  for (const panel of panels) panel.hidden = panel.dataset.group !== label
+  if (focus) target.focus?.()
+  return true
+}
+
+function buildParamGroups(groupList) {
+  const box = mk('div', 'paramGroups')
+  const tabList = mk('div', 'paramTabs')
+  tabList.setAttribute('role', 'tablist')
+  tabList.setAttribute('aria-label', '参数分类')
+  const bodies = mk('div', 'paramGroupBodies')
+  groupList.forEach((group, index) => {
+    const tabId = `paramTab${index}`
+    const panelId = `paramPanel${index}`
+    const tab = mk('button', 'paramTab')
+    tab.type = 'button'
+    tab.id = tabId
+    tab.dataset.group = group.label
+    tab.setAttribute('role', 'tab')
+    tab.setAttribute('aria-controls', panelId)
+    const filled = group.fields.filter((field) => field.set).length
+    tab.title = `${group.label}：已设置 ${filled}/${group.fields.length}`
+    tab.append(
+      mk('span', 'paramTabLabel', group.label),
+      mk('span', 'paramTabCount', `${filled}/${group.fields.length}`),
+    )
+    tab.addEventListener('click', () => activateParamTab(group.label))
+    tab.addEventListener('keydown', (event) => {
+      const tabs = Array.from(el.form.querySelectorAll('.paramTab'))
+      const current = tabs.findIndex((item) => item.dataset.group === group.label)
+      let next = current
+      if (event.key === 'ArrowRight') next = (current + 1) % tabs.length
+      else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = tabs.length - 1
+      else return
+      event.preventDefault()
+      activateParamTab(tabs[next].dataset.group, { focus: true })
+    })
+    tabList.append(tab)
+
+    const panel = mk('div', 'paramGroup')
+    panel.id = panelId
+    panel.dataset.group = group.label
+    panel.setAttribute('role', 'tabpanel')
+    panel.setAttribute('aria-labelledby', tabId)
+    for (const field of group.fields) panel.append(buildControl(field))
+    bodies.append(panel)
+  })
+  box.append(tabList, bodies)
+  return box
 }
 
 /** M110：字段内的引用行已经是主入口，这里只兜底「找不到对应字段」的引用。
@@ -1632,19 +1704,13 @@ function applyDepends() {
   }
 }
 
-/** 摘要 token → 参数行：展开所在分组、滚到可见处、把焦点放进真实控件。 */
+/** 摘要 token → 参数行：切到所在 Tab、滚到可见处、把焦点放进真实控件。 */
 function focusFieldControl(field) {
   if (!field || !el.form) return false
   const wrap = el.form.querySelector(`.field[data-field="${CSS.escape(field)}"]`)
   if (!wrap) return false
-  let holder = wrap.parentNode
-  while (holder && holder !== el.form) {
-    if (holder.tagName === 'DETAILS') {
-      holder.open = true
-      break
-    }
-    holder = holder.parentNode
-  }
+  const panel = wrap.parentNode
+  if (panel?.classList?.contains('paramGroup')) activateParamTab(panel.dataset.group)
   const control = wrap.querySelector(`[data-key="${CSS.escape(field)}"]`)
   if (control && !control.disabled) {
     control.focus?.({ preventScroll: true })
@@ -1830,20 +1896,13 @@ function renderForm() {
       ),
     )
   } else {
-    for (const group of groupFields()) {
-      if (!group.label) {
-        for (const field of group.fields) el.form.append(buildControl(field))
-        continue
-      }
-      const details = document.createElement('details')
-      details.className = 'paramGroup'
-      details.open = !group.collapsed
-      const summary = document.createElement('summary')
-      const filled = group.fields.filter((f) => f.set).length
-      summary.textContent = `${group.label} · ${filled}/${group.fields.length}`
-      details.append(summary)
-      for (const field of group.fields) details.append(buildControl(field))
-      el.form.append(details)
+    const groupList = groupFields()
+    if (groupList.length === 1 && !groupList[0].label) {
+      for (const field of groupList[0].fields) el.form.append(buildControl(field))
+    } else if (groupList.length) {
+      el.form.append(buildParamGroups(groupList))
+      const active = groupList.some((group) => group.label === paramTab) ? paramTab : groupList[0].label
+      activateParamTab(active)
     }
   }
   // 输出变量列排在参数之后：参数决定「这一步做什么」，输出变量决定「后面怎么接」。
@@ -1872,6 +1931,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
     selected = card
     fields = []
     groups = []
+    paramTab = ''
     outputs = []
     resetRefs(null)
     resetExprState(null)
@@ -1884,6 +1944,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
     return
   }
   selected = card
+  paramTab = ''
   formError = null
   const hadFocus = el.cards.contains(document.activeElement)
   renderCards()
@@ -1910,6 +1971,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
   } catch (error) {
     fields = []
     groups = []
+    paramTab = ''
     outputs = []
     resetRefs(null)
     resetExprState(null)

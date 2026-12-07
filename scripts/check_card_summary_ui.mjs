@@ -2,7 +2,7 @@
 //
 // Python 侧能证明 `summaryTokens` 算对了，但证明不了两件只在浏览器里发生的事：
 //   1. 卡片真的把 field token 渲染成可点按钮（而不是纯文本拼回一个字符串）；
-//   2. 点击真的经 selectCard 打开浮层并把焦点落到对应参数控件（含折叠分组）。
+//   2. 点击真的经 selectCard 打开浮层、切到对应参数 Tab 并把焦点落进控件。
 // 所以这里用最小 DOM shim 真跑 main.js，不靠源码正则。
 import fs from 'node:fs'
 import vm from 'node:vm'
@@ -63,6 +63,9 @@ class El {
   }
   setAttribute(key, value) {
     this.dataset[key] = String(value)
+  }
+  getAttribute(key) {
+    return this.dataset[key]
   }
   addEventListener(type, fn) {
     ;(this.handlers[type] ||= []).push(fn)
@@ -151,8 +154,13 @@ const FIELD = {
   mode: '',
   varWrite: false,
   depends: [],
-  group: '常规',
+  group: '高级',
   hidden: false,
+}
+const COMMON_FIELD = {
+  ...FIELD,
+  key: 'url', label: '网址', group: '常规', required: false,
+  value: 'https://example.test', valueText: 'https://example.test',
 }
 
 const sandbox = {
@@ -171,8 +179,8 @@ const sandbox = {
       if (name === 'rpa.bootstrap') return { commands: [], flows: [], catalogDigest: '' }
       if (name === 'rpa.nodeDetail') {
         return {
-          fields: [FIELD],
-          groups: [{ label: '常规', collapsed: true, fields: ['selector'] }],
+          fields: [COMMON_FIELD, FIELD],
+          groups: [{ label: '常规' }, { label: '高级', fields: ['selector'] }],
           outputs: [],
           node: { id: 'n1' },
         }
@@ -301,7 +309,7 @@ check('行为层：点 token 经 selectCard 打开浮层并带 focusField', () =
   }
 })
 
-check('接线层：focusField 展开折叠分组并把焦点落进真实控件', async () => {
+check('接线层：focusField 激活所在参数 Tab 并把焦点落进真实控件', async () => {
   run('currentPath = "workflows/probe/workflow.json"')
   run('selected = { id: "n1", kind: "action", label: "点击元素" }')
   run('panelMode = "param"')
@@ -318,9 +326,13 @@ check('接线层：focusField 展开折叠分组并把焦点落进真实控件',
   run('isDirty = globalThis.__isDirty')
 
   const form = nodeById('paramForm')
-  const details = form.querySelector('.paramGroup')
-  assert(details, '参数分组没渲染出来')
-  assert(details.open === true, '目标字段在折叠分组里没被展开')
+  const panels = form.querySelectorAll('.paramGroup')
+  assert(panels.length === 2, '双组夹具没渲染出来，证明不了目标 Tab 被切换')
+  assert(panels[0].dataset.group === '常规' && panels[0].hidden === true, '默认常规组还占着可见面板')
+  assert(panels[1].dataset.group === '高级' && panels[1].hidden === false, '目标字段所在高级 Tab 没被激活')
+  const tabs = form.querySelectorAll('.paramTab')
+  assert(tabs[1].getAttribute('aria-selected') === 'true', '高级 Tab 的选中态没同步')
+  assert(tabs[0].getAttribute('aria-selected') === 'false', '常规 Tab 还留着选中态')
   const control = form.querySelector('[data-key="selector"]')
   assert(control, '参数控件没渲染出来')
   assert(control.focused === true, '控件没拿到焦点')
