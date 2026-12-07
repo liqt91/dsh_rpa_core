@@ -71,6 +71,25 @@ Secure Preferences。它此刻报 `online: false` 通常是 host 空闲 4 秒自
 `outputs.grabItems.outputs.result`（`browser.executeScript` 返回的 JSON 字符串），
 同时由 `data.writeText` 落一份 `xhs-products.json`。
 
+### 弹层详情与懒加载（M125）
+
+流程不再用 `location.href` 逐帖导航。外层 `eachBatch` 每次重新扫描当前 DOM 的全部卡片，
+`listPosts` 返回 `{href,title,cover}` **数据快照**，不是可长期持有的 DOM 对象；内层
+`eachPost` 每次按 URL 身份键重新定位当前卡片并点击页面内弹层。详情、媒体和评论都在
+可见弹层内读取，结束后关闭并等待弹层消失，再进入下一篇。
+
+- **去重键 = `origin + pathname`**：去掉 `xsec_token` 等查询签名，列表刷新/重复卡片不会
+  让同帖再次入队；`sessionStorage.__rpa_xhs_processed__` 只在成功保存后登记。
+- **批次上限**：`inputs.maxBatches=5`、`batchSize=20`。本批无新帖时才滚一屏并等待，
+  连续 3 批无新增即停止；不要求滚动位置严格触底（虚拟列表可能在原位补数据）。
+- **评论懒加载**：在弹层内三次滚动可滚动容器，每次等待 1 秒，再一次读取并去重；
+  不会误滚结果页。最多保存 200 条评论。
+- **媒体元数据**：保存 `imageList` / `videoList` / `mediaList`（`type/url/poster`），含
+  当前地址、懒加载候选地址及视频封面；工作台可展开看地址。不是自动下载文件，也不承诺
+  `blob:`、HLS/DASH 或过期签名地址可离线使用。
+- 真实页面 DOM 尚未校准；脚本 DOM 夹具和结构契约不是线上兼容性证据。显式
+  `verify_live.py --run` 前需确认可占机，首跑重点看 `waitPost` / `grabPost` / `waitClose`。
+
 ## 本地服务与界面（P1）
 
 ```bash

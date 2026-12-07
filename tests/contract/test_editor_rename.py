@@ -180,6 +180,42 @@ def test_rename_rewrites_fx_tags_only_in_fx_fields(editor):
     assert sum(hit["count"] for hit in receipt["refs"]) == 1
 
 
+def test_rename_supports_chinese_alias_across_all_reference_sites(editor):
+    """中文别名必须和 ASCII 别名走同一条改名链：普通引用 / fx / Python / 子路径。"""
+    rel = _write(
+        editor,
+        [
+            _declaring_node(alias="旧名"),
+            _set_var(value="${旧名}"),
+            _set_var(node_id="set2", value="前[旧名]后", modes={"value": "fx"}),
+            _set_var(node_id="set3", value="旧名 + '旧名'", modes={"value": "python"}),
+            _log("${旧名.字段}"),
+        ],
+    )
+    receipt = _rename(editor, rel, "dt1", value="新名")
+
+    assert receipt["ok"], receipt
+    assert receipt["renamed"] == {"旧名": "新名"}
+    document = _document(editor)
+    assert _find(document, "set1")["with"]["value"] == "${新名}"
+    assert _find(document, "set2")["with"]["value"] == "前[新名]后"
+    # Python 标识符按 tokenize 改，字符串字面量不动
+    assert _find(document, "set3")["with"]["value"] == "新名 + '旧名'"
+    assert _find(document, "log1")["with"]["message"] == "${新名.字段}"
+    assert receipt["compile"]["ok"], receipt["compile"]
+
+
+def test_chinese_alias_must_still_start_with_letter_or_underscore(editor):
+    """放宽到 Unicode 不是放宽成任意文本：数字开头的中文名照旧拒绝写盘。"""
+    rel = _write(editor, [_declaring_node(), _log("${old}")])
+    before = _target(editor).read_bytes()
+
+    receipt = _rename(editor, rel, "dt1", value="1中文")
+
+    assert receipt["ok"] is False
+    assert _target(editor).read_bytes() == before
+
+
 # ---- 站点三：python 标识符 -------------------------------------------------
 def test_rename_rewrites_python_identifiers_but_not_string_literals(editor):
     rel = _write(

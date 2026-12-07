@@ -46,7 +46,7 @@
 
 `inputs` 的名字会被 `${inputs.<名>}` 引用，因此：
 
-- 名字必须匹配 `[A-Za-z_]\w*`（**不含点号**，点号是引用路径分隔符）；
+- 名字必须匹配 Unicode 标识符 `[^\W\d]\w*`（中文合法；**不含点号**，点号是引用路径分隔符）；
 - 不得占用内置作用域根名 `inputs` / `steps` / `loop`；
 - 引用一个没在 `inputs` 里声明的名字 → 编译期 `Unknown workflow input reference`。
 

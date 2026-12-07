@@ -2,11 +2,23 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rpa_core.model.expr_tags import IDENTIFIER
+
+# 用户变量名（循环项 / 错误对象 / 输出别名）与引用文法同源：Unicode 字母/下划线开头，
+# 不含点号（点号是 ${...} 的路径分隔符）。定义与引用必须同口径，否则「能定义引用不到」。
+VAR_NAME_PATTERN = r"^" + IDENTIFIER + r"$"
+
 
 class NodeBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]*$")
+    comment: str | None = Field(
+        default=None,
+        alias="_comment",
+        max_length=500,
+        description="节点级中文用途注释；仅供编辑器与诊断展示，不进入命令参数",
+    )
 
 
 class ActionNode(NodeBase):
@@ -79,7 +91,7 @@ class IfNode(NodeBase):
 class ForEachNode(NodeBase):
     type: Literal["forEach"] = "forEach"
     items: Any
-    item_var: str = Field(default="item", pattern=r"^[A-Za-z_]\w*$")
+    item_var: str = Field(default="item", pattern=VAR_NAME_PATTERN)
     children: list["WorkflowNode"]
 
 
@@ -88,7 +100,7 @@ class ForRangeNode(NodeBase):
     start: Any = 0
     end: Any = 10
     step: Any = 1
-    item_var: str = Field(default="i", pattern=r"^[A-Za-z_]\w*$")
+    item_var: str = Field(default="i", pattern=VAR_NAME_PATTERN)
     children: list["WorkflowNode"] = Field(default_factory=list)
 
 
@@ -111,7 +123,7 @@ class TryNode(NodeBase):
     type: Literal["try"] = "try"
     children: list["WorkflowNode"]
     catch: list["WorkflowNode"] = Field(default_factory=list)
-    error_var: str = Field(default="error", pattern=r"^[A-Za-z_]\w*$")
+    error_var: str = Field(default="error", pattern=VAR_NAME_PATTERN)
 
 
 class ReturnNode(NodeBase):

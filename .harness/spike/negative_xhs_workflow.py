@@ -34,15 +34,18 @@ def digest(path: Path) -> str:
 def run_contract() -> set[str]:
     done = subprocess.run(
         [str(PY), "-m", "pytest", "tests/test_workflow_contract.py", "-q",
-         "--tb=no", "--basetemp=C:/Users/Administrator/AppData/Local/Temp/pt-nvxhs"],
+         "--tb=no", "-p", "no:cacheprovider", "-r", "fE",
+         "--basetemp=C:/Users/Administrator/AppData/Local/Temp/pt-nvxhs"],
         cwd=str(APP), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=180,
     )
     failed: set[str] = set()
     for line in (done.stdout or "").splitlines():
-        hit = re.match(r"^FAILED\s+\S+::(\w+)", line.strip())
+        hit = re.match(r"^(?:FAILED|ERROR)\s+\S+::(\w+)", line.strip())
         if hit:
             failed.add(hit.group(1))
+    if done.returncode != 0 and not failed:
+        failed.add("__pytest_execution_error__")
     return failed
 
 
@@ -156,6 +159,36 @@ def n13_wrong_item_var(doc):
     find_node(doc["root"], "eachPost")["item_var"] = "item"
 
 
+def n14_modal_navigation(doc):
+    find_node(doc["root"], "openPost")["with"]["script"] += " location.href = expected;"
+
+
+def n15_scan_processed(doc):
+    node = find_node(doc["root"], "listPosts")
+    node["with"]["script"] = node["with"]["script"].replace(
+        "rows.filter(row => !processed.has(row.href)).slice(0, limit)", "rows.slice(0, limit)"
+    )
+
+
+def n16_lost_media(doc):
+    node = find_node(doc["root"], "grabPost")
+    node["with"]["script"] = node["with"]["script"].replace("mediaList: mediaList", "mediaList: []")
+
+
+def n17_page_scroll_for_comments(doc):
+    find_node(doc["root"], "scrollComments1")["with"]["script"] = (
+        "window.scrollTo(0, document.body.scrollHeight); return 'wrong';"
+    )
+
+
+def n18_never_close(doc):
+    find_node(doc["root"], "waitClose")["with"]["state"] = "visible"
+
+
+def n19_never_stop(doc):
+    find_node(doc["root"], "stopAtBottom")["then"] = []
+
+
 CASES: list[dict[str, Any]] = [
     dict(id="N1", desc="回车被改成不按（用户步骤 2 落空）", mutate=n1_no_enter,
          expect={"test_enter_search_has_fallback_when_url_does_not_change"}),
@@ -197,6 +230,19 @@ CASES: list[dict[str, Any]] = [
          expect={"test_extracted_result_is_actually_persisted"}),
     dict(id="N13", desc="forEach 的 item_var 改名但循环体没跟", mutate=n13_wrong_item_var,
          expect={"test_each_post_opens_captures_and_scrolls_comments"}),
+    dict(id="N14", desc="弹层打开退化成 location 导航", mutate=n14_modal_navigation,
+         expect={"test_single_tab_session_is_used_and_closed",
+                 "test_each_post_opens_captures_and_scrolls_comments"}),
+    dict(id="N15", desc="批次扫描不再排除已处理链接", mutate=n15_scan_processed,
+         expect={"test_batches_rescan_dedup_scroll_and_stop"}),
+    dict(id="N16", desc="抓到媒体后汇总时丢成空数组", mutate=n16_lost_media,
+         expect={"test_each_post_opens_captures_and_scrolls_comments"}),
+    dict(id="N17", desc="评论区滚动退化成整页滚动", mutate=n17_page_scroll_for_comments,
+         expect={"test_each_post_opens_captures_and_scrolls_comments"}),
+    dict(id="N18", desc="关闭弹层后反向等待它仍可见", mutate=n18_never_close,
+         expect={"test_each_post_opens_captures_and_scrolls_comments"}),
+    dict(id="N19", desc="连续无新增却删掉停止分支", mutate=n19_never_stop,
+         expect={"test_batches_rescan_dedup_scroll_and_stop"}),
 ]
 
 # 元验证：把 N3 命中的那条断言本身放宽，同一处注入必须变绿。

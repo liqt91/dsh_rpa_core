@@ -266,6 +266,9 @@ window.RPA_I18N = {
   },
   // 按命令覆盖的字段标签：同名参数在不同命令下含义不同（如 args）
   commandFields: {
+    // M124：信息板指令（新增行 / 修改单元格）。
+    "board.append": { board: "信息板", row: "行数据" },
+    "board.update": { board: "信息板", rowId: "行号", cells: "要修改的字段" },
     "data.setVar": { varName: "变量名", varType: "变量类型", value: "变量值" },
     "browser.check": { sessionId: "网页对象", operation: "操作" },
     "browser.click": { sessionId: "网页对象" },

@@ -451,6 +451,59 @@ def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):
     assert bad["ok"] is False and bad["code"] == "INVALID_VALUE"
 
 
+def test_chinese_loop_variable_survives_save_and_enters_fx_menu(editor):
+    """循环变量名走结构表单保存后，必须是子节点可变菜单里真实的 `loop.<中文>`。"""
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "forEach",
+                "id": "loop1",
+                "items": [],
+                "item_var": "row",
+                "children": [_log_node("child1")],
+            }
+        ],
+        inputs={"rows": ["a", "b"]},
+    )
+    saved = editor.save_structured_params(
+        rel, "loop1", {"items": "${inputs.rows}", "item_var": "项"}
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    assert doc["root"]["children"][0]["item_var"] == "项"
+    refs = {
+        item["ref"]
+        for group in editor.variable_scopes(rel, "child1")["groups"]
+        for item in group["items"]
+    }
+    assert "loop.项" in refs, refs
+
+    bad = editor.save_structured_params(
+        rel, "loop1", {"items": "${inputs.rows}", "item_var": "1项"}
+    )
+    assert bad["ok"] is False and bad["code"] == "INVALID_VALUE"
+
+
+def test_var_name_schema_accepts_chinese_in_both_manifest_copies():
+    """内核 commands/ 与编辑器 resources/commands/ 的 varName 规则必须同时放宽。"""
+    from jsonschema import Draft202012Validator
+
+    copies = [
+        ROOT / "commands" / "data" / "setVar.json",
+        ROOT / "apps" / "editor" / "api" / "resources" / "commands" / "data" / "setVar.json",
+    ]
+    for path in copies:
+        schema = json.loads(path.read_text(encoding="utf-8"))["input_schema"]["properties"][
+            "varName"
+        ]
+        validator = Draft202012Validator({"type": "string", **schema})
+        assert not list(validator.iter_errors("测试变量")), path
+        assert list(validator.iter_errors("1测试")), path
+
+
 def test_for_range_while_break_continue_editor_lifecycle(editor):
     """次数循环 / 条件循环 / break / continue 的插入、编辑保存、校验与 loop.index 菜单完整闭环。"""
     rel = _make_flow(editor, [])

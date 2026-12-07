@@ -9,6 +9,7 @@
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from rpa_core.cli import _load_workflow, _validation_summary
 from rpa_core.model.workflow import ALIASED_FIELD_NAMES
 
 ROOT = Path(__file__).resolve().parents[2]
-PY = ROOT / ".venv" / "Scripts" / "python.exe"
+PY = Path(os.environ.get("RPA_TEST_PYTHON") or ROOT / ".venv" / "Scripts" / "python.exe")
 
 
 def _write(tmp_path: Path, node: dict, name: str = "workflow.json") -> Path:
@@ -110,6 +111,7 @@ def test_alias_table_covers_every_aliased_node_field() -> None:
         "with_": "with",
         "expr_modes": "_exprModes",
         "element_refs": "elementRefs",
+        "comment": "_comment",
         "otherwise": "else",
     }
 

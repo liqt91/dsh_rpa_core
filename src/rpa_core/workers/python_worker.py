@@ -493,9 +493,54 @@ def _execute_board_append(invocation: CommandInvocation) -> CommandResult:
     )
 
 
+def _execute_board_update(invocation: CommandInvocation) -> CommandResult:
+    """board.update：修改某一行的几列（只动指定列，其他列原样保留）。"""
+    inputs = invocation.inputs
+    workspace = inputs.get("workspaceDir")
+    if not workspace:
+        return CommandResult.failure(
+            ErrorCode.INVALID_INPUT,
+            "missing workspaceDir; board commands require runtime workspace injection",
+        )
+    board_id = inputs.get("board")
+    if not isinstance(board_id, str) or not board_id:
+        return CommandResult.failure(
+            ErrorCode.INVALID_INPUT, "board must be a non-empty string"
+        )
+    row_id = inputs.get("rowId")
+    if not isinstance(row_id, str) or not row_id:
+        return CommandResult.failure(
+            ErrorCode.INVALID_INPUT, "rowId must be a non-empty string"
+        )
+    cells = inputs.get("cells")
+    if not isinstance(cells, dict) or not cells:
+        return CommandResult.failure(
+            ErrorCode.INVALID_INPUT, "cells must be a non-empty object {column: value}"
+        )
+    try:
+        result = _board.update_cells(str(workspace), board_id, row_id, cells)
+    except _board.BoardNotFound as exc:
+        return CommandResult.failure(ErrorCode.INVALID_INPUT, str(exc))
+    except _board.BoardInputError as exc:
+        return CommandResult.failure(ErrorCode.INVALID_INPUT, str(exc))
+    except _board.BoardCorrupt as exc:
+        return CommandResult.failure(ErrorCode.PERSISTENCE_FAILED, str(exc))
+    except OSError as exc:
+        return CommandResult.failure(
+            ErrorCode.PERSISTENCE_FAILED, f"cannot write board: {exc}"
+        )
+    resource = str(_board.board_file(str(workspace), board_id))
+    return CommandResult.success(
+        outputs=result,
+        effects=_unsafe_write_effect(invocation, "board.update", Path(resource)),
+    )
+
+
 def execute(invocation: CommandInvocation) -> CommandResult:
     if invocation.command_id == "board.append":
         return _execute_board_append(invocation)
+    if invocation.command_id == "board.update":
+        return _execute_board_update(invocation)
     if invocation.command_id.startswith("data.table."):
         return _execute_table_command(invocation)
     if invocation.command_id == "python.evalExpression":

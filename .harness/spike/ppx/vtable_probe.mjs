@@ -188,8 +188,8 @@ try {
     items: document.querySelectorAll('#boardsField .boardsFieldItem').length,
     types: [...document.querySelectorAll('#boardsField .boardsFieldType')].map((n) => n.textContent).join('/'),
   }))
-  // 5 个业务字段 + 「＋ 表头字段」。溯源键（来源/写入时间）不再进表格，只在记录卡里。
-  check('字段抽屉列出全部字段', field.hidden === false && field.items === 6, JSON.stringify(field))
+  // 5 个业务字段 + 来源/添加时间（M122 系统列）+ 「＋ 表头字段」。
+  check('字段抽屉列出全部字段', field.hidden === false && field.items === 8, JSON.stringify(field))
   // 留一张抽屉的现场图：文案（表头字段编辑）与「只填列名」这件事实在图上一眼能对。
   await page.screenshot({ path: '.harness/spike/ppx/_m120_header_drawer.png' })
   await page.evaluate(() => {
@@ -216,6 +216,20 @@ try {
   check('编辑写回数据真值', after === '赵六' && before !== after, `${before} → ${after}`)
   const saveOn = await page.evaluate(() => document.getElementById('boardsSave').disabled === false)
   check('编辑后保存按钮点亮', saveOn === true)
+
+  // M123：撤销（Ctrl+Z 回退到张三，Ctrl+Y 重做回赵六）
+  await page.keyboard.down('Control')
+  await page.keyboard.press('KeyZ')
+  await page.keyboard.up('Control')
+  await new Promise((r) => setTimeout(r, 400))
+  const undone = await page.evaluate(() => window.__boardsPanel.rows()[0].name)
+  check('Ctrl+Z 撤销', undone === '张三', `undo=${undone}`)
+  await page.keyboard.down('Control')
+  await page.keyboard.press('KeyY')
+  await page.keyboard.up('Control')
+  await new Promise((r) => setTimeout(r, 400))
+  const redone = await page.evaluate(() => window.__boardsPanel.rows()[0].name)
+  check('Ctrl+Y 重做', redone === '赵六', `redo=${redone}`)
 
   // 单选列：双击弹选项，点一个即改
   const p2 = await cellPoint(3, 0)
@@ -344,6 +358,29 @@ try {
   }))
   check('切分组视图后表格重建', grouped.canvases > 0 && grouped.rowCount > 3, JSON.stringify(grouped))
 
+  // M122：分组头要真的染上底色（theme.groupTitleStyle），否则「分组了」看不出来。
+  // 分组头是第 1 行（表头之后），取它中间一行的像素。
+  const groupTint = await page.evaluate(() => {
+    try {
+      const t = window.__boardsPanel.table()
+      const canvas = document.querySelector('#boardsGrid canvas')
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return { error: 'no-2d-context' }
+      const scale = canvas.width / canvas.clientWidth
+      // 表头高 40，分组头在 y≈60 一带（分组头行高 40）
+      const px = ctx.getImageData(Math.round(200 * scale), Math.round(58 * scale), 1, 1).data
+      return { r: px[0], g: px[1], b: px[2] }
+    } catch (err) {
+      return { error: String(err && err.message) }
+    }
+  })
+  check(
+    '分组头染上底色（蓝灰底）',
+    !groupTint.error && groupTint.b > groupTint.r && groupTint.b > 230,
+    JSON.stringify(groupTint),
+  )
+  await page.screenshot({ path: '.harness/spike/ppx/_m122_group.png' })
+
   // 保存：上传的应该是数据真值（3 行，不含「新增记录」占位行）
   await page.click('#boardsSave')
   await new Promise((r) => setTimeout(r, 600))
@@ -353,6 +390,29 @@ try {
   })
   check('保存上传的是数据真值（不含占位行）', saved && saved.rows === 3, JSON.stringify(saved))
   check('保存的行内容与编辑一致', Boolean(saved && saved.names.includes('赵六')), JSON.stringify(saved?.names))
+
+  // M123：自动保存——改完停手 800ms 后应该已经落盘（上面手动保存后 dirty 清了，
+  // 这里再改一格，等自动保存触发）。
+  const p5 = await cellPoint(1, 1)
+  // 单击进编辑（editCellTrigger: ['click']），但第一次单击可能只是选中。
+  // 等编辑器真的出现再打字。
+  await page.mouse.click(p5.x, p5.y)
+  await new Promise((r) => setTimeout(r, 300))
+  const editingAuto = await page.evaluate(() => document.activeElement?.tagName === 'INPUT')
+  if (!editingAuto) await page.mouse.click(p5.x, p5.y)
+  await new Promise((r) => setTimeout(r, 300))
+  await page.keyboard.down('Control')
+  await page.keyboard.press('KeyA')
+  await page.keyboard.up('Control')
+  await page.keyboard.type('自动保存测试')
+  await page.keyboard.press('Enter')
+  await new Promise((r) => setTimeout(r, 1200))
+  const autoSaved = await page.evaluate(() => {
+    const calls = window.__CALLS__.filter((c) => c.method === 'rpa.saveBoard')
+    // p5 = cellPoint(1, 1) 是**第 1 行**（赵六那行），所以查 rows[0]。
+    return { count: calls.length, last: calls.at(-1)?.args?.rows?.[0]?.name }
+  })
+  check('自动保存触发', autoSaved.count >= 2 && autoSaved.last === '自动保存测试', JSON.stringify(autoSaved))
 
   check('全程无脚本错误', errors.length === 0, errors.slice(0, 3).join(' | '))
   await page.screenshot({ path: '.harness/spike/ppx/_vtable_probe.png' })

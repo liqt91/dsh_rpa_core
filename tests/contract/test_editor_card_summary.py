@@ -139,6 +139,39 @@ def test_declared_template_renders_natural_summary_with_tokens(editor):
     ]
 
 
+def test_node_comment_is_visible_and_saved_with_params(editor):
+    cards = _cards(
+        editor,
+        [{
+            "type": "action", "id": "scan", "command": "browser.executeScript",
+            "_comment": "扫描当前已加载帖子并按链接去重",
+            "with": {"script": "return [];"},
+        }],
+    )
+    assert cards["scan"]["label"] == "执行JS脚本"
+    assert cards["scan"]["summary"] == "扫描当前已加载帖子并按链接去重"
+    assert cards["scan"]["summaryTokens"] == [{
+        "kind": "text", "text": cards["scan"]["summary"], "fullText": cards["scan"]["summary"],
+    }]
+    detail = editor.node_detail("workflows/probe/workflow.json", "scan")
+    assert detail["node"]["_comment"] == cards["scan"]["summary"]
+    saved = editor.save_node_params(
+        path="workflows/probe/workflow.json", node_id="scan",
+        params={
+            "script": "return [];", "sessionId": "", "selector": "", "args": "[]",
+            "executionWorld": "MAIN", "timeoutMs": "",
+        },
+        comment="扫描新一批卡片",
+    )
+    assert saved["ok"] is True, saved
+    reopened = editor.open_flow("workflows/probe/workflow.json")
+    assert reopened["cards"][0]["summary"] == "扫描新一批卡片"
+    saved_node = editor.node_detail("workflows/probe/workflow.json", "scan")["node"]
+    assert saved_node["with"]["script"] == "return [];"
+    assert "_comment" not in saved_node["with"], "注释不得混进命令参数"
+    assert saved_node["_comment"] == "扫描新一批卡片"
+
+
 def test_long_template_value_is_truncated_but_keeps_full_text(editor):
     long_text = "长" * 80
     cards = _cards(

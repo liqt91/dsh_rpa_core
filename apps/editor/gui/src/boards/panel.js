@@ -29,6 +29,12 @@
  * - 图片列与新增的**文件列**共用一套逻辑：一格可放多个附件，值存**数组**；
  *   点缩略图看大图（预览层，Esc/点遮罩关），小叉删的是「第几个附件」。
  * - 列宽不再 autoFillWidth 撑满：每列默认 150，表头拖到多少就多少。
+ *
+ * ★ M122（2026-12-04 用户拍板，**推翻 M119b 的两条取向**）：
+ * - 「来源 / 添加时间」回到表格当**默认列**（只读，可在表头抽屉里隐藏）。
+ *   之前的口径是「溯源列只占记录卡」，用户要的是「不写流程也能看见这行哪来的」。
+ * - 分组头不再被冻结的勾选列盖住：`frozenColCount` 从 1 改 0——冻结会让分组标题
+ *   从勾选列右侧才开始画，左边那条竖线正好压在标题上。
  */
 
 /** 列类型 → 画法（cells 里的键名）。没列在这里的走默认文本渲染。 */
@@ -36,7 +42,7 @@ export const BOARD_KIND = {
   text: '',
   number: '',
   boolean: 'check',
-  date: '',
+  date: 'date',
   select: 'tag',
   multiselect: 'multiTag',
   image: 'image',
@@ -102,8 +108,18 @@ export function boardColumns(columns) {
       options: OPTION_TYPES.includes(type) && Array.isArray(col.options) ? [...col.options] : [],
     }
   })
-  // 溯源字段（_source / _at）不进表格：它们不是业务字段，占两列宽会把表格撑成
-  // 「数据台账」的样子。信息不丢——记录卡底部本来就有「来源 · 写入时间」。
+  // ★ M122：溯源字段（来源 / 添加时间）回到表格当**默认列**，跟在业务列后面。
+  // 只读、给较窄的默认宽；用户嫌占地方就在表头抽屉里关掉（走 view.hidden，不动数据）。
+  out.push(
+    {
+      key: '_source', label: '来源', type: 'text', kind: '', system: true,
+      width: 110, minWidth: 80, align: 'left', editable: false, options: [],
+    },
+    {
+      key: '_at', label: '添加时间', type: 'date', kind: 'date', system: true,
+      width: 160, minWidth: 130, align: 'left', editable: false, options: [],
+    },
+  )
   return out
 }
 
@@ -269,6 +285,16 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
   let renderedGroupBy = ''
   let revision = null
   let dirty = false
+
+  /* ---------------- 自动保存 + 撤销/重做（M123-S2） ---------------- */
+  // 自动保存：改完停手 800ms 落盘。不是每敲一个字都存——那样撤销栈会疯狂写盘。
+  let autoSaveTimer = null
+  const AUTO_SAVE_DELAY = 800
+  // 撤销栈：每条记录是一次「可回退的操作」（改格子/增删行/附件增删）。
+  // 只存本地编辑；切换板子/刷新时清空。已落盘的也算——撤销到任意一点都会再自动存回去。
+  const undoStack = []
+  const redoStack = []
+  const UNDO_LIMIT = 200 // 上限防内存膨胀，够用了
   // 批量操作认集合：只有单行场景（打开记录卡）才用 selectedId。
   let selectedId = null
   const selectedIds = new Set()
@@ -276,7 +302,7 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
   // S4：视图是 board.views 里的共享资产，不是浏览器本地偏好。
   let views = []
   let activeViewId = ''
-  let view = { filter: '', groupBy: '', hidden: [], sort: [] }
+  let view = { filter: '', groupBy: null, hidden: [], sort: [] }
   let columnDefs = []
   let columnList = [] // boardColumns() 的中性描述（不含渲染器）
   let detailRowId = null
@@ -307,9 +333,11 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       id: source.id || '',
       name: source.name || '全部',
       filter: source.filter || '',
-      groupBy: source.groupBy || '',
+      groupBy: source.groupBy || null,
       hidden: [...(source.hidden || [])],
       sort: (source.sort || []).map((item) => ({ ...item })),
+      // 列宽（M122）：系统列（来源/添加时间）的宽度只能存在这里，因为它们不在 board.columns。
+      widths: { ...(source.widths || {}) },
     }
   }
 
@@ -668,7 +696,7 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       const config = {
         field: col.key,
         title: col.label,
-        width: col.width,
+        width: Number(view.widths?.[col.key]) > 0 ? Number(view.widths[col.key]) : col.width,
         minWidth: col.minWidth,
         style: { textAlign: col.align },
         headerStyle: { fontWeight: '500' },
@@ -715,9 +743,30 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       autoFillWidth: false,
       defaultRowHeight: 38,
       defaultHeaderRowHeight: 40,
-      columnResizeMode: 'all',
+      // ★ M122：行号列不许被拖宽（用户说「多选框的格子宽度固定，不能调整」）。
+      // VTable 的 rowSeriesNumber 没有 disableColumnResize，冻结列能挡住 resize；
+      // 但分组标题会被冻结列压住，所以只在**不分组**时冻结（见下）。
+      // 非分组：冻结行号列，宽度固定 46。分组：不冻结（分组标题要铺满整行）。
+      frozenColCount: view.groupBy ? 0 : 1,
+      // ★ M123：Excel 手感。单击即编辑（不再双击），方向键/Tab/Enter 导航，填充柄，文本粘贴。
       // 只读（截断）时不给编辑触发：控件层面就堵死，不靠每个格子自己判断。
-      editCellTrigger: locked ? [] : ['doubleclick', 'keydown'],
+      editCellTrigger: locked ? [] : ['click', 'keydown'],
+      // 键盘导航（Excel 的核心手感）
+      keyboardOptions: locked
+        ? {}
+        : {
+            moveFocusCellOnTab: true, // Tab → 右一格
+            editCellOnEnter: true, // Enter 进编辑
+            moveFocusCellOnEnter: true, // 编辑完 Enter → 下一行
+            moveEditCellOnArrowKeys: true, // 编辑中方向键跳格
+            moveSelectedCellOnArrowKeys: true, // 非编辑时方向键移动选中格
+            selectAllOnCtrlA: true, // Ctrl+A 全选
+            copySelected: true, // Ctrl+C 复制
+            pasteValueToCell: true, // Ctrl+V 粘贴文本（附件列的粘贴走我们自己的 paste 事件）
+            showCopyCellBorder: true, // 复制后显示蚂蚁线
+          },
+      // 填充柄：拖右下角批量填充（Excel 的招牌动作）
+      excelOptions: locked ? {} : { fillHandle: true },
       rowSeriesNumber: {
         title: '',
         width: 46,
@@ -725,12 +774,17 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
         cellType: locked ? 'text' : 'checkbox',
         headerType: locked ? 'text' : 'checkbox',
       },
-      frozenColCount: 1,
+      // 分组头（M122）：底色 + 加粗，让「分组」和「数据行」一眼分得开。
+      // ★ `groupTitleStyle` 是 **theme** 的属性（vtable ts-types/theme.d.ts），
+      // 不是顶层 option——写在顶层会被静默忽略，分组行照样和普通行长一样。
       theme: kit.themes.DEFAULT.extends({
         scrollStyle: { barToSide: true, visible: 'always' },
         headerStyle: { color: '#646a73', fontSize: 13, bgColor: '#f8f9fb', borderColor: '#e5e8ef' },
         bodyStyle: { color: '#1f2329', fontSize: 13, borderColor: '#eef0f4' },
         selectionStyle: { bgColor: 'rgba(51,112,255,0.08)', borderColor: '#3370ff', borderLineWidth: 2 },
+        groupTitleStyle: view.groupBy
+          ? { fontSize: 13, fontWeight: 600, color: '#1d4ed8', bgColor: '#eef3ff' }
+          : undefined,
       }),
       menu: {
         contextMenuItems: [
@@ -929,7 +983,26 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       if (next === '' || next == null) next = ''
       else if (!Number.isNaN(Number(next))) next = Number(next)
     }
+    const prev = target[key]
     target[key] = next
+    // ★ 面板 rows 与表格投影行是**两份对象**（projectRows 每次浅拷贝）。
+    // 只写 rows 的话，重建表格（比如保存表头后）时投影行会被旧值顶掉——
+    // 「改了格子 → 改表头 → 刚才的编辑没了」。
+    // 同步写回投影行，让两边始终一致。
+    if (record && !record.__add) record[key] = next
+    // 撤销栈：改格子是最常见的操作，必须能回退。
+    if (prev !== next) {
+      pushUndo(
+        () => {
+          target[key] = prev
+          refreshRecords()
+        },
+        () => {
+          target[key] = next
+          refreshRecords()
+        },
+      )
+    }
     markDirty()
   }
 
@@ -989,8 +1062,21 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
     if (!names.length || index < 0 || index >= names.length) return
     const go = document.defaultView?.confirm?.(`删除这个附件？（${originalName(key, names[index])}）`)
     if (go === false) return
-    target[key] = names.filter((_, i) => i !== index)
+    const prev = names.slice()
+    const next = names.filter((_, i) => i !== index)
+    target[key] = next
     refreshRecords()
+    // 撤销：把删掉的那张放回去
+    pushUndo(
+      () => {
+        target[key] = prev
+        refreshRecords()
+      },
+      () => {
+        target[key] = next
+        refreshRecords()
+      },
+    )
     markDirty()
     onStatus?.('附件已删除')
   }
@@ -1070,8 +1156,20 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
           if (image) assetImages.set(res.name, image)
         }
       }
+      const prev = attachmentNames(target[cell.key])
       target[cell.key] = list
       refreshRecords()
+      // 撤销：把刚加的附件拿掉
+      pushUndo(
+        () => {
+          target[cell.key] = prev
+          refreshRecords()
+        },
+        () => {
+          target[cell.key] = list
+          refreshRecords()
+        },
+      )
       markDirty()
       onStatus?.(`已添加 ${added} 个附件`)
     } catch (err) {
@@ -1216,9 +1314,19 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
   /** 拖完列宽落盘。宽度是列声明的一部分，不存就会「拖了个寂寞」。 */
   function applyColumnWidth(key, width) {
     if (!activeId || busy || locked) return
+    const col = columnList.find((item) => item.key === key)
+    if (!col) return
+    if (Number(col.width) === width) return
+    // 系统列（来源/添加时间）不在 board.columns 里：它们是「每块板都有的默认列」，
+    // 宽度存进**视图**（view.widths），与 hidden 同处——后端 columns 不接受 `_` 前缀键。
+    if (col.system) {
+      const widths = { ...(view.widths || {}), [key]: width }
+      view.widths = widths
+      persistViews()
+      return
+    }
     const index = columnDefs.findIndex((item) => item.key === key)
     if (index < 0) return
-    if (Number(columnDefs[index].width) === width) return
     const next = columnDefs.map((item, i) => (i === index ? { ...item, width } : { ...item }))
     // 拖拽事件里重建表格（释放 canvas）容易踩到控件半死状态，挪到下一拍。
     setTimeout(() => saveSchema(next, '列宽已保存'), 0)
@@ -1242,7 +1350,9 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
   }
 
   function clearView() {
-    view = { ...copyView(view), filter: '', groupBy: '', hidden: [], sort: [] }
+    // ★ groupBy 清空要用 null，不是空串：后端 `_validate_views` 只认 `null` 或已知列名，
+    // 空串会报 `groupBy references unknown column ''`（用户点「清除视图」就撞这个）。
+    view = { ...copyView(view), filter: '', groupBy: null, hidden: [], sort: [] }
     syncCurrentView()
     renderViewControls()
     renderTable()
@@ -1324,22 +1434,22 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
    */
   function openFieldEditor(key = null, afterKey = null) {
     if (locked || busy) return
-    if (dirty) {
-      error = '先保存当前行的修改，再改表头'
-      renderNote()
-      return
-    }
+    // ★ M122 修订：不再因为「有未保存的行」就拦表头编辑。
+    // 行数据与列定义是两个 revision 域（saveBoard / saveBoardSchema 分开），
+    // 改表头不会丢行编辑——保存表头后本地未保存的行照样留着（见 saveSchema）。
+    // 之前那句「先保存当前行的修改」是为了省冲突判断写的，代价是贴完图就再也改不了表头。
     renderFieldDrawer(key, afterKey)
   }
 
+  let fieldDrawerKey = null
   function renderFieldDrawer(key, afterKey) {
     const box = el.boardsField
     if (!box) return
+    fieldDrawerKey = key
     const existing = columnList.find((item) => item.key === key)
     const isNew = !existing
     box.hidden = false
     box.replaceChildren()
-
     const head = mk('div', 'boardsDetailHead')
     head.append(mk('span', 'boardsDetailTitle', '表头字段编辑'))
     const close = mk('button', 'boardsDetailClose', '关闭')
@@ -1360,6 +1470,30 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       if (view.hidden.includes(col.key)) item.classList.add('hidden')
       if (col.key === key) item.classList.add('active')
       item.addEventListener('click', () => renderFieldDrawer(col.key, null))
+      // 上移/下移：调的是 board.columns 的顺序（系统列固定在最后，不参与排序）。
+      // 系统列没有这两个按钮——它们永远排在业务列后面。
+      if (!col.system) {
+        const idx = columnDefs.findIndex((c) => c.key === col.key)
+        const move = (dir) => {
+          const next = [...columnDefs]
+          const [item] = next.splice(idx, 1)
+          next.splice(idx + dir, 0, item)
+          void saveSchema(next, '列顺序已保存')
+        }
+        const up = mk('span', 'boardsFieldMove', '▲')
+        up.title = '上移一列'
+        up.addEventListener('click', (event) => {
+          event.stopPropagation()
+          if (idx > 0) move(-1)
+        })
+        const down = mk('span', 'boardsFieldMove', '▼')
+        down.title = '下移一列'
+        down.addEventListener('click', (event) => {
+          event.stopPropagation()
+          if (idx < columnDefs.length - 1) move(1)
+        })
+        item.append(up, down)
+      }
       const eye = mk('span', 'boardsFieldEye', view.hidden.includes(col.key) ? '隐藏' : '显示')
       eye.title = view.hidden.includes(col.key) ? '点一下重新显示' : '点一下隐藏这一列'
       eye.addEventListener('click', (event) => {
@@ -1379,6 +1513,20 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
 
     const section = mk('div', 'boardsFieldSection')
     box.append(section)
+    // 系统列（来源/添加时间）：只读。改名/改类型/删除都没有意义——它们是每块板
+    // 自带的元信息，动它们只会把「这行哪来的」弄丢。要嫌占地方，用上面的显隐开关。
+    if (existing?.system) {
+      section.append(mk('h3', '', existing.label))
+      section.append(
+        mk(
+          'p',
+          'boardsFieldHint',
+          '这是系统自带的默认列：每行都有，记录「这行数据哪来的 / 什么时候加的」。只读，'
+            + '可在上面的列表里用「显示 / 隐藏」控制它出不出现在表格里。',
+        ),
+      )
+      return
+    }
     const source = existing || { label: '', type: 'text' }
 
     function line(label, control) {
@@ -1474,6 +1622,8 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
 
   async function saveSchema(columns, note = '表头已保存') {
     if (!activeId || busy || locked) return
+    // 记住抽屉里当前选中的字段：保存后重开抽屉要停回同一格。
+    const keepKey = fieldDrawerKey
     error = ''
     busy = true
     renderNote()
@@ -1499,7 +1649,9 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       view = copyView(active || view)
       renderViewControls()
       renderTable()
-      closeFieldEditor()
+      // ★ 抽屉不关：用户调列顺序/改列名后通常还要接着调下一个，关掉会打断节奏。
+      // 重新打开并停在刚才那个字段上（列顺序变了，但 key 没变）。
+      renderFieldDrawer(keepKey, null)
       onStatus?.(`${note || '表头已保存'} · r${revision}`)
     } catch (err) {
       error = `${err?.code || '字段保存失败'}：${String(err?.message || err)}`
@@ -1612,11 +1764,25 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
 
   function deleteRowById(rowId) {
     if (busy || locked || !rowId) return
+    const index = rows.findIndex((row) => row._id === rowId)
+    if (index < 0) return
+    const removed = rows[index]
     rows = rows.filter((row) => row._id !== rowId)
     selectedIds.delete(rowId)
     if (selectedId === rowId) selectedId = null
     if (detailRowId === rowId) closeDetail()
     refreshRecords()
+    // 撤销：把删掉的行放回原位置
+    pushUndo(
+      () => {
+        rows.splice(index, 0, removed)
+        refreshRecords()
+      },
+      () => {
+        rows = rows.filter((row) => row._id !== rowId)
+        refreshRecords()
+      },
+    )
     markDirty()
   }
 
@@ -1710,6 +1876,36 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
     if (locked) return
     dirty = true
     renderDirty()
+    // 自动保存：改完停手 800ms 落盘。busy（正在存）时不重复排。
+    if (autoSaveTimer) clearTimeout(autoSaveTimer)
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null
+      if (dirty && !busy && !locked && activeId) void save()
+    }, AUTO_SAVE_DELAY)
+  }
+
+  /** 压一条撤销记录。op 是「怎么回退」的函数，redo 是「怎么重做」的函数。 */
+  function pushUndo(undo, redo) {
+    undoStack.push({ undo, redo })
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift()
+    redoStack.length = 0 // 新操作清空重做栈（Excel 也这样）
+  }
+
+  function undo() {
+    if (!undoStack.length || busy || locked) return
+    const entry = undoStack.pop()
+    redoStack.push(entry)
+    entry.undo()
+    // 撤销也是一次修改：标脏 + 自动保存
+    markDirty()
+  }
+
+  function redo() {
+    if (!redoStack.length || busy || locked) return
+    const entry = redoStack.pop()
+    undoStack.push(entry)
+    entry.redo()
+    markDirty()
   }
 
   function apply(res) {
@@ -1737,7 +1933,7 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
     columnList = boardColumns(columnDefs)
     rows = (board.rows || []).map((row) => ({ ...row }))
     views = (board.views || [
-      { id: 'all', name: '全部', filter: '', groupBy: '', hidden: [], sort: [] },
+      { id: 'all', name: '全部', filter: '', groupBy: null, hidden: [], sort: [] },
     ]).map((item) => copyView(item))
     activeViewId = board.activeView || (views[0] && views[0].id) || ''
     view = copyView(views.find((item) => item.id === activeViewId) || views[0])
@@ -1775,6 +1971,13 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
       // 晚一步就只能看到占位块（或者靠整表重绘去补）。
       await preloadAssets(res.board)
       apply(res)
+      // 切换板子：撤销栈清空（旧板子的操作不该回退到新板子上）。
+      undoStack.length = 0
+      redoStack.length = 0
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer)
+        autoSaveTimer = null
+      }
     } catch (err) {
       error = `${err?.code || '读取失败'}：${String(err?.message || err)}`
       showEmpty(error)
@@ -1915,6 +2118,17 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
     const row = blankRow()
     rows.push(row)
     refreshRecords()
+    // 撤销：把刚加的行拿掉
+    pushUndo(
+      () => {
+        rows = rows.filter((item) => item._id !== row._id)
+        refreshRecords()
+      },
+      () => {
+        rows.push(row)
+        refreshRecords()
+      },
+    )
     markDirty()
     // 新行排在可见行末尾（新增占位行之前）：滚过去并就地开编辑，否则用户以为点了没反应。
     // 行索引要算上表头层数——VTable 的行号是把表头算进去的。
@@ -1985,6 +2199,16 @@ export function createBoardsPanel({ document, ppx, tableKit, onStatus }) {
   // Esc 关预览层：canvas 里没有焦点概念，键盘只能挂在 document 上。
   document.addEventListener?.('keydown', (event) => {
     if (event?.key === 'Escape' && el.boardsViewer) closeViewer()
+    // Ctrl+Z 撤销 / Ctrl+Y 重做（Excel 的招牌快捷键）。
+    // 只在信息板面板激活时响应，别抢编辑器的。
+    if (!activeId || busy || locked) return
+    if (event?.ctrlKey && event?.key === 'z') {
+      event.preventDefault?.()
+      undo()
+    } else if (event?.ctrlKey && event?.key === 'y') {
+      event.preventDefault?.()
+      redo()
+    }
   })
   renderList()
   renderDirty()

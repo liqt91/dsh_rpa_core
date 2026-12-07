@@ -30,11 +30,11 @@ import re
 import tokenize
 from typing import Any
 
-from rpa_core.model.expr_tags import TAG_PATTERN
+from rpa_core.model.expr_tags import IDENTIFIER, TAG_PATTERN
 
 # 与 resolver._REFERENCE 同形，但**不去锚定整串**：这里要找的是文本里出现的引用，
 # 不是判断「这整串是不是一个引用」。两处口径必须一致，改一处就要改另一处。
-REF_PATTERN = r"\$\{([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\}"
+REF_PATTERN = r"\$\{(" + IDENTIFIER + r"(?:\." + IDENTIFIER + r")*)\}"
 
 _TAG = re.compile(TAG_PATTERN)
 _REF = re.compile(REF_PATTERN)

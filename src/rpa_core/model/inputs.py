@@ -19,10 +19,12 @@ M26 的目标是让这份声明在 GUI 里可增删改。本模块只做**规范
 
 ## 为什么名称规则要比 `_REFERENCE` 更严
 
-编译器解析引用的正则是 `^\\$\\{([A-Za-z_]\\w*(?:\\.[A-Za-z_]\\w*)*)\\}$`，即**点号是路径分隔符**。
+编译器解析引用的正则是 `^\\$\\{([^\\W\\d]\\w*(?:\\.[^\\W\\d]\\w*)*)\\}$`（与
+`model/expr_tags.py` 的 `IDENTIFIER` 同源），即**点号是路径分隔符**。
 所以名字里若含 `.`，`${inputs.a.b}` 会被解析成「inputs 下的 `a`，再取字段 `b`」，
 而声明若叫 `a.b` 则永远匹配不上——**声明与引用两条文法不一致**。因此本模块要求
-**`[A-Za-z_]\\w*`（不含点号）**，比 `Workflow.id` 的 `^[A-Za-z][A-Za-z0-9_.-]*$` 严。
+**Unicode 字母/下划线开头、后接字母数字下划线（不含点号）**，比 `Workflow.id` 的
+`^[A-Za-z][A-Za-z0-9_.-]*$` 严。中文名合法（`中文变量`），数字开头与点号非法。
 这是刻意的：声明名是要被 `${...}` 引用的标识符，不是文件名。
 
 ## 保留名
@@ -39,9 +41,11 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-# 与 compiler._REFERENCE 的标识符段同口径：字母/下划线开头，后接字母数字下划线。
+from rpa_core.model.expr_tags import IDENTIFIER
+
+# 与 compiler._REFERENCE 的标识符段同口径：Unicode 字母/下划线开头，后接字母数字下划线。
 # **不含点号**——点号是引用路径的分隔符，见模块 docstring。
-INPUT_NAME_PATTERN = re.compile(r"^[A-Za-z_]\w*$", re.ASCII)
+INPUT_NAME_PATTERN = re.compile(r"^" + IDENTIFIER + r"$")
 
 # 与 compiler._RESERVED_ALIAS_ROOTS 同口径（内置作用域根名，占用会产生歧义/遮蔽）
 RESERVED_INPUT_NAMES = frozenset({"inputs", "steps", "loop"})
@@ -98,7 +102,7 @@ def validate_input_name(name: str) -> None:
         )
     if not INPUT_NAME_PATTERN.match(name):
         raise InputDeclarationError(
-            f"输入名 {name!r} 不是合法标识符：只允许字母/下划线开头，后接字母数字下划线"
+            f"输入名 {name!r} 不是合法标识符：只允许 Unicode 字母/下划线开头，后接字母数字下划线"
             "（不含点号——点号是 ${...} 引用的路径分隔符）"
         )
     if name in RESERVED_INPUT_NAMES:

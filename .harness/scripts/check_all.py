@@ -149,6 +149,8 @@ PURE_FUNCTION_SCRIPTS = (
     # 数据层存得住不等于页面看得见。切出 renderProducts 真跑一遍，并把 Python
     # Product.to_json 的键与前端 it.<key> 双向对账（任一侧漂移都红）。
     "check_xhs_products_view.mjs",
+    # 弹层/懒加载采集：真正执行 workflow 的脚本（DOM 夹具），而非只查 selector 字符串。
+    "check_xhs_modal_scripts.mjs",
 )
 node = shutil.which("node")
 if node is None:

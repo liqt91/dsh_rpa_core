@@ -54,6 +54,7 @@ VIEW_COMMENTS = "逐条评论：条数、作者、正文都要在展开区里"
 VIEW_RECONCILE = "双向对账：Python 导出的每个字段前端都消费，前端用的每个字段后端都导出"
 VIEW_META = "元验证：字段名漂移时判据本身要能报红"
 VIEW_LEGACY = "老数据兼容：字段缺失不出现 undefined / NaN，也不硬塞空展开区"
+VIEW_MEDIA = "媒体列表：图片/视频数量、地址与封面都要保留并转义"
 
 CASES = [
     dict(
@@ -86,6 +87,17 @@ CASES = [
         # 推理：Python 导出键少两项而前端仍消费 ⇒ 双向对账红；
         # 元验证拿 pythonKeys 与漂移键比对，少键不影响它的结论 ⇒ 不红。
         # 渲染层用的是 payload 假数据，不读 Python ⇒ 其余判据不红。
+        expect={VIEW_RECONCILE},
+    ),
+    dict(
+        id="V4", desc="读侧：媒体地址被丢，只显示计数", target=HTML,
+        old="media.map((m) =>", new="[].map((m) =>",
+        expect={VIEW_MEDIA},
+    ),
+    dict(
+        id="V5", desc="写侧：to_json 丢媒体字段", target=PY,
+        old='            "mediaList": list(self.media_list),\n',
+        new=f"            # {SENTINEL}\n",
         expect={VIEW_RECONCILE},
     ),
 ]

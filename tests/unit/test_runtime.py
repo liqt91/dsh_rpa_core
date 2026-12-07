@@ -219,3 +219,64 @@ def test_orchestrator_var_write_reassignment(tmp_path):
     )
     assert checkpoint["scopes"]["variables"]["webpage1"] == "second"
     assert checkpoint["scopes"]["variables"]["snapshot"] == "second"
+
+
+def test_orchestrator_accepts_chinese_variable_names(tmp_path):
+    """中文变量名要能从 manifest 校验、编译走到运行期，并被 ${} / fx 两种语法读到。
+
+    只放宽 manifest 的 pattern 会让流程存得进、跑不通（或引用不到），所以这里走
+    「定义 → 普通引用 → fx 标签 → 重赋值」整条链，并在 checkpoint 里看最终值。
+    """
+    from pathlib import Path
+
+    from rpa_core.executors.python_worker import PythonWorkerExecutor
+
+    catalog = load_catalog(Path(__file__).resolve().parents[2] / "commands")
+    raw = {
+        "id": "cn-var-runtime",
+        "name": "cn-var-runtime",
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "define",
+                    "command": "data.setVar",
+                    "with": {"varName": "测试变量", "value": "你好"},
+                },
+                {
+                    "type": "action",
+                    "id": "plain",
+                    "command": "data.setVar",
+                    "with": {"varName": "普通结果", "value": "${测试变量}"},
+                },
+                {
+                    "type": "action",
+                    "id": "fx",
+                    "command": "data.setVar",
+                    "with": {"varName": "标签结果", "value": "值=[测试变量]"},
+                    "_exprModes": {"value": "fx"},
+                },
+            ],
+        },
+    }
+    plan = WorkflowCompiler(catalog).compile(Workflow.model_validate(raw), set())
+
+    async def run():
+        runner = Orchestrator(
+            catalog,
+            ExecutorRegistry({"python.worker": PythonWorkerExecutor()}),
+            tmp_path / "runs",
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "succeeded", result.error
+    checkpoint = json.loads(
+        (tmp_path / "runs" / result.run_id / "checkpoint.json").read_text(encoding="utf-8")
+    )
+    variables = checkpoint["scopes"]["variables"]
+    assert variables["测试变量"] == "你好"
+    assert variables["普通结果"] == "你好"
+    assert variables["标签结果"] == "值=你好"

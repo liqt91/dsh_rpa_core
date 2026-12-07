@@ -191,7 +191,7 @@ def test_python_value_is_stringified_for_string_schema_field(tmp_path):
 
 
 def test_non_ascii_bracket_text_is_left_untouched():
-    """变量名必须是 ASCII 标识符；中文方括号文本按普通文本处理，不当作标签。"""
+    """python 模式不解析 fx 标签：方括号文本（含中文）都按普通文本处理。"""
     result = _eval_expression(_invoke({"text": "'值=[不存在]'"}))
     assert result.outputs["values"] == {"text": "值=[不存在]"}
 

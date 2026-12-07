@@ -144,5 +144,24 @@ def test_tag_whole_variable_preserves_native_type():
     assert resolve_tags("[inputs.count][inputs.flag]", scopes) == "5false"
 
 
+def test_chinese_identifier_resolves_in_dollar_and_fx_syntax():
+    """中文变量名在两种引用文法里都必须工作，含子路径与流程输入。"""
+    scopes = {
+        "inputs": {"关键词": "新闻"},
+        "variables": {"测试变量": {"名称": "值"}},
+    }
+    assert resolve("${测试变量.名称}", scopes) == "值"
+    assert resolve("${inputs.关键词}", scopes) == "新闻"
+    assert resolve_tags("结果=[测试变量.名称]", scopes) == "结果=值"
+
+
+def test_numeric_prefixed_name_is_still_not_an_identifier():
+    """放宽到 Unicode 不等于放宽到任意文本：数字开头仍不是变量名。"""
+    scopes = {"variables": {"1变量": "x"}}
+    with pytest.raises(ReferenceError, match="Invalid reference syntax"):
+        resolve("${1变量}", scopes)
+    assert resolve_tags("值=[1变量]", scopes) == "值=[1变量]"
+
+
 def test_resolve_with_modes_without_modes_keeps_legacy_behaviour():
     assert resolve_with_modes({"a": "${inputs.keyword}"}, None, TAG_SCOPES) == {"a": "新闻"}

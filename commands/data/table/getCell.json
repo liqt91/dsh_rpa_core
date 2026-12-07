@@ -16,7 +16,7 @@
       "table": {"type": "string", "default": "default", "description": "数据表格名称（当前固定为 default）。"},
       "row": {"type": "integer", "minimum": 1, "x-fx": true, "description": "目标行号（从 1 开始）。"},
       "column": {"type": "string", "x-fx": true, "description": "目标列名（表格列 label，如「姓名」）。"},
-      "varName": {"type": "string", "pattern": "^[A-Za-z_]\\w*$", "description": "目标变量名，读取到的单元格值写入该变量。", "hidden": true}
+      "varName": {"type": "string", "pattern": "^[^\\W\\d]\\w*$", "description": "目标变量名，读取到的单元格值写入该变量。", "hidden": true}
     },
     "additionalProperties": false
   },

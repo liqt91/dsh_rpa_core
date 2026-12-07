@@ -334,7 +334,27 @@ export function createCells({ createGroup, createRect, createText, createCircle,
     }
   }
 
-  return { tag, multiTag, check, progress, image, file, addRow }
+  /** 日期：ISO 原文 → 本地时区「MM-DD HH:mm」（今年省掉年份，跨年补上）。 */
+  function date({ value, rect }) {
+    const w = rect?.width ?? 150
+    const h = rect?.height ?? 38
+    const raw = String(value ?? '')
+    if (!raw) return { rootContainer: null, renderDefault: true }
+    const d = new Date(raw)
+    if (Number.isNaN(d.getTime())) return { rootContainer: null, renderDefault: true }
+    const now = new Date()
+    const sameYear = d.getFullYear() === now.getFullYear()
+    const mm = String(d.getMonth() + 1).padStart(2, '0')
+    const dd = String(d.getDate()).padStart(2, '0')
+    const hh = String(d.getHours()).padStart(2, '0')
+    const min = String(d.getMinutes()).padStart(2, '0')
+    const text = sameYear ? `${mm}-${dd} ${hh}:${min}` : `${d.getFullYear()}-${mm}-${dd} ${hh}:${min}`
+    const box = group(w, h)
+    box.add(createText({ pickable: false, x: 8, y: h / 2, text, fontSize: 12, fill: '#646a73', textBaseline: 'middle' }))
+    return { rootContainer: box, renderDefault: false }
+  }
+
+  return { tag, multiTag, check, progress, image, file, date, addRow }
 }
 
 /** 表头字段类型图标：14×14 线性图标，颜色可调 */

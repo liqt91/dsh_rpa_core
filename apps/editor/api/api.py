@@ -632,6 +632,9 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
                 "depends": _depends_of(depends, key),
                 "group": group,
                 "hidden": False,
+                # M124-S2：自定义控件（如 board-row-editor）。
+                "customWidget": declared.get("x-custom-widget") or "",
+                "enumSource": declared.get("x-enum-source") or "",
             }
         )
 
@@ -974,14 +977,18 @@ class _Flattener:
                 node.get("elementRefs") or {},
                 node.get("_exprModes") or {},
             )
+            note = str(node.get("_comment") or "").strip()
             emit(
                 kind="action",
                 id=node_id,
                 depth=depth,
                 command=command,
                 label=self.labels.get(command, command),
-                summary=summary,
-                summaryTokens=tokens,
+                comment=note,
+                summary=note or summary,
+                summaryTokens=(
+                    [{"kind": "text", "text": note, "fullText": note}] if note else tokens
+                ),
             )
         elif kind == "return":
             emit(kind="return", id=node_id, depth=depth, command="return", label="返回", summary="")
@@ -1321,6 +1328,7 @@ def save_node_params(
     element_refs: dict[str, str] | None = None,
     expr_modes: dict[str, str] | None = None,
     aliases: dict[str, str] | None = None,
+    comment: str | None = None,
 ) -> dict[str, Any]:
     """把参数表单的**全量**内容写成节点的 `with`。
 
@@ -1493,6 +1501,12 @@ def save_node_params(
             }
 
     node["with"] = {**reserved, **{k: with_map[k] for k in hidden_keys}, **next_with}
+    if comment is not None:
+        note = str(comment).strip()
+        if note:
+            node["_comment"] = note
+        else:
+            node.pop("_comment", None)
     if clean_modes is not None:
         # ★ `_exprModes` 是 **action 节点自己的字段**（`ActionNode.expr_modes`，alias
         # `_exprModes`），与 `with` 平级——不是 `with` 里的键。放错层会立刻编译红：
@@ -5533,6 +5547,17 @@ def studio_notify(kind: str, payload: dict[str, Any] | None = None) -> dict[str,
     body = {"kind": kind, "at": time.time(), "by": "editor", **(payload or {})}
     result = _studio_http("POST", "/events", body)
     return {"ok": True, "notified": bool(result and result.get("ok"))}
+
+
+@api_method("rpa.pickFile")
+def pick_file() -> dict[str, Any]:
+    """弹文件选择对话框，回 {path}。没有对话框环境时回 ok:false 让前端降级。"""
+    try:
+        import tkinter.filedialog as fd
+        path = fd.askopenfilename()
+        return {"ok": True, "path": path or ""}
+    except Exception:
+        return {"ok": False, "error": "当前环境不支持文件选择对话框"}
 
 
 # ---------------------------------------------------------------------------

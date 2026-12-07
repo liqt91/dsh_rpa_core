@@ -276,13 +276,22 @@
           it.comments && `评 ${it.comments}`,
         ].filter(Boolean).join(" · ");
         const comments = Array.isArray(it.commentList) ? it.commentList : [];
+        const images = Array.isArray(it.imageList) ? it.imageList : [];
+        const videos = Array.isArray(it.videoList) ? it.videoList : [];
+        const media = Array.isArray(it.mediaList)
+          ? it.mediaList.filter((m) => typeof m.url === "string" && /^https?:\/\//.test(m.url)) : [];
+        const mediaDetail = media.length
+          ? `<details class="muted" style="margin-top:6px"><summary>媒体：图片 ${images.length} · 视频 ${videos.length}</summary><ul>${
+              media.map((m) => `<li>${esc(m.type === "video" ? "视频" : "图片")}：<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.url)}</a>${m.poster ? `<br>封面：${esc(m.poster)}` : ""}</li>`).join("")
+            }</ul></details>`
+          : "";
         const detail = comments.length
           ? `<details class="muted" style="margin-top:6px"><summary>评论 ${comments.length} 条</summary><ul>${
               comments.map((c) => `<li>${esc(c.author ? c.author + "：" : "")}${esc(c.text)}</li>`).join("")
             }</ul></details>`
           : "";
         return `
-        <tr><td><a href="${esc(it.href)}" target="_blank" rel="noopener">${esc(it.title || it.href)}</a>${detail}</td>
+        <tr><td><a href="${esc(it.href)}" target="_blank" rel="noopener">${esc(it.title || it.href)}</a>${mediaDetail}${detail}</td>
         <td class="muted">${esc(it.text)}</td><td class="muted">${esc(stats)}</td></tr>`;
       }).join("");
       $("#products-body").innerHTML = `<table><thead><tr><th>标题 / 链接</th><th>正文摘要</th><th>互动数据</th></tr></thead><tbody>${rows}</tbody></table>`;

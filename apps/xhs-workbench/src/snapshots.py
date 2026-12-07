@@ -33,6 +33,7 @@ class Product:
 
     老快照只有 href/title/text —— 新增字段全部给默认值，读旧文件不会炸。
     ``comment_list`` 是逐条评论（``{"author","text"}``），由流程滚动评论区采集。
+    ``image_list`` / ``video_list`` 只保存页面媒体元数据，不表示文件已下载。
     """
 
     href: str
@@ -42,6 +43,9 @@ class Product:
     collects: str = ""
     comments: str = ""
     comment_list: list[dict[str, str]] = field(default_factory=list)
+    image_list: list[dict[str, str]] = field(default_factory=list)
+    video_list: list[dict[str, str]] = field(default_factory=list)
+    media_list: list[dict[str, str]] = field(default_factory=list)
 
     @classmethod
     def from_raw(cls, raw: Any) -> Product:
@@ -73,6 +77,9 @@ class Product:
             collects=str(raw.get("collects") or "").strip(),
             comments=str(raw.get("comments") or "").strip(),
             comment_list=_comment_list(raw.get("commentList")),
+            image_list=_media_list(raw.get("imageList"), "image"),
+            video_list=_media_list(raw.get("videoList"), "video"),
+            media_list=_media_list(raw.get("mediaList")),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -84,6 +91,9 @@ class Product:
             "collects": self.collects,
             "comments": self.comments,
             "commentList": list(self.comment_list),
+            "imageList": list(self.image_list),
+            "videoList": list(self.video_list),
+            "mediaList": list(self.media_list),
         }
 
 
@@ -99,6 +109,26 @@ def _comment_list(raw: Any) -> list[dict[str, str]]:
                 rows.append({"author": str(item.get("author") or "").strip(), "text": text})
         elif isinstance(item, str) and item.strip():
             rows.append({"author": "", "text": item.strip()})
+    return rows
+
+
+def _media_list(raw: Any, kind: str = "") -> list[dict[str, str]]:
+    """媒体元数据：非 http(s) 地址与脏项丢弃，保持可序列化、最多 100 条。"""
+    if not isinstance(raw, list):
+        return []
+    rows: list[dict[str, str]] = []
+    for item in raw[:100]:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        media_type = str(item.get("type") or kind).strip()
+        if not url.startswith(("https://", "http://")) or media_type not in {"image", "video"}:
+            continue
+        rows.append({
+            "type": media_type,
+            "url": url,
+            "poster": str(item.get("poster") or "").strip(),
+        })
     return rows
 
 

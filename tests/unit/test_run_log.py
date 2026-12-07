@@ -6,6 +6,7 @@
 
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -16,7 +17,8 @@ import pytest
 from rpa_core.run_log import RunLogger
 
 ROOT = Path(__file__).resolve().parents[2]
-PY = ROOT / ".venv" / "Scripts" / "python.exe"
+# 子解释器默认走项目 venv；启动器受限的本机可显式指定，不改变生产启动路径。
+PY = Path(os.environ.get("RPA_TEST_PYTHON") or ROOT / ".venv" / "Scripts" / "python.exe")
 
 
 def _workflow(tmp_path: Path) -> Path:

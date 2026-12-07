@@ -304,6 +304,8 @@ def test_create_board_has_default_view(tmp_path):
             "groupBy": None,
             "hidden": [],
             "sort": [],
+            # M122：视图多带一个 widths（列宽，含系统列）
+            "widths": {},
         }
     ]
     assert obj["activeView"] == "all"
@@ -530,3 +532,103 @@ def test_asset_name_rejects_bad_extension_and_missing_hash(tmp_path):
             board.validate_asset_name(bad)
     # 非图片后缀也是合法资产名（文件列）
     assert board.validate_asset_name("0123456789abcdef.pdf") == "0123456789abcdef.pdf"
+
+
+# -- M122：系统列与视图里的列宽 ----------------------------------------------
+
+
+def test_view_can_hide_and_sort_system_columns(tmp_path):
+    """来源/添加时间是「每块板都有的默认列」：不在 board.columns，但视图能引用。"""
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"}, source="flowA")
+    views = [
+        {
+            "id": "all",
+            "name": "全部",
+            "filter": "",
+            "groupBy": None,
+            "hidden": ["_at"],
+            "sort": [{"field": "_source", "dir": "asc"}],
+        }
+    ]
+    result = board.save_board_views(tmp_path, "customer", views, "all", base_revision=1)
+    assert result["views"][0]["hidden"] == ["_at"]
+    assert result["views"][0]["widths"] == {}
+
+
+def test_view_widths_for_system_columns(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    views = [dict(board.default_view(), widths={"_source": 200, "name": 180})]
+    result = board.save_board_views(tmp_path, "customer", views, "all", base_revision=0)
+    assert result["views"][0]["widths"] == {"_source": 200, "name": 180}
+
+
+def test_view_widths_reject_unknown_or_bad_values(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    # 未知列的宽度静默丢弃（视图里残留已删列的宽度不该让整板读不出来）
+    views = [dict(board.default_view(), widths={"ghost": 100})]
+    result = board.save_board_views(tmp_path, "customer", views, "all", base_revision=0)
+    assert result["views"][0]["widths"] == {}
+    for bad in [{"name": 0}, {"name": -5}, {"name": "abc"}]:
+        with pytest.raises(board.BoardInputError):
+            board.save_board_views(
+                tmp_path,
+                "customer",
+                [dict(board.default_view(), widths=bad)],
+                "all",
+                base_revision=1,
+            )
+
+
+# -- M124：board.update（修改单元格） ------------------------------------------
+
+
+def test_update_cells_changes_only_specified_columns(tmp_path):
+    """只动指定列，其他列原样保留；系统列（_source/_at）不许被流程改。"""
+    board.create_board(
+        tmp_path,
+        "customer",
+        [{"key": "name", "type": "text"}, {"key": "state", "type": "text"}],
+    )
+    board.append_row(tmp_path, "customer", {"name": "张三", "state": "新客"}, source="flowA")
+    obj = board.load_board(tmp_path, "customer")
+    row_id = obj["rows"][0]["_id"]
+
+    board.update_cells(tmp_path, "customer", row_id, {"state": "老客"}, base_revision=1)
+    updated = board.load_board(tmp_path, "customer")["rows"][0]
+    assert updated["name"] == "张三"
+    assert updated["state"] == "老客"
+    assert updated["_source"] == "flowA"  # 来源没被冲掉
+
+
+def test_update_cells_rejects_unknown_column(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    row_id = board.load_board(tmp_path, "customer")["rows"][0]["_id"]
+    with pytest.raises(board.BoardInputError, match="unknown column"):
+        board.update_cells(tmp_path, "customer", row_id, {"ghost": "x"}, base_revision=1)
+
+
+def test_update_cells_rejects_system_column(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    row_id = board.load_board(tmp_path, "customer")["rows"][0]["_id"]
+    with pytest.raises(board.BoardInputError, match="reserved prefix"):
+        board.update_cells(tmp_path, "customer", row_id, {"_source": "fake"}, base_revision=1)
+
+
+def test_update_cells_missing_row(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    with pytest.raises(board.BoardInputError, match="not found"):
+        board.update_cells(tmp_path, "customer", "r-999", {"name": "x"}, base_revision=0)
+
+
+def test_update_cells_conflict_leaves_file_untouched(tmp_path):
+    board.create_board(tmp_path, "customer", [{"key": "name", "type": "text"}])
+    board.append_row(tmp_path, "customer", {"name": "张三"})
+    row_id = board.load_board(tmp_path, "customer")["rows"][0]["_id"]
+    path = tmp_path / "boards" / "customer.json"
+    before = path.read_bytes()
+    with pytest.raises(board.BoardConflict):
+        board.update_cells(tmp_path, "customer", row_id, {"name": "赵六"}, base_revision=0)
+    assert path.read_bytes() == before

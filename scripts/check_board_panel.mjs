@@ -131,6 +131,10 @@ class El {
   }
   click() { for (const fn of this.handlers.click || []) fn({ type: 'click' }) }
   focus() {}
+  querySelector(sel) {
+    const cls = sel.replace(/^\./, '')
+    return walk(this).find((n) => hasClass(n, cls)) || null
+  }
 }
 function walk(node, out = []) {
   out.push(node)
@@ -169,6 +173,16 @@ class FakeTable {
   on(event, fn) { (this.handlers[event] ||= []).push(fn) }
   emit(event, ...args) {
     for (const fn of this.handlers[event] || []) fn(...args)
+  }
+  /** 真控件的行为：先改内部值，再发 change_cell_value（参数是旧值）。 */
+  setCellValue(col, row, value) {
+    const record = this.getCellOriginRecord(col, row)
+    if (!record) return
+    const field = this.columns[col - 1]?.field
+    if (!field) return
+    const oldValue = record[field]
+    record[field] = value
+    this.emit('change_cell_value', { col, row, rawValue: oldValue, currentValue: oldValue })
   }
   get rowCount() { return this.columnHeaderLevelCount + this.records.length }
   get colCount() { return 1 + this.columns.length }
@@ -278,6 +292,7 @@ function makeContext({ tableKit = true, calls = [], responses = {}, statuses = [
     console,
     Date, Math, JSON, String, Number, Array, Object, Set, Map, Promise, RegExp, Error,
     setTimeout,
+    clearTimeout,
   }
   if (tableKit) {
     sandbox.tableKit = {
@@ -370,10 +385,11 @@ async function bootBoard(options = {}) {
 }
 
 // ---------- 1. 纯函数层 ----------
-check('boardColumns：列声明 → 中性列描述，数字右对齐、图片占位、溯源键不进表格', () => {
+check('boardColumns：列声明 → 中性列描述，末尾固定带「来源 / 添加时间」两个系统列', () => {
   const { run } = makeContext()
   const cols = run('boardColumns')(BOARD.columns)
-  assert(cols.length === 6, `应有 6 列（全是业务列），实际 ${cols.length}`)
+  // 6 业务列 + 2 系统列（M122：用户拍板把溯源字段拿回表格）
+  assert(cols.length === 8, `应有 8 列（6 业务 + 2 系统），实际 ${cols.length}`)
   assert(cols[0].key === 'name' && cols[0].label === '姓名', '首列 key/名称不对')
   assert(cols[0].width === 120, '列宽没透传')
   assert(cols[1].align === 'right', '数字列没右对齐')
@@ -386,11 +402,15 @@ check('boardColumns：列声明 → 中性列描述，数字右对齐、图片�
   assert(cols[0].minWidth === 100, '缺最小可点宽度')
   // 列宽默认 150（用户没拖过的列也有确定宽度，不靠 autoFillWidth 摊）。
   assert(cols[1].width === 150, `默认列宽不对：${cols[1].width}`)
-  // 溯源字段（_source / _at）只进记录卡，不进表格：两列宽会把表格撑成数据台账。
-  assert(
-    !cols.some((col) => String(col.key).startsWith('_')),
-    `表格列里混进了溯源键：${cols.map((col) => col.key).join(',')}`,
-  )
+  // 系统列：只读、跟在业务列后面、有独立默认宽；可在表头抽屉里隐藏。
+  const last = cols.slice(-2)
+  assert(last[0].key === '_source' && last[0].label === '来源', `倒数第二列应是「来源」：${last[0].key}`)
+  assert(last[1].key === '_at' && last[1].label === '添加时间', `末列应是「添加时间」：${last[1].key}`)
+  for (const col of last) {
+    assert(col.system === true, `${col.key} 没标 system（表头抽屉会当成可改名字段的）`)
+    assert(col.editable === false, `${col.key} 不该可编辑`)
+    assert(col.width > 0, `${col.key} 缺默认宽`)
+  }
 })
 
 check('boardColumns：图片列与 editable:false 一律不可编辑，单选/多选都带选项', () => {
@@ -410,8 +430,8 @@ check('boardColumns：图片列与 editable:false 一律不可编辑，单选/�
   assert(!cols[4].editable, 'image 列不该可编辑')
   assert(!cols[5].editable, 'editable:false 的列被开放编辑了')
   assert(JSON.stringify(cols[6].options) === '["p","q"]', '多选列没把 options 带上')
-  // 溯源键不再拼进表格，所以这个声明里有几列就该出几列。
-  assert(cols.length === 7, `表格列应只有声明的 7 列，实际 ${cols.length}`)
+  // 声明几列就出几列，外加固定的两个系统列。
+  assert(cols.length === 9, `表格列应是 7 业务 + 2 系统，实际 ${cols.length}`)
 })
 
 check('autoColumnKey：列名派生存储键，中文保留、重名加序号、标点被吃掉', () => {
@@ -600,7 +620,7 @@ await checkAsync('列表渲染 → 点一行拉 readBoard → 表格拿到投影
   // 投影 = 2 行业务数据 + 底部「+ 新增记录」占位行
   assert(grid.options.records.length === 3, `投影应有 3 行（2 数据 + 占位），实际 ${grid.options.records.length}`)
   assert(grid.options.records[2].__add === true, '末尾没有「+ 新增记录」占位行')
-  assert(grid.columns.length === 6, `表格收到 ${grid.columns.length} 列，应为 6（全是业务列）`)
+  assert(grid.columns.length === 8, `表格收到 ${grid.columns.length} 列，应为 8（6 业务 + 2 系统）`)
   assert(grid.columns[0].field === 'name', '列顺序不对')
   assert(typeof grid.columns[0].customLayout === 'function', '业务列没有自定义画法（标签/勾选框全靠它）')
   assert(Array.isArray(grid.columns[0].headerIcon), '列头没有字段类型图标')
@@ -713,6 +733,28 @@ await checkAsync('默认不分组：打开板子就是平铺，分组只能显�
   // ③ 分组是带文字的独立控件（结构层另有断言），生效态由 .on 表达。
   const field = byId.get('boardsGroupField')
   assert(!hasClass(field, 'on'), '没分组却点亮了分组态')
+  // ④ 不分组时冻结行号列（=勾选列宽度固定、拖不动）
+  assert(grid.options.frozenColCount === 1, `不分组时应冻结行号列：${grid.options.frozenColCount}`)
+  assert(grid.options.rowSeriesNumber.width === 46, '行号列宽度不该变')
+  assert(!grid.options.groupTitleStyle, '没分组时不该给分组头样式')
+  // groupTitleStyle 挂在 **theme** 上（VTable 的 ts-types/theme.d.ts），不是顶层 option。
+  assert(!grid.options.theme?.groupTitleStyle, '没分组时 theme 里不该有分组头样式')
+})
+
+await checkAsync('分组：不冻结勾选列（标题铺满整行），分组头有底色与加粗', async () => {
+  const { byId, FakeTable } = await bootBoard()
+  const group = byId.get('boardsGroupBy')
+  group.value = 'state'
+  group.handlers.change[0]()
+  await flush()
+  const grid = FakeTable.instances.at(-1)
+  assert(grid.options.groupConfig?.groupBy?.[0] === 'state', '分组字段没接上')
+  // 冻结勾选列会把分组标题挤到右侧、左边那条竖线压在标题上——用户报的就是这个。
+  assert(grid.options.frozenColCount === 0, `分组时还冻结勾选列：${grid.options.frozenColCount}`)
+  const style = grid.options.theme?.groupTitleStyle
+  assert(style, '分组头没有专属样式（theme.groupTitleStyle）——分组行和普通行长一样，看不出分了组')
+  assert(style.fontWeight >= 600, '分组头没加粗')
+  assert(style.bgColor && style.bgColor !== '#ffffff', '分组头没底色')
 })
 
 await checkAsync('视图：分组是构造参数，换分组必须重建表格', async () => {
@@ -741,15 +783,22 @@ await checkAsync('编辑表头：抽屉列出全部字段，隐藏列走视图�
   const title = textOf(field).split(' ')[0]
   assert(textOf(field).includes('表头字段编辑'), `抽屉标题不对：${title}`)
   const items = walk(field).filter((node) => hasClass(node, 'boardsFieldItem'))
-  // 抽屉列的是**表里全部字段**：业务列 + 末尾那个「＋ 表头字段」。
-  // 溯源字段（来源/写入时间）不再是表格列，只在记录卡里出现。
-  const expected = BOARD.columns.length + 1
-  assert(items.length === expected, `字段列表应是 ${expected} 项（${BOARD.columns.length} 业务 + 新增），实际 ${items.length}`)
+  // 抽屉列的是**表里全部字段**：业务列 + 来源/添加时间（系统列）+ 末尾「＋ 表头字段」。
+  const expected = BOARD.columns.length + 3
+  assert(items.length === expected, `字段列表应是 ${expected} 项（${BOARD.columns.length} 业务 + 2 系统 + 新增），实际 ${items.length}`)
   assert(items.some((node) => textOf(node).includes('文本')), '字段列表没标出类型')
   assert(textOf(items.at(-1)).includes('表头字段'), `新增入口文案不对：${textOf(items.at(-1))}`)
 
   const eyes = walk(field).filter((node) => hasClass(node, 'boardsFieldEye'))
-  assert(eyes.length === BOARD.columns.length, `每个字段一个显隐开关，实际 ${eyes.length}`)
+  assert(eyes.length === BOARD.columns.length + 2, `每个字段一个显隐开关，实际 ${eyes.length}`)
+  // 系统列可以隐藏（走视图），但不能改名/删除：点进去只见说明文字。
+  const sys = items.find((node) => node.dataset?.fieldKey === '_source')
+  assert(sys, '字段列表里没有「来源」')
+  sys.click()
+  assert(textOf(field).includes('系统自带的默认列'), '系统列没有只读说明')
+  assert(!walk(field).some((n) => n.dataset?.field === 'label'), '系统列还给列名输入框（能改名）')
+  // 回到普通字段，继续验隐藏
+  items[0].click()
   const before = FakeTable.instances.length
   eyes[0].handlers.click[0]({ stopPropagation() {} })
   await flush()
@@ -794,7 +843,8 @@ await checkAsync('编辑表头：只填列名，key 自动派生且保留列宽�
   assert(first.width === 120, `保存时丢了列宽：${JSON.stringify(first)}`)
   assert(rpc[0].args.base_revision === 7, '表头保存没带 base_revision')
   assert(!('rows' in rpc[0].args), '表头 RPC 不该上传 rows')
-  assert(field.hidden === true, '保存成功后抽屉没收起')
+  // M123 追加：保存后抽屉不关（用户可能接着改下一个字段）
+  assert(field.hidden === false, '保存成功后抽屉被关了')
 })
 
 await checkAsync('编辑表头：选项只在单选/多选出现，多选落成数组', async () => {
@@ -928,6 +978,16 @@ await checkAsync('截断：行数超限时标题写明「只显示前 N 行」�
 
   const grid = ctx.FakeTable.instances[0]
   assert(JSON.stringify(grid.options.editCellTrigger) === '[]', '截断的板还开着编辑触发（控件层没堵死）')
+  // M123：非截断的板要开单击编辑 + 键盘导航 + 填充柄 + 文本粘贴
+  const ctx2 = await bootBoard()
+  const live = ctx2.FakeTable.instances[0]
+  assert(live.options.editCellTrigger.includes('click'), '没开单击编辑')
+  assert(live.options.keyboardOptions?.moveFocusCellOnTab === true, 'Tab 导航没开')
+  assert(live.options.keyboardOptions?.editCellOnEnter === true, 'Enter 编辑没开')
+  assert(live.options.keyboardOptions?.moveFocusCellOnEnter === true, 'Enter 下移没开')
+  assert(live.options.keyboardOptions?.moveEditCellOnArrowKeys === true, '方向键跳格没开')
+  assert(live.options.keyboardOptions?.pasteValueToCell === true, '文本粘贴没开')
+  assert(live.options.excelOptions?.fillHandle === true, '填充柄没开')
   assert(grid.options.rowSeriesNumber?.cellType === 'text', '截断的板还给了勾选框（能选中就能删）')
   assert(grid.records.every((row) => !row.__add), '截断的板不该出现「+ 新增记录」占位行')
 })
@@ -1121,6 +1181,169 @@ await checkAsync('列宽：表头拖完就落盘，不靠表单填数字', async
   const col = rpc[0].args.columns.find((item) => item.key === 'age')
   assert(col && col.width === 240, `拖后的宽度没写进列声明：${JSON.stringify(col)}`)
   assert(rpc[0].args.columns.find((item) => item.key === 'name').width === 120, '别的列宽被顺手改了')
+})
+
+await checkAsync('系统列：宽度走视图（view.widths），不进 board.columns', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: {
+      'rpa.saveBoardView': ({ views }) => ({ ok: true, revision: 8, views, activeView: 'all' }),
+    },
+  })
+  const grid = ctx.FakeTable.instances[0]
+  // 来源列 col=7（行号列 1 + 6 业务列 = 7），拖到 200
+  grid.emit('resize_column_end', { col: 7, colWidths: [120, 150, 150, 150, 160, 150, 200, 160] })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const view = calls.find((c) => c.name === 'rpa.saveBoardView')
+  assert(view, '拖系统列宽度没走 saveBoardView')
+  const widths = view.args.views.find((v) => v.id === 'all')?.widths
+  assert(widths?._source === 200, `系统列宽度没进视图：${JSON.stringify(widths)}`)
+  // 后端 columns 不接受 `_` 前缀键，所以绝不能走 saveBoardSchema。
+  assert(!calls.some((c) => c.name === 'rpa.saveBoardSchema'), '系统列宽度走了 saveBoardSchema（后端会拒）')
+})
+
+await checkAsync('表头：有未保存的行也能改表头，保存表头后行编辑不丢', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: {
+      'rpa.saveBoardSchema': ({ columns }) => ({ ok: true, revision: 8, columns, views: BOARD.views }),
+    },
+  })
+  const grid = ctx.FakeTable.instances[0]
+  // 先改一格（未保存）：姓名 张三 → 赵六。用 setCellValue（真控件：先改内部值再发事件）。
+  grid.setCellValue(1, 1, '赵六')
+  assert(ctx.panel.isDirty() === true, '改格子后没标脏')
+  // 这时点「编辑表头」必须能开——行数据和列定义是两个 revision 域
+  ctx.byId.get('boardsFieldNew').handlers.click[0]()
+  const field = ctx.byId.get('boardsField')
+  assert(field.hidden === false, '有未保存的行时表头抽屉被拦了')
+  // 改列名并保存
+  const items = walk(field).filter((node) => hasClass(node, 'boardsFieldItem'))
+  items[0].click()
+  const input = walk(field).find((node) => node.dataset?.field === 'label')
+  input.value = '客户名'
+  const saveBtn = walk(field).find((node) => node.tagName === 'BUTTON' && textOf(node) === '保存')
+  saveBtn.handlers.click[0]()
+  await flush()
+  await flush()
+  assert(calls.some((c) => c.name === 'rpa.saveBoardSchema'), '表头没保存')
+  assert(ctx.panel.rows()[0].name === '赵六', `保存表头把未保存的行编辑冲掉了：${ctx.panel.rows()[0].name}`)
+  assert(ctx.panel.isDirty() === true, '行编辑还在但 dirty 被清了（点保存会什么都不存）')
+  // 重建后的表格（saveSchema 会 renderTable）里，这一格也必须是新值——
+  // 否则用户看到的是「表头改了，格子又变回张三」。
+  const latest = ctx.FakeTable.instances.at(-1)
+  assert(latest !== grid, '保存表头没重建表格')
+  assert(latest.getCellOriginValue(1, 1) === '赵六', `重建后格子里是旧值：${latest.getCellOriginValue(1, 1)}`)
+})
+
+await checkAsync('撤销：改格子 → Ctrl+Z 回退 → Ctrl+Y 重做', async () => {
+  const ctx = await bootBoard()
+  const grid = ctx.FakeTable.instances[0]
+  grid.setCellValue(1, 1, '赵六')
+  assert(ctx.panel.rows()[0].name === '赵六', '改格子没生效')
+  // Ctrl+Z 回退
+  ctx.emitDoc('keydown', { ctrlKey: true, key: 'z', preventDefault() {} })
+  assert(ctx.panel.rows()[0].name === '张三', `撤销没回退：${ctx.panel.rows()[0].name}`)
+  // Ctrl+Y 重做
+  ctx.emitDoc('keydown', { ctrlKey: true, key: 'y', preventDefault() {} })
+  assert(ctx.panel.rows()[0].name === '赵六', `重做没恢复：${ctx.panel.rows()[0].name}`)
+})
+
+await checkAsync('自动保存：改完停手 800ms 自动落盘', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: { 'rpa.saveBoard': { ok: true, rowCount: 2, revision: 8 } },
+  })
+  const grid = ctx.FakeTable.instances[0]
+  grid.setCellValue(1, 1, '赵六')
+  assert(ctx.panel.isDirty() === true, '改完没标脏')
+  // 等自动保存触发（800ms + 余量）
+  await new Promise((resolve) => setTimeout(resolve, 900))
+  const saved = calls.filter((c) => c.name === 'rpa.saveBoard')
+  assert(saved.length === 1, `自动保存没触发：saveBoard 调了 ${saved.length} 次`)
+  assert(saved[0].args.rows[0].name === '赵六', '存的不是新值')
+  assert(ctx.panel.isDirty() === false, '存完还标脏')
+})
+
+await checkAsync('清除视图：groupBy 清空用 null，不报 unknown column', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: { 'rpa.saveBoardView': ({ views }) => ({ ok: true, revision: 8, views, activeView: 'all' }) },
+  })
+  // 先分组，再清除
+  const group = ctx.byId.get('boardsGroupBy')
+  group.value = 'state'
+  group.handlers.change[0]()
+  await flush()
+  ctx.byId.get('boardsClearView').handlers.click[0]()
+  await flush()
+  const saved = calls.find((c) => c.name === 'rpa.saveBoardView')
+  assert(saved, '清除视图没落盘')
+  const all = saved.args.views.find((v) => v.id === 'all')
+  assert(all.groupBy === null, `groupBy 该是 null 不是空串：${JSON.stringify(all.groupBy)}`)
+})
+
+await checkAsync('表头顺序：上移/下移按钮调 board.columns 顺序，系统列不参与', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: {
+      'rpa.saveBoardSchema': ({ columns }) => ({ ok: true, revision: 8, columns, views: BOARD.views }),
+    },
+  })
+  ctx.byId.get('boardsFieldNew').handlers.click[0]()
+  const field = ctx.byId.get('boardsField')
+  const items = walk(field).filter((node) => hasClass(node, 'boardsFieldItem'))
+  // 第一个字段（姓名）有下移按钮，点上移应该没反应（已在最前）
+  const first = items[0]
+  const moves = walk(first).filter((node) => hasClass(node, 'boardsFieldMove'))
+  assert(moves.length === 2, '业务列没有上移/下移按钮')
+  // 点下移：姓名 ↔ 年龄 换位置
+  moves[1].handlers.click[0]({ stopPropagation() {} })
+  await flush()
+  const rpc = calls.find((c) => c.name === 'rpa.saveBoardSchema')
+  assert(rpc, '下移没落盘')
+  assert(rpc.args.columns[0].key === 'age', `下移后第一列不是 age：${rpc.args.columns[0].key}`)
+  assert(rpc.args.columns[1].key === 'name', `下移后第二列不是 name：${rpc.args.columns[1].key}`)
+  // 系统列（来源/添加时间）没有上移/下移按钮
+  const sys = items.find((node) => node.dataset?.fieldKey === '_source')
+  assert(sys, '没有来源列')
+  assert(!walk(sys).some((n) => hasClass(n, 'boardsFieldMove')), '系统列不该有排序按钮')
+})
+
+await checkAsync('日期列：ISO 原文格式化成「MM-DD HH:mm」（本地时区）', async () => {
+  // cells.js 不在判据沙箱里（沙箱只装 panel.js），这里读源码验画法存在。
+  const src = fs.readFileSync(CELLS, 'utf8')
+  assert(src.includes('function date('), 'cells.js 里没有 date 画法')
+  assert(src.includes('getHours') && src.includes('getMinutes'), 'date 画法没取本地时分')
+})
+
+await checkAsync('表头抽屉：调列顺序后抽屉不关，停在同一字段', async () => {
+  const calls = []
+  const ctx = await bootBoard({
+    calls,
+    responses: {
+      'rpa.saveBoardSchema': ({ columns }) => ({ ok: true, revision: 8, columns, views: BOARD.views }),
+    },
+  })
+  ctx.byId.get('boardsFieldNew').handlers.click[0]()
+  const field = ctx.byId.get('boardsField')
+  const items = walk(field).filter((node) => hasClass(node, 'boardsFieldItem'))
+  // 点第二个字段（年龄），再点下移
+  items[1].click()
+  const moves = walk(items[1]).filter((node) => hasClass(node, 'boardsFieldMove'))
+  moves[1].handlers.click[0]({ stopPropagation() {} })
+  await flush()
+  await flush()
+  // 抽屉还开着
+  assert(field.hidden === false, '调列顺序后抽屉关了')
+  // 还停在「年龄」上（现在它是第三列）
+  const active = walk(field).find((node) => hasClass(node, 'boardsFieldItem') && hasClass(node, 'active'))
+  assert(active?.dataset?.fieldKey === 'age', `没停在同一字段：${active?.dataset?.fieldKey}`)
 })
 
 await checkAsync('表头：表格控件缺失时给明确提示，不留白屏', async () => {

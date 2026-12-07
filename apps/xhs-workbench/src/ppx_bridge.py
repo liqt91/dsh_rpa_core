@@ -255,6 +255,8 @@ def _failure(code: str, message: str, request_id: str) -> dict[str, Any]:
 
 def _xhs_methods() -> dict[str, Any]:
     return {
+        # 覆盖原型 bootstrap：只给适配函数单测不算接线，dispatch 才是界面走的路。
+        "rpa.bootstrap": bootstrap_with_xhs_flows,
         "xhs.createFlow": _create_flow,
         "xhs.activeRun": _active_run,
         "xhs.resumableRun": _resumable_run,
@@ -282,7 +284,9 @@ def bootstrap_with_xhs_flows() -> dict[str, Any]:
         for wf in sorted(XHS_WORKFLOWS.glob("*.json"))
     ]
     known = {f["path"] for f in flows}
-    data["flows"] = [f for f in ours if f["path"] not in known] + flows
+    primary = [f for f in ours if f["path"] == "workflows/xhs_product_search.json"]
+    rest = [f for f in ours if f["path"] != "workflows/xhs_product_search.json"]
+    data["flows"] = primary + [f for f in rest if f["path"] not in known] + flows
     return data
 
 

@@ -37,6 +37,9 @@ def test_real_api_loads_and_bootstrap_lists_commands() -> None:
     data = env["data"]
     assert len(data["commands"]) >= 80
     assert data["workspace"].endswith("xhs-workbench")
+    assert data["flows"][0]["path"] == "workflows/xhs_product_search.json", (
+        "实际 RPC 必须走适配函数；直调适配函数绿、dispatch 空列表是断线"
+    )
 
 
 def test_bootstrap_adaptation_puts_xhs_flow_first() -> None:

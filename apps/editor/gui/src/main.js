@@ -591,6 +591,8 @@ let pendingUnbinds = new Set() // 待随「保存参数」一起提交的解除�
 //   反而会让「切到 fx 再切回来」丢掉刚打的字。
 let exprModes = {} // 当前节点 _exprModes 的编辑副本（field → 'fx' | 'python'）
 let savedModes = {} // 打开该节点时的快照，脏判定与撤销都以它为基准
+let nodeComment = '' // 节点级用途注释（_comment），不是 JS 源码，也不是命令参数
+let savedComment = ''
 let exprSlots = {} // field → { text, python }
 let scopeCache = null // 本节点的作用域清单（菜单首次打开时取一次）
 let scopeMenuEl = null // 打开中的变量菜单浮层
@@ -932,7 +934,9 @@ function renderCards() {
       row.append(bp)
     }
     row.append(mk('span', 'no', String(card.no)), mk('span', 'name', card.label))
-    if (card.summaryTokens && card.summaryTokens.length) {
+    if (card.comment) {
+      row.append(mk('span', 'sum nodeCommentText', card.comment))
+    } else if (card.summaryTokens && card.summaryTokens.length) {
       const sum = mk('span', 'sum')
       for (const token of card.summaryTokens) {
         if (token.kind !== 'field') {
@@ -1050,6 +1054,7 @@ function modesDirty() {
 }
 
 function isDirty() {
+  if (nodeComment !== savedComment) return true
   // 「解除引用」不落在任何控件里，得单独算脏，否则保存按钮是灰的、解除白点了。
   if (pendingUnbinds.size) return true
   if (refsDirty()) return true
@@ -1355,7 +1360,19 @@ function buildControl(field) {
   const unbinding = Boolean(boundName && pendingUnbinds.has(field.key))
   const refName = unbinding ? null : boundName
   let control
-  if (refName) {
+  // ★ M124-S2：自定义控件（manifest 里 `x-custom-widget` 声明）。
+  // 目前只有 `board-row-editor`：给 board.append / board.update 的 row/cells 字段用，
+  // 从 RPC 读板子的列，逐字段生成输入（文本/数字/日期/图片路径/剪贴板）。
+  if (field.customWidget === 'board-row-editor') {
+    control = document.createElement('div')
+    control.className = 'boardRowEditor'
+    control.dataset.key = field.key
+    control.dataset.boardField = field.key // 标记这是行映射控件
+    // 异步加载板子的列，回来再渲染
+    setTimeout(() => {
+      renderBoardRowEditor(control, field)
+    }, 0)
+  } else if (refName) {
     control = document.createElement('input')
     control.type = 'hidden'
     control.value = field.valueText
@@ -1378,6 +1395,19 @@ function buildControl(field) {
     bound.append(unbind)
     wrap.append(bound)
     if (pick) wrap.append(pick)
+  } else if (field.enumSource === 'boards') {
+    // M124-S2：动态枚举——从工作区 boards/ 目录读板列表。
+    control = document.createElement('select')
+    addOption(control, '', '（选择信息板）')
+    ppx.call('rpa.listBoards', {}).then((res) => {
+      const boards = res?.boards || []
+      for (const b of boards) {
+        addOption(control, b.id, `${b.title || b.id}（${b.rowCount} 行）`)
+      }
+      control.value = field.set ? String(field.value) : ''
+    }).catch(() => {
+      addOption(control, '', '（读取失败）')
+    })
   } else if (field.enum.length) {
     control = document.createElement('select')
     // 结构字段的 enum（条件操作符）必有值，不给「未设置」——空操作符没有语义
@@ -1624,6 +1654,136 @@ function focusFieldControl(field) {
   return true
 }
 
+/**
+ * 信息板行映射编辑器（M124-S2）：给 board.append / board.update 的 row/cells 字段用。
+ *
+ * 从 RPC 读板子的列，逐字段生成输入：
+ * - 文本/数字/日期：普通输入框
+ * - 图片/文件：路径输入 + 「选文件」按钮 + 「粘贴」按钮（剪贴板）
+ * - 单选/多选：下拉/复选
+ *
+ * 值写回隐藏 input（currentValues() 会收），格式是 {列 key: 值}。
+ */
+function renderBoardRowEditor(container, field) {
+  const boardId = currentValues().board || ''
+  if (!boardId) {
+    container.textContent = '先选一个信息板'
+    return
+  }
+  container.textContent = '加载中…'
+  ppx.call('rpa.readBoard', { board_id: boardId }).then((res) => {
+    if (!res || res.ok === false) {
+      container.textContent = `读取失败：${res?.error || '未知错误'}`
+      return
+    }
+    const columns = res.board?.columns || []
+    container.replaceChildren()
+    const current = field.value && typeof field.value === 'object' ? field.value : {}
+    for (const col of columns) {
+      const row = document.createElement('div')
+      row.className = 'boardRowEditorRow'
+      const label = document.createElement('span')
+      label.className = 'boardRowEditorLabel'
+      label.textContent = col.label || col.key
+      row.append(label)
+      let input
+      if (col.type === 'image' || col.type === 'file') {
+        input = document.createElement('div')
+        input.className = 'boardRowEditorAsset'
+        const pathInput = document.createElement('input')
+        pathInput.type = 'text'
+        pathInput.placeholder = '文件路径或粘贴'
+        pathInput.value = current[col.key] || ''
+        pathInput.dataset.colKey = col.key
+        const pickBtn = document.createElement('button')
+        pickBtn.textContent = '选文件'
+        pickBtn.type = 'button'
+        pickBtn.addEventListener('click', () => {
+          // 调 PPX 的文件选择对话框（如果有的话），没有就提示用户手填路径
+          ppx.call('rpa.pickFile', {}).then((res) => {
+            if (res?.path) {
+              pathInput.value = res.path
+              updateBoardRowValue(container, field, col.key, res.path)
+            }
+          }).catch(() => {
+            pathInput.placeholder = '请手填文件路径'
+          })
+        })
+        const pasteBtn = document.createElement('button')
+        pasteBtn.textContent = '粘贴'
+        pasteBtn.type = 'button'
+        pasteBtn.addEventListener('click', async () => {
+          try {
+            const items = await navigator.clipboard.read()
+            for (const item of items) {
+              for (const type of item.types) {
+                if (type.startsWith('image/') || type === 'application/pdf') {
+                  const blob = await item.getType(type)
+                  const reader = new FileReader()
+                  reader.onload = () => {
+                    pathInput.value = reader.result
+                    updateBoardRowValue(container, field, col.key, reader.result)
+                  }
+                  reader.readAsDataURL(blob)
+                  return
+                }
+              }
+            }
+          } catch {
+            pathInput.placeholder = '剪贴板里没有图片/文件'
+          }
+        })
+        input.append(pathInput, pickBtn, pasteBtn)
+      } else if (col.type === 'boolean') {
+        input = document.createElement('select')
+        input.innerHTML = '<option value="">未设置</option><option value="true">是</option><option value="false">否</option>'
+        input.value = current[col.key] === true ? 'true' : current[col.key] === false ? 'false' : ''
+        input.dataset.colKey = col.key
+      } else if (col.type === 'select' || col.type === 'multiselect') {
+        input = document.createElement('select')
+        input.multiple = col.type === 'multiselect'
+        const opts = col.options || []
+        input.innerHTML = opts.map((o) => `<option value="${o}">${o}</option>`).join('')
+        if (col.type === 'multiselect') {
+          const vals = Array.isArray(current[col.key]) ? current[col.key] : []
+          for (const opt of input.options) opt.selected = vals.includes(opt.value)
+        } else {
+          input.value = current[col.key] || ''
+        }
+        input.dataset.colKey = col.key
+      } else {
+        input = document.createElement('input')
+        input.type = col.type === 'number' ? 'number' : 'text'
+        input.value = current[col.key] ?? ''
+        input.dataset.colKey = col.key
+      }
+      input.addEventListener('change', () => {
+        const value = col.type === 'multiselect'
+          ? Array.from(input.selectedOptions).map((o) => o.value)
+          : col.type === 'boolean'
+            ? (input.value === 'true' ? true : input.value === 'false' ? false : undefined)
+            : input.value
+        updateBoardRowValue(container, field, col.key, value)
+      })
+      row.append(input)
+      container.append(row)
+    }
+  }).catch((err) => {
+    container.textContent = `读取失败：${err.message || err}`
+  })
+}
+
+/** 把行映射的值写回隐藏 input（currentValues() 会收）。 */
+function updateBoardRowValue(container, field, colKey, value) {
+  const hidden = container.querySelector('input[type="hidden"]')
+  if (!hidden) return
+  const current = JSON.parse(hidden.value || '{}')
+  if (value === undefined || value === '') delete current[colKey]
+  else current[colKey] = value
+  hidden.value = JSON.stringify(current)
+  hidden.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
 function renderForm() {
   // 能引用元素的参数集合只在内核定义；异步取一次，回来再重画一次表单。
   // 成功/失败都赋值，避免 RPC 一直失败时每次 renderForm 都发起新请求。
@@ -1645,7 +1805,21 @@ function renderForm() {
   if (formError) el.form.append(mk('div', 'formError', formError))
   if (!selected) {
     el.form.append(mk('div', 'hint', '点击中间卡片查看参数'))
-  } else if (!fields.length && !outputs.length) {
+  } else if (selected.kind === 'action') {
+    const noteRow = mk('div', 'field nodeComment')
+    const noteLabel = mk('label', null, '指令用途注释')
+    noteLabel.htmlFor = 'nodeCommentInput'
+    const noteInput = mk('input', 'nodeCommentInput')
+    noteInput.id = 'nodeCommentInput'
+    noteInput.type = 'text'
+    noteInput.placeholder = '例如：读取当前弹层的标题、正文与媒体'
+    noteInput.title = '显示在指令卡片和失败日志里；不改变脚本或运行参数'
+    noteInput.value = nodeComment
+    noteInput.addEventListener('input', () => { nodeComment = noteInput.value; refreshDirty() })
+    noteRow.append(noteLabel, noteInput)
+    el.form.append(noteRow)
+  }
+  if (selected && selected.kind === 'action' && !fields.length && !outputs.length) {
     el.form.append(
       mk(
         'div',
@@ -1729,6 +1903,8 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
     outputs = res.outputs || []
     resetRefs(res.node && res.node.elementRefs)
     resetExprState(res.node && res.node._exprModes)
+    savedComment = String(res.node?._comment || '')
+    nodeComment = savedComment
     renderForm()
     el.detail.textContent = JSON.stringify(res.node ?? res, null, 2)
   } catch (error) {
@@ -1744,7 +1920,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
 
 async function saveParams() {
   // 只有输出变量、没有参数的节点也要能存（命令可以只产不改）
-  if (!selected || (!fields.length && !outputs.length)) return
+  if (!selected || selected.kind !== 'action') return
   const params = currentValues()
   el.save.disabled = true
   el.revert.disabled = true
@@ -1766,6 +1942,7 @@ async function saveParams() {
           // 输出变量与参数同一次写盘、同一次编译：分两个 RPC 会留下「参数存了、别名
           // 被拒」的半成功状态，用户既不知道文件到哪一步，也没法撤销。
           aliases: currentAliases(),
+          comment: nodeComment.trim(),
         }
     const res = await ppx.call(rpc, {
       path: currentPath,
@@ -1791,6 +1968,8 @@ async function saveParams() {
     // 保存成功后以**落盘值**为新基准：服务端可能撤销了无标签的 fx（modesCleared），
     // 那之后前端还留着旧模式就会显示成「改了但没保存」。
     resetExprState(detail.node && detail.node._exprModes)
+    savedComment = String(detail.node?._comment || '')
+    nodeComment = savedComment
     renderCards()
     renderForm()
     renderCompile(res.compile)
@@ -1839,6 +2018,7 @@ function revertParams() {
   resetRefs(savedRefs)
   // 模式与编辑槽也回到打开节点时的样子：撤销是「回到保存时」，不是「回到上次切换模式」。
   resetExprState(savedModes)
+  nodeComment = savedComment
   renderForm()
 }
 
@@ -3940,8 +4120,12 @@ function eventBody(event) {
       return String(p.message ?? '')
     case 'runPaused':
       return `${p.reason || ''}${p.nodeId ? ` @ ${p.nodeId}` : ''}`
-    case 'runFinished':
-      return p.status === 'succeeded' ? 'succeeded' : `${p.status} · ${p.error?.code || ''} ${p.error?.message || ''}`.trim()
+    case 'runFinished': {
+      if (p.status === 'succeeded') return 'succeeded'
+      const failure = `${p.status} · ${p.error?.code || ''} ${p.error?.message || ''}`.trim()
+      const nodeId = p.error?.details?.nodeId || ''
+      return nodeId ? `${failure} · 失败节点：${nodeLabelOf(nodeId)}` : failure
+    }
     default:
       return ''
   }
@@ -3969,7 +4153,7 @@ function eventClass(event) {
 function nodeLabelOf(nodeId) {
   if (!nodeId) return ''
   const card = cards.find((c) => c.id === nodeId)
-  return card ? `${card.no} ${card.label}` : nodeId
+  return card ? `${card.no} ${card.label}${card.comment ? ` · ${card.comment}` : ''} · ${nodeId}` : nodeId
 }
 
 function eventRow(event) {
@@ -3979,7 +4163,9 @@ function eventRow(event) {
   row.append(mk('span', 'kind', EVENT_KIND[event.type] || event.type))
   // 节点列只在事件真的挂在节点上时出现：runStarted/runFinished 没有 node_id，
   // 留一个空列会让整串日志看起来没对齐
-  if (event.node_id) row.append(mk('span', 'node', nodeLabelOf(event.node_id)))
+  const failureNodeId = event.payload?.error?.details?.nodeId || ''
+  const eventNodeId = event.node_id || failureNodeId
+  if (eventNodeId) row.append(mk('span', 'node', nodeLabelOf(eventNodeId)))
   const body = eventBody(event)
   if (body) {
     const text = mk('span', 'body', body)
@@ -3987,7 +4173,7 @@ function eventRow(event) {
     row.append(text)
   }
   row.title = `${event.type}${event.node_id ? ` · ${event.node_id}` : ''}`
-  const target = event.node_id && cards.find((c) => c.id === event.node_id)
+  const target = eventNodeId && cards.find((c) => c.id === eventNodeId)
   if (target) {
     row.classList.add('clickable')
     row.addEventListener('click', () => selectCard(target))

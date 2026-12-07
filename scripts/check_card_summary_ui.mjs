@@ -235,6 +235,34 @@ const CARD = {
   ],
 }
 
+check('节点注释与失败定位：注释上卡片，runFinished 可点回失败节点', () => {
+  run('cards = []')
+  run(`cards.push(${JSON.stringify({
+    ...CARD, label: '执行JS脚本', command: 'browser.executeScript',
+    comment: '扫描当前已加载帖子并按链接去重', summary: '扫描当前已加载帖子并按链接去重',
+    summaryTokens: [{ kind: 'text', text: '扫描当前已加载帖子并按链接去重' }],
+  })})`)
+  run('renderCards()')
+  const row = nodeById('cards').querySelector('.card')
+  const text = (row?.children || []).map(n => n.textContent || '').join(' ')
+  assert(text.includes('扫描当前已加载帖子'), `注释没有显示在指令卡片：${text}`)
+  const event = {
+    type: 'runFinished', node_id: null,
+    payload: { status: 'failed', error: {
+      code: 'INVALID_INPUT', message: "20 is not of type 'string'",
+      details: { nodeId: 'n1' },
+    } },
+  }
+  const body = run(`eventBody(${JSON.stringify(event)})`)
+  assert(body.includes('失败节点：') && body.includes('n1'), body)
+  const failureRow = run(`eventRow(${JSON.stringify(event)})`)
+  assert(failureRow.classList.contains('clickable'), '失败行不可点击')
+  assert(failureRow.children.some(n => n.textContent.includes('执行JS脚本')), '缺节点名称')
+  assert(failureRow.children.some(n => n.textContent.includes('扫描当前已加载帖子')), '缺用途注释')
+  run(`eventRow(${JSON.stringify(event)}).dispatch('click')`)
+  assert(run('selected?.id') === 'n1', '点击没有定位到失败卡片')
+})
+
 check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文本', () => {
   run('cards = []')
   run(`cards.push(${JSON.stringify(CARD)})`)

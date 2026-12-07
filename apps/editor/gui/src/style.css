@@ -1401,6 +1401,15 @@ select {
 .boardsFieldItem.hidden .boardsFieldName { color: var(--faint); text-decoration: line-through; }
 .boardsFieldEye { margin-left: auto; color: var(--faint); font-size: 11px; }
 .boardsFieldEye:hover { color: var(--info); }
+/* 上移/下移按钮：调列顺序（M123 追加）。给足 24×24 的点击面积，不然按不到。 */
+.boardsFieldMove {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; margin-left: 2px;
+  color: var(--faint); font-size: 13px; cursor: pointer;
+  border-radius: 4px; user-select: none;
+}
+.boardsFieldMove:hover { color: var(--info); background: var(--active); }
+.boardsFieldMove:active { background: var(--line); }
 /* 字段抽屉：先列全部字段（图标 + 名称 + 类型），点开一个再改属性——
    比「一进来就是一个空表单」更像多维表格，也能一眼看到表里有哪些字段。 */
 .boardsFieldList {

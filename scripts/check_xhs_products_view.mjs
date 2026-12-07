@@ -81,6 +81,25 @@ check('逐条评论：条数、作者、正文都要在展开区里', () => {
   assert(out.includes('<details'), '评论没有可展开容器')
 })
 
+check('媒体列表：图片/视频数量、地址与封面都要保留并转义', () => {
+  const out = render({
+    items: [{
+      href: 'https://xhs/1', title: '媒体', text: '正文',
+      imageList: [{ type: 'image', url: 'https://img.test/a.jpg', poster: '' }],
+      videoList: [{ type: 'video', url: 'https://img.test/a.mp4', poster: 'https://img.test/p.jpg?x=<坏>' }],
+      mediaList: [
+        { type: 'image', url: 'https://img.test/a.jpg', poster: '' },
+        { type: 'video', url: 'https://img.test/a.mp4', poster: 'https://img.test/p.jpg?x=<坏>' },
+      ],
+    }],
+  })
+  assert(out.includes('媒体：图片 1 · 视频 1'), '媒体数量没渲染')
+  assert(out.includes('href="https://img.test/a.jpg"'), '图片地址没渲染')
+  assert(out.includes('href="https://img.test/a.mp4"'), '视频地址没渲染')
+  assert(out.includes('封面：'), '视频封面信息没渲染')
+  assert(!out.includes('<坏>') && out.includes('&lt;坏&gt;'), '媒体元数据没转义')
+})
+
 check('老数据兼容：字段缺失不出现 undefined / NaN，也不硬塞空展开区', () => {
   const out = render({ items: [{ href: 'https://xhs/1', title: '旧', text: 't' }] })
   assert(!/undefined|NaN/.test(out), `脏输出：${out}`)
@@ -113,7 +132,7 @@ const frontKeys = new Set([...fnSrc.matchAll(/\bit\.(\w+)\b/g)].map((m) => m[1])
 
 check('双向对账：Python 导出的每个字段前端都消费，前端用的每个字段后端都导出', () => {
   assert(toJsonStart >= 0, 'snapshots.py 里没找到 Product.to_json')
-  assert(pythonKeys.size >= 7, `Python 导出字段太少：${[...pythonKeys]}`)
+  assert(pythonKeys.size >= 10, `Python 导出字段太少：${[...pythonKeys]}`)
   const missingOnFront = [...pythonKeys].filter((k) => !frontKeys.has(k))
   const missingOnBack = [...frontKeys].filter((k) => !pythonKeys.has(k))
   assert(missingOnFront.length === 0, `前端漏渲染：${missingOnFront}`)

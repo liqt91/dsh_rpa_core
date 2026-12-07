@@ -586,6 +586,31 @@
       "id": "board-attachments",
       "title": "信息板附件化（M121）：一格多附件（数组）、新增文件列（同逻辑）、点缩略图弹预览层（Esc 关）、列宽不撑满（默认 150 + 表头拖）",
       "passes": true
+    },
+    {
+      "id": "board-grouping-system-cols",
+      "title": "信息板分组样式 + 勾选列固定宽 + 系统默认列（M122）：分组头蓝灰底加粗且不被勾选列竖线挡、勾选列宽度固定（不分组时冻结）、表格默认带「来源 / 添加时间」系统列（只读可隐藏，宽度走视图）",
+      "passes": true
+    },
+    {
+      "id": "board-excel-autosave-undo",
+      "title": "信息板 Excel 手感 + 自动保存 + 无限撤销（M123）：单击即编辑、方向键/Tab/Enter 导航、填充柄、文本粘贴；改完 800ms 自动落盘，Ctrl+Z/Y 撤销重做（栈上限 200，切板清空）",
+      "passes": true
+    },
+    {
+      "id": "board-commands",
+      "title": "信息板指令增强（M124）：board.append（新增行）与 board.update（修改单元格）分离，update_cells 只动指定列、系统列不许被流程改；行映射控件与选板下拉登记 BACKLOG",
+      "passes": true
+    },
+    {
+      "id": "xhs-modal-lazy-batch",
+      "title": "小红书弹层懒加载分批采集（M125）：当前 DOM 快照 + 规范化链接去重 + 弹层媒体评论 + 有界滚动停止；真实选择器待校准",
+      "passes": true
+    },
+    {
+      "id": "script-comment-and-error-context",
+      "title": "脚本节点注释与错误定位（M126）：中文用途注释上卡片、可编辑保存；运行失败显示并可定位节点；修复 listPosts 数字参数类型",
+      "passes": true
     }
   ]
 }

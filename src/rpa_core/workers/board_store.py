@@ -21,7 +21,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,9 @@ COLUMN_TYPES = frozenset(
 # 只有这两种列带「选项」：选项是列声明的一部分，不是行数据。
 OPTION_TYPES = frozenset({"select", "multiselect"})
 RESERVED_PREFIX = "_"
+# 每块板都有的系统列（M122）：来源 / 添加时间。它们不进 ``board.columns``
+# （那会被当成业务字段、且 `_` 前缀键被拒），但视图可以引用它们。
+SYSTEM_COLUMN_KEYS = frozenset({"_source", "_at"})
 DEFAULT_VIEW_ID = "all"
 VIEW_SORT_DIRS = frozenset({"asc", "desc"})
 
@@ -98,7 +101,9 @@ class BoardConflict(BoardError):
 
 
 def _now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    # 带本地时区偏移：用户看到的「添加时间」应该是本地时间，不是 UTC。
+    # `datetime.now(UTC)` 会写成 `+00:00`，中国用户看到的就是「凌晨 5 点」而不是「下午 1 点」。
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def validate_board_id(board_id: str) -> str:
@@ -226,6 +231,7 @@ def default_view() -> dict[str, Any]:
         "groupBy": None,
         "hidden": [],
         "sort": [],
+        "widths": {},
     }
 
 
@@ -234,10 +240,13 @@ def _validate_views(views: Any, columns: list[dict[str, Any]]) -> list[dict[str,
 
     视图是「看法」，不是第二份数据：它引用未知列时界面会静默什么都不显示，
     比直接报「列不存在」难查得多，所以这里硬拒。
+
+    M122 起系统列（来源 ``_source`` / 添加时间 ``_at``）也合法：它们是「每块板都有
+    的默认列」，不进 ``board.columns``，但视图要能隐藏/排序/按它们分组。
     """
     if not isinstance(views, list) or not views:
         raise BoardInputError("views must be a non-empty list")
-    known = {column["key"] for column in columns}
+    known = {column["key"] for column in columns} | SYSTEM_COLUMN_KEYS
     seen: set[str] = set()
     cleaned: list[dict[str, Any]] = []
     for index, raw in enumerate(views):
@@ -280,6 +289,22 @@ def _validate_views(views: Any, columns: list[dict[str, Any]]) -> list[dict[str,
                     f"view {view_id!r} sort must be {{field: known column, dir: asc|desc}}"
                 )
             clean_sorts.append({"field": field, "dir": direction})
+        # M122：列宽可以挂在视图上（尤其系统列——它们不在 board.columns 里）。
+        # 形状：{ 列 key: 正整数像素 }；只认已声明列（含系统列），别的键丢弃。
+        widths_raw = raw.get("widths")
+        widths: dict[str, int] = {}
+        if widths_raw is not None:
+            if not isinstance(widths_raw, dict):
+                raise BoardInputError(f"view {view_id!r} widths must be an object")
+            for key, value in widths_raw.items():
+                if key not in known:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise BoardInputError(f"view {view_id!r} widths[{key!r}] must be a number")
+                width = int(value)
+                if width <= 0 or width > 4000:
+                    raise BoardInputError(f"view {view_id!r} widths[{key!r}] out of range")
+                widths[str(key)] = width
         cleaned.append(
             {
                 "id": view_id,
@@ -288,6 +313,7 @@ def _validate_views(views: Any, columns: list[dict[str, Any]]) -> list[dict[str,
                 "groupBy": group_by,
                 "hidden": list(dict.fromkeys(hidden)),
                 "sort": clean_sorts,
+                "widths": widths,
             }
         )
     return cleaned
@@ -705,3 +731,55 @@ def asset_data_url(workspace: str | Path, board_id: str, name: str) -> str | Non
         return None
     mime = ASSET_EXT_MIME.get(Path(name).suffix.lstrip("."), ASSET_MIME_OCTET)
     return f"data:{mime};base64," + base64.b64encode(payload).decode("ascii")
+
+
+def update_cells(
+    workspace: str | Path,
+    board_id: str,
+    row_id: str,
+    cells: dict[str, Any],
+    *,
+    base_revision: int | None = None,
+    source: str = "manual",
+) -> dict[str, Any]:
+    """改某一行的几列（界面「修改单元格」指令）；``base_revision`` 不匹配抛 ``BoardConflict``。
+
+    与 `replace_rows` 的区别：只动指定列，其他列原样保留——「改状态」不该把「备注」冲掉。
+    """
+    if not isinstance(row_id, str) or not row_id:
+        raise BoardInputError("row_id must be a non-empty string")
+    if not isinstance(cells, dict) or not cells:
+        raise BoardInputError("cells must be a non-empty object {column: value}")
+    obj = load_board(workspace, board_id)
+    current = _require_revision(obj, base_revision)
+
+    # 系统列（_source/_at）不许被流程改：它们是「这行哪来的」的证据，改了等于毁迹。
+    # 先查系统列再查未知列——否则 _source 会先被「unknown column」拦掉，报错不对。
+    for key in cells:
+        if str(key).startswith(RESERVED_PREFIX):
+            raise BoardInputError(
+                f"cannot modify system column {key!r} (reserved prefix {RESERVED_PREFIX!r})"
+            )
+    known = {column["key"] for column in obj["columns"]}
+    unknown = sorted(str(key) for key in cells if key not in known)
+    if unknown:
+        raise BoardInputError(
+            f"unknown column(s) for board {board_id}: {', '.join(unknown)}"
+        )
+
+    target = None
+    for row in obj["rows"]:
+        if row.get("_id") == row_id:
+            target = row
+            break
+    if target is None:
+        raise BoardInputError(f"row {row_id!r} not found in board {board_id}")
+
+    now = _now_iso()
+    for key, value in cells.items():
+        target[key] = value
+    target["_at"] = now  # 修改时间刷新（添加时间不动）
+    obj["revision"] = current + 1
+    obj["updated_at"] = now
+    save_board(workspace, obj)
+    return {"rowCount": len(obj["rows"]), "revision": obj["revision"]}

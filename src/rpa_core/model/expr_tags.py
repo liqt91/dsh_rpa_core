@@ -17,11 +17,17 @@ from __future__ import annotations
 import re
 from typing import Any
 
-TAG_PATTERN = r"\[([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\]"
-_TAG = re.compile(TAG_PATTERN, re.ASCII)
+# 标识符段的事实源：`\w` 默认按 Unicode 解释（中文/日文等字母可入名），
+# `[^\W\d]` = 字母或下划线、但不能以数字开头；点号留给引用路径分隔符。
+# Python 侧一律从这里派生，别再各自写 `[A-Za-z_]\w*`（改名/校验会分叉）。
+IDENTIFIER = r"[^\W\d]\w*"
+_PATH = IDENTIFIER + r"(?:\." + IDENTIFIER + r")*"
 
-REFERENCE_PATTERN = r"^\$\{([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\}$"
-REFERENCE_RE = re.compile(REFERENCE_PATTERN, re.ASCII)
+TAG_PATTERN = r"\[(" + _PATH + r")\]"
+_TAG = re.compile(TAG_PATTERN)
+
+REFERENCE_PATTERN = r"^\$\{(" + _PATH + r")\}$"
+REFERENCE_RE = re.compile(REFERENCE_PATTERN)
 
 
 def has_tags(value: Any) -> bool:

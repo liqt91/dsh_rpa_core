@@ -22,19 +22,21 @@ INPUT_RE = re.compile(r"\$\{inputs\.([A-Za-z0-9_]+)\}")
 STEP_RE = re.compile(r"\$\{steps\.([A-Za-z0-9_]+)\.outputs\.([A-Za-z0-9_]+)\}")
 BRANCHES = ("children", "then", "else", "catch")
 
-# 结构锚点：33 个 action，删掉任何一步都必须在这里变红。
+# 结构锚点：每个 action 都登记；删掉任何一步都必须在这里变红。
 EXPECTED_ACTIONS = frozenset(
     {
         "openHome", "waitHome", "typeKeyword", "probeSearch", "fallbackNav",
         "waitResults", "waitItems", "probeAiPanel", "closeAiPanel",
         "clickFilter", "sleepFilter", "clickLatest", "sleepLatest",
         "clickOneDay", "sleepReload", "waitReload", "shotResults",
-        "listPosts", "initCollect",
-        "openPost", "waitPost", "grabPost",
+        "initCollect", "initBatchCount", "initStaleBatches",
+        "listPosts", "openPost", "rememberListScroll", "waitPost", "sleepPost", "grabPost",
         "scrollComments1", "sleepComments1",
         "scrollComments2", "sleepComments2",
         "scrollComments3", "sleepComments3",
-        "grabComments", "appendPost",
+        "grabComments", "appendPost", "closePost", "waitClose", "restoreListScroll",
+        "markBatch", "hasFreshPosts", "rememberScroll", "scrollResults",
+        "sleepResults", "probeBatch", "markNoNew",
         "grabItems", "saveRaw", "close",
     }
 )
@@ -113,12 +115,15 @@ def _scripts() -> dict[str, str]:
 def test_inputs_referenced_are_exactly_the_declared_ones() -> None:
     doc = document()
     used: set[str] = set()
-    for node in actions():
-        for value in (node.get("with") or {}).values():
-            if isinstance(value, str):
-                used.update(INPUT_RE.findall(value))
-    assert used == {"keyword", "workspace", "shotPath", "browserType"}
+    for node in nodes():
+        for value in own_strings(node):
+            used.update(INPUT_RE.findall(value))
+    expected = {"keyword", "workspace", "shotPath", "browserType", "maxBatches", "batchSizeText"}
+    assert used == expected
     assert used == set(doc["inputs"])
+    assert isinstance(doc["inputs"]["maxBatches"], int) and doc["inputs"]["maxBatches"] > 0
+    batch_size = doc["inputs"]["batchSizeText"]
+    assert isinstance(batch_size, str) and int(batch_size) > 0
 
 
 def test_step_refs_only_point_to_earlier_actions() -> None:
@@ -134,17 +139,50 @@ def test_step_refs_only_point_to_earlier_actions() -> None:
 
 
 def test_all_execute_scripts_are_function_bodies() -> None:
-    """18 个脚本逐个验形状：任何一个写成 IIFE 都会静默返回 null。"""
+    """逐个验 executeScript 形状：任何一个写成 IIFE 都会静默返回 null。"""
     scripts = _scripts()
     assert len(scripts) >= 15
     for node_id, script in scripts.items():
         assert _script_is_function_body(script), f"{node_id} 的 script 不是函数体"
 
 
+def test_scripts_have_visible_comments_and_batch_arg_is_a_string() -> None:
+    """run-49 实错：args[0] 收到数字 20，manifest 只收 string；卡片还要看得懂用途。"""
+    from jsonschema import Draft202012Validator
+
+    script_nodes = [n for n in actions() if n["command"] == "browser.executeScript"]
+    for node in script_nodes:
+        assert node.get("_comment", "").strip(), f"{node['id']} 缺可见用途注释"
+        assert node["_comment"] not in node["with"], "注释是节点元数据，不是命令参数"
+    scanner = by_id()["listPosts"]
+    assert scanner["_comment"] == "扫描当前已加载帖子，按链接去重并排除已采集项"
+    assert scanner["with"]["args"] == ["${inputs.batchSizeText}"]
+    schema = (WF_DIR.parents[2] / "commands/browser/executeScript.json").read_text(encoding="utf-8")
+    props = json.loads(schema)["input_schema"]["properties"]
+    resolved_args = [document()["inputs"]["batchSizeText"]]
+    Draft202012Validator(props["args"]).validate(resolved_args)
+    assert resolved_args == ["20"]
+
+
 def test_iife_script_shape_is_rejected() -> None:
     """负向对照：旧写法必须被判据挡下，不是恒绿的形状检查。"""
     legacy = "(() => { const nodes = []; return JSON.stringify(nodes); })()"
     assert not _script_is_function_body(legacy)
+
+
+def test_shared_workbench_registration_is_openable() -> None:
+    """通用工作台是另一套目录存储；只在 apps/xhs-workbench 改主流程不会自动出现。"""
+    from rpa_core.flowstore import WorkflowDirStore
+    from rpa_core.runtime.element_refs import element_value_for_key, make_element_reader
+
+    root = WF_DIR.parents[2] / "workflows"
+    store = WorkflowDirStore(root)
+    doc = store.read("xhs-modal-lazy")
+    assert doc["id"] == "xhs-modal-lazy"
+    assert doc["name"] == document()["name"]
+    assert doc["root"] == document()["root"], "通用工作台副本与已验证主流程漂移"
+    reader = make_element_reader(store.directory("xhs-modal-lazy"))
+    assert element_value_for_key(reader("xhs_search_box"), "selector") == "#search-input-in-feeds"
 
 
 def test_element_ref_resolves_to_a_usable_css_selector() -> None:
@@ -166,8 +204,8 @@ def test_single_tab_session_is_used_and_closed() -> None:
     """★ 全程只能有一个 tab：browser.navigate 顶层 schema 不收 sessionId，
 
     在流程中途再调一次 navigate(goto) 会**新开标签页**，之后所有 sessionId
-    就指错 tab（数据抓的是旧页、关的也是旧页）。所以兜底导航与逐帖打开
-    必须走 executeScript 的 location 导航，不能回到 navigate。
+    就指错 tab（数据抓的是旧页、关的也是旧页）。仅首次搜索兜底允许同 tab
+    location 导航；逐帖打开是页面内弹层，绝不写 location.href。
     """
     acts = actions()
     sessions = {
@@ -181,6 +219,8 @@ def test_single_tab_session_is_used_and_closed() -> None:
     assert navigates == ["openHome"], f"中途新开标签页：{navigates}"
     for node_id in ("fallbackNav", "openPost"):
         assert by_id()[node_id]["command"] == "browser.executeScript"
+    assert "location.href" in _scripts()["fallbackNav"]
+    assert not re.search(r"location\.href\s*=", _scripts()["openPost"]), "弹层不能导航"
 
 
 # --- 用户要的七步，逐步钉死 ----------------------------------------------------
@@ -195,8 +235,9 @@ def test_seven_step_pipeline_order() -> None:
         "clickLatest",
         "clickOneDay",
         "waitReload",      # 6 等重新载入
-        "listPosts",       # 7 逐帖
-        "eachPost",        # forEach 本身不是 action，见下面单独判据
+        "eachBatch",       # 7 分批扫描 / 逐帖 / 滚屏
+        "listPosts",
+        "eachPost",
         "grabItems",
         "saveRaw",
     ]
@@ -288,35 +329,104 @@ def test_items_are_waited_for_before_scraping() -> None:
 
 
 def test_each_post_opens_captures_and_scrolls_comments() -> None:
-    """逐帖：打开 → 抓详情 → 滚动评论区三次（每次等加载）→ 逐条抓 → 汇总。"""
+    """逐帖：找当前卡片 → 开弹层 → 抓详情/媒体 → 滚评论区 → 抓评论 → 关弹层。"""
     loop = _controls()["eachPost"]
     assert loop["type"] == "forEach"
-    assert loop["items"] == "${steps.listPosts.outputs.result}"
+    assert loop["items"] == "${steps.listPosts.outputs.result.items}"
     assert loop["item_var"] == "post"
     child_ids = [c["id"] for c in loop["children"] if c["type"] == "action"]
-    assert "openPost" in child_ids and "grabPost" in child_ids
-    assert "grabComments" in child_ids and "appendPost" in child_ids
+    assert child_ids[:5] == ["openPost", "rememberListScroll", "waitPost", "sleepPost", "grabPost"]
+    assert child_ids[-5:] == [
+        "grabComments", "appendPost", "closePost", "waitClose", "restoreListScroll"
+    ]
     scripts = _scripts()
-    assert "${loop.post.href}" in by_id()["openPost"]["with"]["args"]
-    assert ".click()" in scripts["openPost"] and "location.href" in scripts["openPost"]
-    for key in ("likes", "collects", "comments", "commentList"):
+    acts = by_id()
+    assert acts["openPost"]["with"]["args"] == ["${loop.post.href}"]
+    for token in ("querySelectorAll", ".find(", ".scrollIntoView(", ".click()"):
+        assert token in scripts["openPost"]
+    assert not re.search(r"location\.href\s*=", scripts["openPost"]), "弹层不能导航"
+    for forbidden in ("window.open", "__rpa_xhs_processed__"):
+        assert forbidden not in scripts["openPost"], f"打开阶段不得 {forbidden}"
+    for node_id in ("waitPost", "waitClose"):
+        assert acts[node_id]["command"] == "browser.waitFor"
+        assert "#detail-title" in acts[node_id]["with"]["selector"]
+    assert acts["waitPost"]["with"]["state"] == "visible"
+    assert acts["waitClose"]["with"]["state"] == "hidden"
+    for key in (
+        "likes", "collects", "comments", "commentList",
+        "imageList", "videoList", "mediaList", "currentSrc", "poster",
+    ):
         assert key in scripts["grabPost"], f"帖子详情漏抓 {key}"
-    # 评论区要滚 + 等 + 再滚，只有一次滚动抓不到懒加载的评论
+    for token in (
+        "mediaList.push({ type: type, url: url, poster:",
+        "const imageList = mediaList.filter(x => x.type === 'image')",
+        "const videoList = mediaList.filter(x => x.type === 'video')",
+        "imageList: imageList, videoList: videoList, mediaList: mediaList",
+    ):
+        assert token in scripts["grabPost"], f"媒体提取/汇总被断开：{token}"
+    for node_id in ("grabPost", "grabComments"):
+        assert "root.querySelector" in scripts[node_id], "详情读取必须限定在弹层内"
+    # 评论区要滚 + 等 + 再滚，且不能用整页滚动触发下一批结果。
     scrolls = [i for i in child_ids if i.startswith("scrollComments")]
     sleeps = [i for i in child_ids if i.startswith("sleepComments")]
     assert len(scrolls) == 3 and len(sleeps) == 3
     for i in range(3):
+        scroll = scripts[f"scrollComments{i + 1}"]
         assert child_ids.index(f"scrollComments{i + 1}") < child_ids.index(
             f"sleepComments{i + 1}"
         )
+        assert "root.querySelector" in scroll and "box.scrollTop" in scroll
+        assert "window.scrollTo" not in scroll and "document.body.scrollHeight" not in scroll
     assert "comment-item" in scripts["grabComments"]
-    append = by_id()["appendPost"]["with"]["args"]
+    append = acts["appendPost"]["with"]["args"]
     assert append == [
         "${steps.grabPost.outputs.result}",
         "${steps.grabComments.outputs.result}",
         "${loop.post.href}",
     ]
-    assert "sessionStorage.setItem" in scripts["appendPost"]
+    assert "__rpa_xhs_rows__" in scripts["appendPost"]
+    assert "rows.push(post)" in scripts["appendPost"]
+    assert "processed.add(href)" in scripts["appendPost"]
+    assert "__rpa_xhs_processed__" in scripts["appendPost"]
+    for node_id in ("openPost", "grabPost", "grabComments"):
+        assert "processed.add" not in scripts[node_id], "成功保存前不能标记已处理"
+
+
+def test_batches_rescan_dedup_scroll_and_stop() -> None:
+    """外层是有界批次：重新扫当前 DOM，过滤已成功链接，滚屏后无新增可退出。"""
+    controls = _controls()
+    acts = by_id()
+    scripts = _scripts()
+    batch = controls["eachBatch"]
+    assert batch["type"] == "forRange"
+    assert (batch["start"], batch["end"], batch["step"]) == (0, "${inputs.maxBatches}", 1)
+    ids = [c["id"] for c in batch["children"]]
+    assert ids[:2] == ["listPosts", "eachPost"]
+    assert ids[-3:] == ["markBatch", "hasFreshPosts", "needMoreResults"]
+    scanner = scripts["listPosts"]
+    for token in (
+        "querySelectorAll", "new Set()", "new URL(", "u.search = ''", "u.origin + u.pathname",
+        "__rpa_xhs_processed__", "rows.filter"
+    ):
+        assert token in scanner, f"批次扫描缺 {token}"
+    assert "rows.filter(row => !processed.has(row.href)).slice(0, limit)" in scanner
+    assert "return { items: items, loaded:" in scanner
+    more = controls["needMoreResults"]
+    assert more["condition"] == {"op": "eq", "left": "${hasFreshPosts}", "right": False}
+    more_ids = [n["id"] for n in more["then"]]
+    assert more_ids == [
+        "rememberScroll", "scrollResults", "sleepResults", "probeBatch", "markNoNew", "stopAtBottom"
+    ]
+    assert acts["scrollResults"]["command"] == "browser.scroll"
+    assert acts["scrollResults"]["with"]["position"] == "page"
+    assert "fresh" in scripts["probeBatch"] and "__rpa_xhs_processed__" in scripts["probeBatch"]
+    assert acts["markNoNew"]["with"]["varName"] == "staleBatches"
+    assert "result.fresh == 0 else 0" in acts["markNoNew"]["with"]["value"]
+    stop = controls["stopAtBottom"]
+    assert stop["condition"]["left"] == "${staleBatches}"
+    assert stop["condition"]["op"] == "gte" and stop["condition"]["right"] == 3
+    assert [n["id"] for n in stop["then"]] == ["stopBatchLoop"]
+    assert controls["stopBatchLoop"]["type"] == "break"
 
 
 def test_extracted_result_is_actually_persisted() -> None:

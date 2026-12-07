@@ -1,0 +1,526 @@
+{
+  "schema_version": "1.0",
+  "id": "xhs-product-search",
+  "name": "小红书搜索采集（懒加载 + 弹层详情 + 媒体评论）",
+  "inputs": {
+    "keyword": "AI效率工具",
+    "workspace": "run_artifacts/xhs",
+    "shotPath": "run_artifacts/xhs/results.png",
+    "browserType": "chrome",
+    "maxBatches": 5,
+    "batchSizeText": "20"
+  },
+  "root": {
+    "type": "sequence",
+    "id": "root",
+    "children": [
+      {
+        "type": "action",
+        "id": "openHome",
+        "command": "browser.navigate",
+        "with": {
+          "browserType": "${inputs.browserType}",
+          "action": "goto",
+          "url": "https://www.xiaohongshu.com/explore",
+          "timeoutMs": 20000
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitHome",
+        "command": "browser.waitLoad",
+        "with": {"sessionId": "${steps.openHome.outputs.sessionId}", "timeoutMs": 20000}
+      },
+      {
+        "type": "action",
+        "id": "typeKeyword",
+        "command": "browser.input",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "text": "${inputs.keyword}",
+          "mode": "type",
+          "pressEnter": true,
+          "keyIntervalMs": 120,
+          "clickBeforeInput": true,
+          "postDelayMs": 1500
+        },
+        "elementRefs": {"selector": "xhs_search_box"}
+      },
+      {
+        "type": "action",
+        "id": "probeSearch",
+        "_comment": "检查搜索是否生效：URL 已进入搜索结果页或已出现帖子卡片",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const url = location.href; const cards = document.querySelectorAll('section.note-item, a[href*=\"/search_result/\"]').length; const ok = /search_result/.test(url) || (/keyword=/.test(url) && cards > 0); return ok ? '' : '1';",
+          "timeoutMs": 15000
+        }
+      },
+      {
+        "type": "if",
+        "id": "needFallback",
+        "condition": {"op": "truthy", "left": "${steps.probeSearch.outputs.result}"},
+        "then": [
+          {
+            "type": "action",
+            "id": "fallbackNav",
+            "_comment": "回车未生效时，在当前标签页按关键词打开搜索结果页",
+            "command": "browser.executeScript",
+            "with": {
+              "sessionId": "${steps.openHome.outputs.sessionId}",
+              "script": "const kw = __RPA_ARGS__[0] || ''; location.href = 'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent(kw); return 'navigating';",
+              "timeoutMs": 15000,
+              "args": ["${inputs.keyword}"]
+            }
+          }
+        ],
+        "else": []
+      },
+      {
+        "type": "action",
+        "id": "waitResults",
+        "command": "browser.waitLoad",
+        "with": {"sessionId": "${steps.openHome.outputs.sessionId}", "timeoutMs": 20000}
+      },
+      {
+        "type": "action",
+        "id": "waitItems",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "selector": "section.note-item, a[href*=\"/search_result/\"]",
+          "state": "attached",
+          "timeoutMs": 20000
+        }
+      },
+      {
+        "type": "action",
+        "id": "probeAiPanel",
+        "_comment": "检测是否出现点点 AI 搜索提示框，决定是否关闭",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const nodes = Array.from(document.querySelectorAll('div,section,aside')); const hit = nodes.filter(n => /点点|问问点点|AI搜索|AI 搜索/i.test((n.innerText || '').slice(0, 300))) .filter(n => n.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]')).length; return hit ? '1' : '';",
+          "timeoutMs": 15000
+        }
+      },
+      {
+        "type": "if",
+        "id": "hasAiPanel",
+        "condition": {"op": "truthy", "left": "${steps.probeAiPanel.outputs.result}"},
+        "then": [
+          {
+            "type": "action",
+            "id": "closeAiPanel",
+            "_comment": "关闭点点 AI 搜索提示框，避免遮挡结果列表",
+            "command": "browser.executeScript",
+            "with": {
+              "sessionId": "${steps.openHome.outputs.sessionId}",
+              "script": "const nodes = Array.from(document.querySelectorAll('div,section,aside')); const panels = nodes.filter(n => /点点|问问点点|AI搜索|AI 搜索/i.test((n.innerText || '').slice(0, 300))) .filter(n => n.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]')); if (!panels.length) return ''; const panel = panels.sort((a, b) => a.innerText.length - b.innerText.length)[0]; const btn = panel.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]'); (btn.closest('button') || btn).click(); return 'closed';",
+              "timeoutMs": 15000
+            }
+          }
+        ],
+        "else": []
+      },
+      {
+        "type": "action",
+        "id": "clickFilter",
+        "_comment": "点击“筛选”，展开结果筛选面板",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const want = (__RPA_ARGS__[0] || '').trim(); const all = Array.from(document.querySelectorAll('button,[role=\"button\"],a,span,div,li')); const hits = all.filter(n => (n.innerText || '').trim() === want && n.getClientRects().length); if (!hits.length) return ''; const target = hits.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0]; target.click(); return 'clicked';",
+          "timeoutMs": 15000,
+          "args": ["筛选"]
+        }
+      },
+      {
+        "type": "action",
+        "id": "sleepFilter",
+        "command": "workflow.sleep",
+        "with": {"seconds": 1}
+      },
+      {
+        "type": "action",
+        "id": "clickLatest",
+        "_comment": "在筛选面板选择“最新”排序",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const want = (__RPA_ARGS__[0] || '').trim(); const all = Array.from(document.querySelectorAll('button,[role=\"button\"],a,span,div,li')); const hits = all.filter(n => (n.innerText || '').trim() === want && n.getClientRects().length); if (!hits.length) return ''; const target = hits.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0]; target.click(); return 'clicked';",
+          "timeoutMs": 15000,
+          "args": ["最新"]
+        }
+      },
+      {
+        "type": "action",
+        "id": "sleepLatest",
+        "command": "workflow.sleep",
+        "with": {"seconds": 1}
+      },
+      {
+        "type": "action",
+        "id": "clickOneDay",
+        "_comment": "在筛选面板选择“一天内”，缩小结果范围",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const want = (__RPA_ARGS__[0] || '').trim(); const all = Array.from(document.querySelectorAll('button,[role=\"button\"],a,span,div,li')); const hits = all.filter(n => (n.innerText || '').trim() === want && n.getClientRects().length); if (!hits.length) return ''; const target = hits.sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)[0]; target.click(); return 'clicked';",
+          "timeoutMs": 15000,
+          "args": ["一天内"]
+        }
+      },
+      {
+        "type": "action",
+        "id": "sleepReload",
+        "command": "workflow.sleep",
+        "with": {"seconds": 2}
+      },
+      {
+        "type": "action",
+        "id": "waitReload",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "selector": "section.note-item",
+          "state": "attached",
+          "timeoutMs": 20000
+        }
+      },
+      {
+        "type": "action",
+        "id": "shotResults",
+        "command": "browser.screenshot",
+        "with": {"sessionId": "${steps.openHome.outputs.sessionId}", "savePath": "${inputs.shotPath}"}
+      },
+      {
+        "type": "action",
+        "id": "initCollect",
+        "_comment": "初始化本次采集的结果数组与已处理帖子集合",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "sessionStorage.setItem('__rpa_xhs_rows__', '[]'); sessionStorage.setItem('__rpa_xhs_processed__', '[]'); return 'ready';",
+          "timeoutMs": 15000
+        }
+      },
+      {
+        "type": "action",
+        "id": "initBatchCount",
+        "command": "data.setVar",
+        "with": {"varName": "batchCount", "varType": "number", "value": 0}
+      },
+      {
+        "type": "action",
+        "id": "initStaleBatches",
+        "command": "data.setVar",
+        "with": {"varName": "staleBatches", "varType": "number", "value": 0}
+      },
+      {
+        "type": "forRange",
+        "id": "eachBatch",
+        "start": 0,
+        "end": "${inputs.maxBatches}",
+        "step": 1,
+        "item_var": "batch",
+        "children": [
+          {
+            "type": "action",
+            "id": "listPosts",
+            "_comment": "扫描当前已加载帖子，按链接去重并排除已采集项",
+            "command": "browser.executeScript",
+            "with": {
+              "sessionId": "${steps.openHome.outputs.sessionId}",
+              "script": "const limit = Math.max(1, Number(__RPA_ARGS__[0]) || 20); const normalize = raw => { let u; try { u = new URL(raw || '', location.href); } catch (e) { return ''; } if (!/^https?:$/.test(u.protocol) || !/(^|\\.)xiaohongshu\\.com$/.test(u.hostname) || !/^\\/(explore|search_result)\\/[0-9a-f]+/i.test(u.pathname)) return ''; u.search = ''; u.hash = ''; return u.origin + u.pathname; }; const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); const seen = new Set(); const rows = []; document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]').forEach(a => { const href = normalize(a.getAttribute('href')); if (!href || seen.has(href)) return; const card = a.closest('section.note-item, .note-item, [data-note-id], [data-id]') || a; if (a.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')) return; seen.add(href); const label = card.querySelector('.title, [class*=\"title\"], span'); const image = card.querySelector('img'); const cover = image ? (image.currentSrc || image.src || image.getAttribute('src') || '') : ''; rows.push({ href: href, title: (((label && label.innerText) || a.innerText || '').trim()).slice(0, 200), cover: cover }); }); const items = rows.filter(row => !processed.has(row.href)).slice(0, limit); return { items: items, loaded: rows.length, fresh: items.length, processed: processed.size };",
+              "args": ["${inputs.batchSizeText}"],
+              "timeoutMs": 15000
+            }
+          },
+          {
+            "type": "forEach",
+            "id": "eachPost",
+            "items": "${steps.listPosts.outputs.result.items}",
+            "item_var": "post",
+            "children": [
+              {
+                "type": "action",
+                "id": "openPost",
+                "_comment": "按规范化链接找回当前卡片并点击，打开页面内帖子弹层",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const expected = __RPA_ARGS__[0] || ''; const normalize = raw => { try { const u = new URL(raw || '', location.href); u.search = ''; u.hash = ''; return u.origin + u.pathname; } catch (e) { return ''; } }; const a = Array.from(document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]')).find(x => normalize(x.getAttribute('href')) === expected && !x.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')); if (!a) throw new Error('当前 DOM 找不到帖子或链接签名已变化：' + expected); const card = a.closest('section.note-item, .note-item') || a; card.scrollIntoView({ block: 'center', inline: 'nearest' }); a.setAttribute('target', '_self'); a.click(); return 'clicked:' + expected;",
+                  "args": ["${loop.post.href}"],
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "rememberListScroll",
+                "_comment": "记录打开弹层前的结果列表滚动位置",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "sessionStorage.setItem('__rpa_xhs_list_y__', String(window.scrollY || document.documentElement.scrollTop || 0)); return 'remembered';",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "waitPost",
+                "command": "browser.waitFor",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "selector": ".note-detail-mask #detail-title, [role=\"dialog\"] #detail-title, #note-container #detail-title",
+                  "state": "visible",
+                  "timeoutMs": 20000
+                }
+              },
+              {
+                "type": "action",
+                "id": "sleepPost",
+                "command": "workflow.sleep",
+                "with": {"seconds": 1}
+              },
+              {
+                "type": "action",
+                "id": "grabPost",
+                "_comment": "在当前帖子弹层读取标题、正文、互动数、图片与视频地址",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const href = __RPA_ARGS__[0] || ''; const fallbackTitle = __RPA_ARGS__[1] || ''; const visible = n => !!n && n.getClientRects().length > 0; const roots = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).filter(visible); const root = roots.find(n => visible(n.querySelector('#detail-title, .note-content .title'))) || null; if (!root) throw new Error('帖子弹层未出现或详情结构已变化：' + href); const pick = list => { for (const s of list) { const n = root.querySelector(s); if (n && (n.innerText || '').trim()) return (n.innerText || '').trim(); } return ''; }; const num = list => pick(list).replace(/[^\\d.万亿kKwW]/g, '').trim(); const title = pick(['#detail-title', '.note-content .title', 'h1']) || fallbackTitle; const text = pick(['#detail-desc', '.note-content .desc', '.note-text']); const likes = num(['.like-wrapper .count', '[class*=\"like\"] .count']); const collects = num(['.collect-wrapper .count', '[class*=\"collect\"] .count']); const comments = num(['.chat-wrapper .count', '[class*=\"chat\"] .count']); const nodes = Array.from(root.querySelectorAll('.swiper-slide img, .media-container img, [class*=\"media\"] img, [class*=\"carousel\"] img, video, video source')); const seen = new Set(); const mediaList = []; const add = (type, url, poster) => { if (!url || !/^https?:\\/\\//.test(url)) return; const key = type + ':' + url; if (seen.has(key)) return; seen.add(key); mediaList.push({ type: type, url: url, poster: poster || '' }); }; nodes.forEach(n => { const video = n.tagName.toLowerCase() === 'video' ? n : n.closest('video'); if (n.tagName.toLowerCase() === 'img') { if (n.closest('[class*=\"avatar\"], [class*=\"author\"]')) return; add('image', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', ''); add('image', n.getAttribute('data-src') || n.getAttribute('data-original') || '', ''); return; } const poster = video ? (video.poster || '') : ''; add('video', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', poster); add('image', poster, ''); }); const imageList = mediaList.filter(x => x.type === 'image'); const videoList = mediaList.filter(x => x.type === 'video'); return JSON.stringify({ href: href, title: title, text: text, likes: likes, collects: collects, comments: comments, imageList: imageList, videoList: videoList, mediaList: mediaList, commentList: [] });",
+                  "args": ["${loop.post.href}", "${loop.post.title}"],
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "scrollComments1",
+                "_comment": "弹层内第 1 次滚动评论区，触发评论懒加载",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "sleepComments1",
+                "command": "workflow.sleep",
+                "with": {"seconds": 1}
+              },
+              {
+                "type": "action",
+                "id": "scrollComments2",
+                "_comment": "弹层内第 2 次滚动评论区，继续加载评论",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "sleepComments2",
+                "command": "workflow.sleep",
+                "with": {"seconds": 1}
+              },
+              {
+                "type": "action",
+                "id": "scrollComments3",
+                "_comment": "弹层内第 3 次滚动评论区，补齐当前可见评论",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "sleepComments3",
+                "command": "workflow.sleep",
+                "with": {"seconds": 1}
+              },
+              {
+                "type": "action",
+                "id": "grabComments",
+                "_comment": "从当前可见弹层读取评论作者与正文并去重",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('抓评论时弹层不存在'); const nodes = Array.from(root.querySelectorAll('.comment-item, .comment-item-inner, li[class*=\"comment\"]')).filter(n => !n.querySelector('.comment-item, .comment-item-inner, li[class*=\"comment\"]')); const seen = new Set(); const rows = []; nodes.forEach(n => { const label = n.querySelector('.author .name, [class*=\"author\"] .name, [class*=\"name\"]'); const content = n.querySelector('.content .note-text, .content .desc, .content, .note-text'); const author = ((label && label.innerText) || '').trim(); const text = (((content && content.innerText) || n.innerText || '').trim()).replace(/\\s+/g, ' ').slice(0, 500); const key = author + '\\u0000' + text; if (!text || seen.has(key)) return; seen.add(key); rows.push({ author: author, text: text }); }); return JSON.stringify(rows.slice(0, 200));",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "appendPost",
+                "_comment": "保存当前帖子与评论，成功后才标记链接为已处理",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const post = JSON.parse(__RPA_ARGS__[0] || '{}'); const comments = JSON.parse(__RPA_ARGS__[1] || '[]'); const href = __RPA_ARGS__[2] || post.href || ''; if (!href) throw new Error('不能保存缺少稳定链接的帖子'); post.href = href; post.commentList = comments; const rows = JSON.parse(sessionStorage.getItem('__rpa_xhs_rows__') || '[]'); const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); if (processed.has(href)) return String(rows.length); rows.push(post); processed.add(href); sessionStorage.setItem('__rpa_xhs_rows__', JSON.stringify(rows)); sessionStorage.setItem('__rpa_xhs_processed__', JSON.stringify(Array.from(processed))); return JSON.stringify({ count: rows.length, processed: processed.size });",
+                  "args": [
+                    "${steps.grabPost.outputs.result}",
+                    "${steps.grabComments.outputs.result}",
+                    "${loop.post.href}"
+                  ],
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "closePost",
+                "_comment": "关闭当前帖子弹层，优先点关闭按钮，否则发送 Esc",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const roots = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container')).filter(n => n.getClientRects().length); const buttons = []; roots.forEach(root => root.querySelectorAll('[class*=\"close\"], [aria-label*=\"关闭\"], button[title*=\"关闭\"]').forEach(n => { if (n.getClientRects().length) buttons.push(n); })); if (buttons.length) { const btn = buttons[0]; (btn.closest('button') || btn).click(); return 'close-clicked'; } const event = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }); document.dispatchEvent(event); if (document.body) document.body.dispatchEvent(event); return 'escape-sent';",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "waitClose",
+                "command": "browser.waitFor",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "selector": ".note-detail-mask #detail-title, [role=\"dialog\"] #detail-title, #note-container #detail-title",
+                  "state": "hidden",
+                  "timeoutMs": 10000
+                }
+              },
+              {
+                "type": "action",
+                "id": "restoreListScroll",
+                "_comment": "弹层关闭后恢复结果列表原来的滚动位置",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const y = Number(sessionStorage.getItem('__rpa_xhs_list_y__') || '0'); window.scrollTo({ top: y, behavior: 'instant' }); return y;",
+                  "timeoutMs": 15000
+                }
+              }
+            ]
+          },
+          {
+            "type": "action",
+            "id": "markBatch",
+            "command": "data.setVar",
+            "with": {"varName": "batchCount", "varType": "number", "value": "steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed"},
+            "_exprModes": {"value": "python"}
+          },
+          {
+            "type": "action",
+            "id": "hasFreshPosts",
+            "command": "data.setVar",
+            "with": {
+              "varName": "hasFreshPosts",
+              "varType": "boolean",
+              "value": "steps.listPosts.outputs.result.fresh > 0"
+            },
+            "_exprModes": {"value": "python"}
+          },
+          {
+            "type": "if",
+            "id": "needMoreResults",
+            "condition": {"op": "eq", "left": "${hasFreshPosts}", "right": false},
+            "then": [
+              {
+                "type": "action",
+                "id": "rememberScroll",
+                "_comment": "本批无新帖时记录当前滚动位置，准备加载下一批",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const y = window.scrollY || document.documentElement.scrollTop || 0; sessionStorage.setItem('__rpa_xhs_scroll_y__', String(y)); return y;",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "scrollResults",
+                "command": "browser.scroll",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "position": "page",
+                  "smooth": false,
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "sleepResults",
+                "command": "workflow.sleep",
+                "with": {"seconds": 2}
+              },
+              {
+                "type": "action",
+                "id": "probeBatch",
+                "_comment": "滚屏后统计当前卡片与未采集链接，供停止条件判断",
+                "command": "browser.executeScript",
+                "with": {
+                  "sessionId": "${steps.openHome.outputs.sessionId}",
+                  "script": "const normalize = raw => { let u; try { u = new URL(raw || '', location.href); } catch (e) { return ''; } if (!/^https?:$/.test(u.protocol) || !/(^|\\.)xiaohongshu\\.com$/.test(u.hostname) || !/^\\/(explore|search_result)\\/[0-9a-f]+/i.test(u.pathname)) return ''; u.search = ''; u.hash = ''; return u.origin + u.pathname; }; const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); const seen = new Set(); const rows = []; document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]').forEach(a => { const href = normalize(a.getAttribute('href')); if (!href || seen.has(href)) return; seen.add(href); rows.push(href); }); const fresh = rows.filter(href => !processed.has(href)).length; const y = window.scrollY || document.documentElement.scrollTop || 0; const previous = Number(sessionStorage.getItem('__rpa_xhs_scroll_y__') || '-1'); const height = document.documentElement.scrollHeight; const atBottom = y <= previous + 2 && y + window.innerHeight >= height - 8; return { loaded: rows.length, fresh: fresh, processed: processed.size, atBottom: atBottom, scrollY: y, scrollHeight: height };",
+                  "timeoutMs": 15000
+                }
+              },
+              {
+                "type": "action",
+                "id": "markNoNew",
+                "command": "data.setVar",
+                "with": {
+                  "varName": "staleBatches",
+                  "varType": "number",
+                  "value": "staleBatches + 1 if steps.probeBatch.outputs.result.fresh == 0 else 0"
+                },
+                "_exprModes": {"value": "python"}
+              },
+              {
+                "type": "if",
+                "id": "stopAtBottom",
+                "condition": {"op": "gte", "left": "${staleBatches}", "right": 3},
+                "then": [{"type": "break", "id": "stopBatchLoop"}],
+                "else": []
+              }
+            ],
+            "else": []
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "id": "grabItems",
+        "_comment": "汇总本次所有已保存帖子，供工作台落库与展示",
+        "command": "browser.executeScript",
+        "with": {
+          "sessionId": "${steps.openHome.outputs.sessionId}",
+          "script": "const rows = JSON.parse(sessionStorage.getItem('__rpa_xhs_rows__') || '[]'); return JSON.stringify(rows);",
+          "timeoutMs": 15000
+        }
+      },
+      {
+        "type": "action",
+        "id": "saveRaw",
+        "command": "data.writeText",
+        "with": {
+          "workspace": "${inputs.workspace}",
+          "path": "xhs-products.json",
+          "text": "${steps.grabItems.outputs.result}"
+        }
+      },
+      {
+        "type": "action",
+        "id": "close",
+        "command": "browser.close",
+        "with": {"sessionId": "${steps.openHome.outputs.sessionId}"}
+      }
+    ]
+  }
+}

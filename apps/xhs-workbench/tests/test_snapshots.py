@@ -166,6 +166,15 @@ def test_post_detail_fields_survive_roundtrip(tmp_path: Path) -> None:
         "likes": "1.2万",
         "collects": "345",
         "comments": "88",
+        "imageList": [{"type": "image", "url": "https://img.test/a.jpg", "poster": ""}],
+        "videoList": [{"type": "video", "url": "https://img.test/a.mp4", "poster": "https://img.test/p.jpg"}],
+        "mediaList": [
+            {"type": "image", "url": "https://img.test/a.jpg", "poster": ""},
+            {"type": "video", "url": "https://img.test/a.mp4", "poster": "https://img.test/p.jpg"},
+            {"type": "video", "url": "blob:https://xhs.invalid/not-a-download"},
+            {"type": "unknown", "url": "https://img.test/bad"},
+            "脏媒体",
+        ],
         "commentList": [
             {"author": "甲", "text": "第一条"},
             {"author": "", "text": "第二条"},
@@ -193,8 +202,12 @@ def test_post_detail_fields_survive_roundtrip(tmp_path: Path) -> None:
     exported = store.product_index()[post["href"]].to_json()
     assert set(exported) == {
         "href", "title", "text", "likes", "collects", "comments", "commentList",
+        "imageList", "videoList", "mediaList",
     }
     assert exported["commentList"] == item.comment_list
+    assert exported["imageList"] == item.image_list == post["imageList"]
+    assert exported["videoList"] == item.video_list == post["videoList"]
+    assert exported["mediaList"] == post["mediaList"][:2], "blob/未知类型/脏项不得入库"
 
 
 def test_legacy_snapshot_without_detail_fields_still_loads(tmp_path: Path) -> None:
@@ -203,3 +216,4 @@ def test_legacy_snapshot_without_detail_fields_still_loads(tmp_path: Path) -> No
     store.record("kw", "r1", [{"href": "https://xhs.com/old", "title": "旧", "text": "t"}])
     item = store.latest("kw").items[0]
     assert (item.likes, item.collects, item.comments, item.comment_list) == ("", "", "", [])
+    assert (item.image_list, item.video_list, item.media_list) == ([], [], [])
