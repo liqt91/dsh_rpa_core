@@ -158,3 +158,10 @@ xhs-workbench 的「产物必须由源码重建」判据红（`dist JS 产物缺
   pytest 1475 passed / 20 skipped / 2 xfailed，架构、台账、参数消费、错误契约等均绿；
   `check_branch_scope` 被 HEAD 既有 `workbuddy-suite/.../assembly.md` 越界挡住，非本轮文件。
   该文件原样保留、不改他人提交。其余未跑到的检查单独复验，**不写成 FULL GATE PASSED**。
+- 2026-12-07 真机反馈「没有看到 tab」：真 WebView 抓到 `tabs.find is not a function`；
+  原因是 `querySelectorAll` 返回 `NodeList`，初版误用数组 `.find()`，且 catch 把渲染错误
+  伪装成「命令未声明任何字段」。改为 `Array.from`，catch 明确写 `参数加载失败`。
+- ★ 判据自身假绿：DOM shim 的 `querySelectorAll` 原来返回真数组，替产品掩盖了差异。
+  现返回可迭代、无 find/map/filter/some 的 NodeList 替身；撤回 `Array.from` 后三条 Tab
+  判据精确红（23/26），MD5 逐字节还原。真 WebView 用同一 n1 验得 15 控件、常规/拟人化
+  两个可见 Tab、点击切组与同节点重选正常；截图 `_param_tabs_real_fixed.png`。

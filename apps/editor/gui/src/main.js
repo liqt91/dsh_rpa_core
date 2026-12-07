@@ -1524,8 +1524,10 @@ function groupFields() {
 
 /** 只切可见面板，不重建控件：其他 Tab 的草稿、fx/Py 态和全量提交都原样保留。 */
 function activateParamTab(label, { focus = false } = {}) {
-  const tabs = el.form.querySelectorAll('.paramTab')
-  const panels = el.form.querySelectorAll('.paramGroup')
+  // querySelectorAll 返回 NodeList，不是 Array：真实 WebView 没有 .find()。
+  // 之前最小 DOM shim 返回数组，恰好把这个运行时 TypeError 遮成了假绿。
+  const tabs = Array.from(el.form.querySelectorAll('.paramTab'))
+  const panels = Array.from(el.form.querySelectorAll('.paramGroup'))
   const target = tabs.find((tab) => tab.dataset.group === label)
   if (!target) return false
   paramTab = label
@@ -1973,6 +1975,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
     groups = []
     paramTab = ''
     outputs = []
+    formError = `参数加载失败：${error.code ? `${error.code}: ` : ''}${error.message || error}`
     resetRefs(null)
     resetExprState(null)
     renderForm()

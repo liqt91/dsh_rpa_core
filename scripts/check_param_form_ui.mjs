@@ -38,6 +38,18 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg)
 }
 
+/** 浏览器 querySelectorAll 是 NodeList：可迭代、有 forEach，但没有数组的 find。
+ * 用 Proxy 守住这个差异，别再让 DOM shim 返回 Array 把 WebView 的 TypeError 遮成绿。 */
+function asNodeList(nodes) {
+  return new Proxy(nodes.filter(Boolean), {
+    get(target, key) {
+      if (['find', 'map', 'filter', 'some'].includes(key)) return undefined
+      const value = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 /* ---- 最小 DOM：只实现 main.js 走到的成员 ------------------------------- */
 class El {
   constructor(tag) {
@@ -134,7 +146,7 @@ class El {
       }
     }
     walk(this)
-    return out
+    return asNodeList(out)
   }
   contains(node) {
     if (node === this) return true
@@ -305,6 +317,17 @@ check('渲染层：声明 x-fx 才有 fx 按钮，声明 x-python 才有 Py', ()
 })
 
 // ---------- 1b. 参数分类 Tab ----------
+check('DOM 替身：querySelectorAll 没有浏览器 NodeList 不提供的 find/map/filter', () => {
+  const form = primeForm(FIELD)
+  // 还有一行节点用途注释：这里只看真实参数行，不把注释算进字段数。
+  const list = form.querySelectorAll('.field[data-field="msg"]')
+  assert(list.length === 1 && typeof list.forEach === 'function', 'NodeList 缺基本遍历能力')
+  for (const key of ['find', 'map', 'filter', 'some']) {
+    assert(list[key] === undefined, `DOM 替身错误地提供了数组方法 ${key}`)
+  }
+  assert(Array.from(list).length === 1, 'NodeList 必须可迭代')
+})
+
 function primeGroupedForm() {
   const common = { ...FIELD, fx: false, python: false }
   const commonField = { ...common, key: 'message', label: '内容', group: '常规', value: '原文', valueText: '原文' }
@@ -682,7 +705,7 @@ check('引用层：元素名只在字段里出现一次，换绑下拉默认收�
   assert(!form.querySelector('.refPanel'), '顶部那份重复的引用面板还在')
   const row = form.querySelector('.refBoundRow')
   assert(row, '字段里没有引用行')
-  const names = form.querySelectorAll('.refBoundName').map((n) => n.textContent)
+  const names = Array.from(form.querySelectorAll('.refBoundName'), (n) => n.textContent)
   assert(names.length === 1 && names[0] === '元素A', `元素名出现次数不对：${JSON.stringify(names)}`)
   assert(row.querySelector('.refSwapBtn'), '更换入口丢了')
   assert(row.querySelector('.refUnbind'), '就地解除入口丢了')
@@ -698,7 +721,7 @@ check('引用层：就地解除算脏，撤销解除回到干净态', () => {
   assert(run('pendingUnbinds.has("msg")') === true, '点解除没记下来')
   assert(run('el.save.disabled') === false, '解除后保存按钮还是灰的')
   // shim 的选择器只认单个类，别写 `.refPending .refUnbind`（会漏掉、判据假红）
-  const undos = run('el.form').querySelectorAll('.refUnbind').filter((n) => n.textContent === '撤销解除')
+  const undos = Array.from(run('el.form').querySelectorAll('.refUnbind')).filter((n) => n.textContent === '撤销解除')
   assert(undos.length === 1, '没有就地撤销入口（误点就得重开节点）')
   undos[0].dispatch('click')
   assert(run('pendingUnbinds.size') === 0, '撤销解除没清掉标记')

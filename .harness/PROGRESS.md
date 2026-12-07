@@ -556,3 +556,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-04 | xhs-modal-lazy-batch | done | 可见性修复：通用端补 workflows/xhs-modal-lazy 目录（流程+元素），专用端 bootstrap 真接适配（原 dispatch flows=[]）；同名流程注册两个入口，原 xiaohongshu 不动。通用 openFlow 64 卡、专用 compileCheck/元素 detail 实测通过；契约钉主流程与通用副本 AST 相等。
 2026-12-07 | script-comment-and-error-context | done | M126：脚本卡片显示可编辑中文用途注释；runFinished 从 error.details.nodeId 显示并定位失败节点；run-49 的 listPosts 数字 args 改文本 batchSizeText。模型/保存/双工作台同步与负向验证齐全，1475 passed，FULL GATE PASSED；未重跑真实页面。
 2026-12-07 | param-wiring | done | 指令编辑浮层参数分类改 Tab，保留 manifest 顺序与已填计数；切换不清草稿/全量提交，字段定位自动切组，支持键盘。判据 25+7，负向 2 组精确命中并 MD5 还原；修正摘要单组假绿夹具。vite 构建过、pytest 1475 passed；全门禁被 HEAD 既有 workbuddy-suite/assembly.md 分支越界挡住，未报 FULL GATE PASSED。
+2026-12-07 | param-wiring | done | 真机修复：NodeList 误用 .find 导致 Tab 渲染异常，catch 误报无参数；改 Array.from + 明确加载失败文案。DOM 替身改 NodeList 语义，撤回修复精确红 3 条并 MD5 还原；真 WebView 验 15 控件、两 Tab 可见可切、重选正常。参数 26/26、摘要 7/7、构建过、pytest 1475 passed；同一既有分支越界仍阻塞全门禁。
