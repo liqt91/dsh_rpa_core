@@ -429,6 +429,9 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   font: 12px/1.5 Consolas, "Microsoft YaHei", monospace;
   white-space: pre-wrap; word-break: break-all; cursor: text;
 }
+.field .chipInput.multiline {
+  min-height: 72px; max-height: 240px; overflow-y: auto;
+}
 .field .chipInput:focus { outline: none; border-color: var(--info); }
 .field .chipInput:empty::before {
   content: attr(data-placeholder); color: var(--faint); pointer-events: none;
@@ -439,6 +442,10 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   border-radius: 4px; background: var(--sunken); color: var(--tag-var);
   font-weight: 600; line-height: 1.45;
   user-select: none; cursor: default;
+}
+.field .chipInput .varChip.selected {
+  background: var(--info); color: #fff;
+  outline: 1px solid var(--info);
 }
 .field input:focus, .field select:focus, .field textarea:focus {
   outline: none; border-color: var(--info);

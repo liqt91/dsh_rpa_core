@@ -1263,7 +1263,7 @@ function renderChipValue(host, text) {
   }
 }
 
-/** 序列化：容器里的节点拼回 `${…}` 文本。 */
+/** 序列化：容器里的节点拼回 `{{…}}` 文本；多行字段把 `<div>` / `<br>` 统一成 `\n`。 */
 function readChipValue(host) {
   const nodes = host.childNodes ? Array.from(host.childNodes) : host.children || []
   let out = ''
@@ -1280,14 +1280,24 @@ function readChipValue(host) {
       out += '\n'
       continue
     }
+    // contenteditable 里回车会派生成 <div>（Chromium）或 <br>；两者都归一成 \n
+    if (node.tagName === 'DIV') {
+      // <div> 前面要补换行（除非它是第一个节点）
+      if (out && !out.endsWith('\n')) out += '\n'
+      out += node.textContent || ''
+      continue
+    }
     out += node.textContent || ''
   }
   return out
 }
 
-/** 哪些字段用胶囊输入：单行字符串。多行（textarea）不做——换行序列化是另一套问题。 */
+/** 哪些字段用胶囊输入：字符串字段（单行与多行都算）。
+ *
+ * 多行不再排除：contenteditable 里回车派生的 `<div>` / `<br>` 已在 `readChipValue`
+ * 统一归一成 `\n`。输入内容、JS 脚本这类字段恰恰是最需要混排的地方。
+ */
 function chipEligible(field) {
-  if (field.multiline) return false
   const type = field.type || 'string'
   return type === 'string'
 }
@@ -1317,14 +1327,123 @@ function makeChipInput(field) {
     },
   })
   host.value = field.valueText
+
+  // ---- 编辑交互（M127 补回：50a1705 的 blur 被误删，且退格/粘贴/选中从没做过）----
+
+  // 失焦归一化：手打的 `{{x}}` 变成胶囊。打字期间不动 DOM（会断中文输入法）。
+  host.addEventListener('blur', () => {
+    const text = readChipValue(host)
+    // 有 `{{` 才需要重渲染；纯文本不动（避免无谓的光标跳动）
+    if (REF_TEST_RE.test(text)) {
+      renderChipValue(host, text)
+      refreshDirty()
+    }
+  })
+
+  // 退格 / Delete：光标紧贴胶囊时整块删除，而不是删括号里的字符。
+  host.addEventListener('keydown', (event) => {
+    if (event.key !== 'Backspace' && event.key !== 'Delete') return
+    const sel = window.getSelection()
+    if (!sel || !sel.rangeCount) return
+    const range = sel.getRangeAt(0)
+    // 只处理「光标是折叠的」（没有选中文本）的情况；有选区时走浏览器默认删除
+    if (!range.collapsed) return
+    const container = range.startContainer
+    const offset = range.startOffset
+
+    // 情况 A：光标在文本节点里，且紧贴在胶囊后面（Backspace）或前面（Delete）
+    if (container.nodeType === Node.TEXT_NODE) {
+      const parent = container.parentNode
+      if (!parent) return
+      const siblings = Array.from(parent.childNodes)
+      const idx = siblings.indexOf(container)
+      if (event.key === 'Backspace' && offset === 0 && idx > 0) {
+        const prev = siblings[idx - 1]
+        if (prev.nodeType === Node.ELEMENT_NODE && prev.classList.contains('varChip')) {
+          event.preventDefault()
+          prev.remove()
+          refreshDirty()
+          return
+        }
+      }
+      if (event.key === 'Delete' && offset === container.length && idx < siblings.length - 1) {
+        const next = siblings[idx + 1]
+        if (next.nodeType === Node.ELEMENT_NODE && next.classList.contains('varChip')) {
+          event.preventDefault()
+          next.remove()
+          refreshDirty()
+          return
+        }
+      }
+    }
+
+    // 情况 B：光标直接在宿主元素上（offset 是子节点索引）
+    if (container === host) {
+      const idx = event.key === 'Backspace' ? offset - 1 : offset
+      const node = host.childNodes[idx]
+      if (node && node.nodeType === Node.ELEMENT_NODE && node.classList.contains('varChip')) {
+        event.preventDefault()
+        node.remove()
+        refreshDirty()
+      }
+    }
+  })
+
+  // 粘贴：把剪贴板里的 `{{x}}` 文本转成胶囊，保留已有胶囊的 data-ref。
+  // 多行文本按 `\n` 拆成文本节点 + `<br>`，否则 contenteditable 里换行不显示。
+  host.addEventListener('paste', (event) => {
+    event.preventDefault()
+    const text = (event.clipboardData || window.clipboardData).getData('text/plain')
+    if (!text) return
+    // 把粘贴文本按引用拆分，逐段插入（文本直接插，引用做成胶囊）
+    const parts = splitRefs(text)
+    for (const part of parts) {
+      if (part.type === 'ref') {
+        insertChipAtCaret(host, '{{' + part.ref + '}}')
+      } else {
+        // 多行文本：按 \n 拆成多个文本节点 + <br>
+        const lines = part.value.split('\n')
+        for (let i = 0; i < lines.length; i++) {
+          if (i > 0) insertChipAtCaret(host, '\n')
+          if (lines[i]) insertChipAtCaret(host, lines[i])
+        }
+      }
+    }
+    refreshDirty()
+  })
+
+  // 选中样式：胶囊被选中时给高亮（contenteditable=false 的块默认不显示选中态）。
+  // 用 mouseup / keyup 监听选区变化，比 selectionchange 更轻。
+  const paintSelection = () => {
+    const sel = window.getSelection()
+    if (!sel || !sel.rangeCount) return
+    const range = sel.getRangeAt(0)
+    // 遍历宿主里的胶囊，看是否落在选区内
+    for (const chip of host.querySelectorAll('.varChip')) {
+      const chipRange = document.createRange()
+      chipRange.selectNode(chip)
+      // 选区与胶囊有交集即算选中
+      const intersects =
+        range.compareBoundaryPoints(Range.END_TO_START, chipRange) < 0 &&
+        range.compareBoundaryPoints(Range.START_TO_END, chipRange) > 0
+      chip.classList.toggle('selected', intersects)
+    }
+  }
+  host.addEventListener('mouseup', paintSelection)
+  host.addEventListener('keyup', paintSelection)
+
   return host
 }
 
-/** 在胶囊输入里插到光标处：`${ref}` 插成胶囊，其它文本原样插。 */
+/** 在胶囊输入里插到光标处：`{{ref}}` 插成胶囊，`\n` 插成 `<br>`，其它文本原样插。 */
 function insertChipAtCaret(host, snippet) {
   const match = /^\{\{([^}]*)\}\}$/.exec(snippet)
   // 插入后统一补一个空文本节点：胶囊落在末尾时没有它，光标就没地方落（Chromium 行为）。
-  const node = match ? makeChip(match[1]) : document.createTextNode(snippet)
+  // 换行必须插 `<br>`：contenteditable 里文本节点的 `\n` 不渲染成换行。
+  let node
+  if (match) node = makeChip(match[1])
+  else if (snippet === '\n') node = document.createElement('br')
+  else node = document.createTextNode(snippet)
   const selection =
     typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null
   if (!selection || typeof document.createRange !== 'function') {
@@ -1702,12 +1821,7 @@ function buildControl(field) {
     addOption(control, 'true', '是（true）')
     addOption(control, 'false', '否（false）')
     control.value = field.set ? String(field.value) : ''
-  } else if (
-    field.type === 'array' ||
-    field.type === 'object' ||
-    field.type === 'json' ||
-    field.multiline
-  ) {
+  } else if (field.type === 'array' || field.type === 'object' || field.type === 'json') {
     control = document.createElement('textarea')
     control.spellcheck = false
     control.value = field.valueText
@@ -1717,9 +1831,10 @@ function buildControl(field) {
       control.placeholder = 'JSON 值；留空表示缺省'
     }
   } else if (chipEligible(field)) {
-    // 单行字符串走胶囊输入：`${…}` 渲染成块。多行仍用 textarea——回车在
-    // contenteditable 里会派生成 `<div>`/`<br>` 两种形状，序列化是另一套问题。
+    // 字符串（含多行）走胶囊输入：`{{…}}` 渲染成块。多行的换行由 `readChipValue`
+    // 把 `<div>`/`<br>` 归一成 `\n`；样式上用 min-height 区分多行。
     control = makeChipInput(field)
+    if (field.multiline) control.classList.add('multiline')
   } else {
     control = document.createElement('input')
     control.type = 'text'

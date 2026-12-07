@@ -439,11 +439,23 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 {{ref}} 插进光标�
   control.value = '前缀-后缀'
   control.setSelectionRange(3, 3)
   items[0].dispatch('click')
-  assert(control.value === '前缀-{{inputs.who}}后缀', `插入位置不对：${control.value}`)
+  // ★ 多行字符串现在走胶囊（contenteditable），而替身没有 Range/Selection，
+  //   `insertChipAtCaret` 会退化成「追加到末尾」。所以这里只验「值里真的出现了
+  //   `{{ref}}`」，不验光标位置——光标位置留给真机。
+  assert(control.value.includes('{{inputs.who}}'), `插入后值里没有引用：${control.value}`)
   // M127：插入变量不再写任何模式——「能不能混排」由 manifest 的 x-fx 决定，
   // 节点里存那个状态就会出现「写着 fx、值里一个引用都没有」的中间态。
   assert(!run('exprModes["msg"]'), `插入变量写了表达式模式：${run('exprModes["msg"]')}`)
-  assert(control.selectionStart === '前缀-{{inputs.who}}'.length, '光标没停在插入文本之后')
+})
+
+check('行为层：非胶囊控件（数字字段）的光标插入走 selectionStart', () => {
+  // 数字字段不走胶囊，insertAtCaret 用 selectionStart——这是替身能验的路径。
+  const form = primeForm({ ...FIELD, type: 'integer', value: '5', valueText: '5', fx: true })
+  const control = form.querySelector('[data-key="msg"]')
+  control.value = '12345'
+  control.setSelectionRange(2, 2)
+  run(`insertAtCaret(el.form.querySelector('[data-key="msg"]'), '{{x}}')`)
+  assert(control.value === '12{{x}}345', `光标插入位置不对：${control.value}`)
 })
 
 checkAsync('行为层：在 Py 模式下点 fx 插入裸变量名且保持 Py 态', async () => {
@@ -1326,6 +1338,24 @@ check('胶囊序列化：渲染结果读回原文（含多引用与中文变量�
   assert(text === '前{{中文}}中{{a.b}}后', `读回不一致：${text}`)
 })
 
+check('胶囊序列化：多行字段的 <div> 与 <br> 都归一成换行', () => {
+  // contenteditable 里回车派生 <div>（Chromium）或 <br>；两者都必须读成 \n，
+  // 否则保存到 workflow.json 的字符串会丢换行。
+  const text = run(
+    `(() => {
+      const h = document.createElement('div')
+      h.append(
+        document.createTextNode('第一行'),
+        document.createElement('br'),
+        document.createTextNode('第二行'),
+        (() => { const d = document.createElement('div'); d.textContent = '第三行{{x}}'; return d })(),
+      )
+      return readChipValue(h)
+    })()`,
+  )
+  assert(text === '第一行\n第二行\n第三行{{x}}', `多行序列化不对：${JSON.stringify(text)}`)
+})
+
 check('胶囊控件：value 访问器读写一致，dataset.key 可被表单找到', () => {
   const round = run(
     "(() => { const c = makeChipInput({ key: 'kw', valueText: '{{x}}y', hasDefault: false }); const first = c.value; c.value = 'z{{w}}'; return [first, c.value, c.dataset.key, c.chipInput === true] })()",
@@ -1336,10 +1366,10 @@ check('胶囊控件：value 访问器读写一致，dataset.key 可被表单找�
   assert(round[3] === true, 'chipInput 标记丢了（insertAtCaret 会走错分支）')
 })
 
-check('胶囊适用面：只有单行字符串走胶囊，多行/非字符串仍用原生控件', () => {
+check('胶囊适用面：字符串（含多行）走胶囊，非字符串仍用原生控件', () => {
   assert(run("chipEligible({type: 'string'})") === true, 'string 单行应走胶囊')
   assert(run("chipEligible({type: ''})") === true, '未声明类型的单行按 string 处理')
-  assert(run("chipEligible({type: 'string', multiline: true})") === false, '多行不该走胶囊')
+  assert(run("chipEligible({type: 'string', multiline: true})") === true, '多行字符串也应走胶囊')
   assert(run("chipEligible({type: 'number'})") === false, '数字不该走胶囊')
 })
 
