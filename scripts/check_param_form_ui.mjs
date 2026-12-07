@@ -1356,6 +1356,17 @@ check('胶囊序列化：多行字段的 <div> 与 <br> 都归一成换行', () 
   assert(text === '第一行\n第二行\n第三行{{x}}', `多行序列化不对：${JSON.stringify(text)}`)
 })
 
+check('胶囊往返：多行含 {{}} 的值渲染后再读回，一字节不少', () => {
+  // ★ 这条是 2026-12-07 真机抓到的回归：`renderChipValue` 原来把含 `\n` 的整段文本
+  //   直接塞给 `createTextNode`，Chromium 重排成 <div> 时把 `{{webpage}}` 拆碎，
+  //   读回来就只剩 `webpage` 纯文本。现在显式按 `\n` 拆 `<br>`，必须往返一致。
+  const original = 'console.log(123)\nconsole.log({{webpage}})'
+  const text = run(
+    `(() => { const h = document.createElement('div'); renderChipValue(h, ${JSON.stringify(original)}); return readChipValue(h) })()`,
+  )
+  assert(text === original, `多行往返丢内容：${JSON.stringify(text)}`)
+})
+
 check('胶囊控件：value 访问器读写一致，dataset.key 可被表单找到', () => {
   const round = run(
     "(() => { const c = makeChipInput({ key: 'kw', valueText: '{{x}}y', hasDefault: false }); const first = c.value; c.value = 'z{{w}}'; return [first, c.value, c.dataset.key, c.chipInput === true] })()",

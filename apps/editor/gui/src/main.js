@@ -1251,11 +1251,26 @@ function makeChip(ref) {
   return chip
 }
 
-/** 渲染：把文本值铺成「文本节点 + 胶囊」，旧内容清空。 */
+/** 渲染：把文本值铺成「文本节点 + 胶囊 + 换行」，旧内容清空。
+ *
+ * ★ 多行文本必须显式拆 `\n` 成 `<br>`：把含换行的字符串直接塞进 `createTextNode`，
+ *   Chromium 的 contenteditable 会把它**重排成块级 `<div>`**，而重排过程中 `{{…}}`
+ *   可能被拆到不同的文本节点里——表现就是「单行有胶囊、多行里 `{{}}` 变纯文本」。
+ *   自己掌控换行的形状，就不依赖浏览器的重排时机。
+ */
 function renderChipValue(host, text) {
-  const nodes = splitRefs(text).map((part) =>
-    part.type === 'ref' ? makeChip(part.ref) : document.createTextNode(part.value),
-  )
+  const nodes = []
+  for (const part of splitRefs(text)) {
+    if (part.type === 'ref') {
+      nodes.push(makeChip(part.ref))
+      continue
+    }
+    const lines = String(part.value).split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) nodes.push(document.createElement('br'))
+      if (lines[i]) nodes.push(document.createTextNode(lines[i]))
+    }
+  }
   if (typeof host.replaceChildren === 'function') host.replaceChildren(...nodes)
   else {
     while (host.firstChild) host.removeChild(host.firstChild)
