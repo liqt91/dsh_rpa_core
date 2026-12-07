@@ -186,6 +186,7 @@ function nodeById(id) {
 const calls = []
 let saveResponse = null
 let deleteResponse = null
+let webpageResponse = null
 const doc = {
   createElement: (tag) => new El(tag),
   querySelector: (sel) => (sel.startsWith('#') ? nodeById(sel.slice(1)) : null),
@@ -215,6 +216,11 @@ const sandbox = {
             { label: '变量', items: [{ name: 'alpha', ref: 'alpha', origin: 'set1' }] },
           ],
         }
+      }
+      if (name === 'rpa.listWebpages') {
+        // 默认空清单：不设这一条，未知 RPC 会落到下面的兜底返回，
+        // 而兜底里没有 webpages ⇒ 下拉静默只剩空选项，用例看着「渲染成功」却什么都没验。
+        return webpageResponse || { ok: true, nodeId: 'log1', webpages: [], total: 0 }
       }
       if (name === 'rpa.saveNodeParams') return saveResponse
       if (name === 'rpa.deleteNode') return deleteResponse
@@ -292,6 +298,12 @@ function primeForm(field) {
   run('pendingUnbinds = new Set()')
   run('elemCapableKeys = new Set()')
   run('groups = []')
+  // 变量清单是**模块级缓存**：不在这里清掉，上一个用例留下的缓存会让「点 fx 会不会
+  // 去问后端」这条判据恒绿（缓存命中本来就不发请求）。表达式模式与槽位同理——
+  // 漏清会让「Py 模式」从上一个用例漏进下一个，把落值口径判错。
+  run('scopeCache = null')
+  run('exprModes = {}')
+  run('exprSlots = {}')
   run(`fields = [${JSON.stringify(field)}]`)
   // 走**真实渲染路径**（renderForm → buildControl），不是单独调 buildControl：
   // 单独调等于绕开「表单真的挂进面板」这一步，而 fx 菜单正是相对面板定位的。
@@ -949,6 +961,285 @@ check('结构层：浮层是 fixed 定位、比原右栏宽、带拖动手柄', 
     /\.nodeFloat\s*>\s*\.astBox\[open\]/.test(css),
     'AST 限高规则缺 [open]：会被更靠后的 .astBox[open]{flex:1} 覆盖，参数区被挤没',
   )
+})
+
+// ---------- 9. 变量入口：fx 与下拉**二选一** ----------
+// 变量路径（`inputs.keyword` / `webpage1`）靠记记不住，手打 `${…}` 又多一层转义。
+// 一个字段只给一个变量入口：声明了 x-fx / x-python 的走右上角 fx（能混排到光标），
+// 其余能写字符串的挂一格下拉（整格 `${ref}`）。两个都挂时用户会问「有什么区别」——
+// 它们落的本就是同一个值，所以这里同时钉「有 fx 就没有下拉」和「没有 fx 才有下拉」，
+// 只钉一边的话，把下拉全删掉也能过。
+function scopeRequests() {
+  return calls.filter((c) => c.name === 'rpa.variableScopes')
+}
+function webpageRequests() {
+  return calls.filter((c) => c.name === 'rpa.listWebpages')
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+function pickVar(form, ref) {
+  const pick = form.querySelector('.varPick')
+  assert(pick, '没有「选变量」下拉')
+  pick.value = ref
+  pick.dispatch('change')
+  return pick
+}
+
+checkAsync('入口层：声明 fx / Py 的字段只留 fx，不再挂下拉（一个字段一个入口）', async () => {
+  // 这条钉的是「合并」本身：两个入口落同一个值，并排放只会让人问「有什么区别」。
+  const fxForm = primeForm(FIELD)
+  await tick()
+  assert(
+    fxForm.querySelectorAll('.varPick').length === 0,
+    '声明了 x-fx 的字段还挂着下拉：同一格两个等价入口',
+  )
+  assert(fxForm.querySelector('.exprBtn.fx'), 'fx 按钮也没了：该字段失去了变量入口')
+
+  const pyForm = primeForm({ ...FIELD, fx: false, python: true })
+  await tick()
+  assert(pyForm.querySelectorAll('.varPick').length === 0, '声明了 x-python 的字段还挂着下拉')
+})
+
+checkAsync('入口层：非 fx 字符串参数有下拉，选项来自同一份清单；数字/枚举/引用态都没有', async () => {
+  // ★ 夹具必须显式关掉 fx：否则 fx 门先把它拦掉，下面的类型判断一条都测不到（假绿）。
+  const plain = { ...FIELD, fx: false, python: false }
+  const form = primeForm(plain)
+  await tick()
+  const picks = form.querySelectorAll('.varPick')
+  assert(picks.length === 1, `非 fx 的字符串参数应有且只有一个下拉，实得 ${picks.length}`)
+  // 两条都要查：`dataset.x` 与 `setAttribute('data-x')` 在替身里是两份存储，
+  // 只查一种时另一种写法会静默通过（负向验证里就这么漏过一次）。
+  assert(
+    picks[0].dataset.key === undefined && picks[0].getAttribute('data-key') === undefined,
+    '下拉不许带 data-key（会被当参数值提交）',
+  )
+  const labels = Array.from(picks[0].children).map((o) => o.textContent)
+  assert(labels.length === 3, `占位 + 2 个变量应为 3 项，实得 ${JSON.stringify(labels)}`)
+  assert(labels[1] === 'who · 流程输入', `选项没带来源：${JSON.stringify(labels)}`)
+  assert(scopeRequests().length === 1, `一个字段只该拉一次清单，实得 ${scopeRequests().length}`)
+
+  const enumForm = primeForm({ ...plain, enum: [{ value: 'a', label: 'A' }] })
+  await tick()
+  assert(enumForm.querySelectorAll('.varPick').length === 0, '枚举参数不该挂变量下拉')
+
+  const numForm = primeForm({ ...plain, type: 'integer', value: '5', valueText: '5' })
+  await tick()
+  assert(
+    numForm.querySelectorAll('.varPick').length === 0,
+    '数字参数不该挂变量下拉（写进 ${ref} 会被当字符串，选完必红）',
+  )
+
+  const jsonForm = primeForm({ ...plain, type: 'array', value: '[]', valueText: '[]' })
+  await tick()
+  assert(
+    jsonForm.querySelectorAll('.varPick').length === 0,
+    '数组/JSON 参数在普通模式下不该挂变量下拉（塞引用就是坏 JSON）',
+  )
+
+  const refForm = primeRefForm()
+  await tick()
+  assert(refForm.querySelectorAll('.varPick').length === 0, '元素引用态不该挂变量下拉')
+})
+
+checkAsync('下拉层：空字段选变量写整串 ${ref}，且不把字段拖进 fx 态', async () => {
+  const form = primeForm({ ...FIELD, fx: false, python: false, value: '', valueText: '', set: false })
+  await tick()
+  const pick = pickVar(form, 'inputs.who')
+  const control = form.querySelector('[data-key="msg"]')
+  assert(control.value === '${inputs.who}', `空字段应写整串引用：${control.value}`)
+  assert(!run('exprModes["msg"]'), '只装一条引用却切了 fx（下次打开面板没人解释得清）')
+  assert(pick.value === '', '选完没回到占位项：下次选同一个变量会不触发 change')
+  assert(run('exprSlots["msg"].text') === '${inputs.who}', '槽没同步：切到 Py 再切回来会丢')
+
+  pickVar(form, 'alpha')
+  assert(control.value === '${alpha}', `二次选择应整格替换而不是叠加：${control.value}`)
+})
+
+// 曾经有两条用例钉「下拉在有文本时借 fx 插到光标」「Py 模式下插裸名」。
+// 那两个场景现在不存在了：有 fx / Py 声明的字段根本不挂下拉（见上面的入口层用例），
+// 混排插入只剩 fx 菜单一条路，由 4xx 段「点 fx 菜单项插到光标」的用例覆盖。
+
+checkAsync('下拉层：结构表单选变量写 ${ref} 且不写 exprModes', async () => {
+  primeForm({
+    ...FIELD,
+    fx: false,
+    python: false,
+    key: 'items',
+    label: '遍历对象',
+    type: 'json',
+    value: '[]',
+    valueText: '',
+    set: false,
+  })
+  // panelMode 决定下拉给不给（JSON 参数在 param 模式下不给）：必须**先**切模式再渲染。
+  run('panelMode = "struct"')
+  run('renderForm()')
+  await tick()
+  const form = run('el.form')
+  pickVar(form, 'alpha')
+  const control = form.querySelector('[data-key="items"]')
+  assert(control.value === '${alpha}', `结构表单应写整串引用：${control.value}`)
+  assert(!run('exprModes["items"]'), '结构表单不该写 exprModes')
+})
+
+checkAsync('下拉层：不声明 fx 的字段被整格替换时会明说，不静默吞掉已打的内容', async () => {
+  const form = primeForm({ ...FIELD, fx: false, python: false, value: '已有文本', valueText: '已有文本' })
+  await tick()
+  pickVar(form, 'alpha')
+  const control = form.querySelector('[data-key="msg"]')
+  assert(control.value === '${alpha}', `应整格替换：${control.value}`)
+  assert(
+    /不支持与文本混排/.test(run('el.status.textContent')),
+    `替换没有提示：${run('el.status.textContent')}`,
+  )
+})
+
+checkAsync('入口层：有 fx 的字段渲染时不预拉清单，点 fx 只拉一次', async () => {
+  const form = primeForm({ ...FIELD, value: '', valueText: '' })
+  await tick()
+  // 没有下拉就不该在渲染期为它拉清单——否则「渲染慢」与「有没有下拉」两件事会被掩盖。
+  assert(scopeRequests().length === 0, `有 fx 的字段不该预拉清单，实得 ${scopeRequests().length}`)
+  form.querySelector('.exprBtn.fx').dispatch('click')
+  await tick()
+  assert(scopeRequests().length === 1, `点 fx 该拉一次清单，实得 ${scopeRequests().length}`)
+  // 替身只支持单类/复合类选择器，后代选择器写不得（写了会静默零命中）。
+  const menu = form.querySelector('.scopeMenu')
+  assert(menu, '点 fx 没弹菜单')
+  assert(menu.querySelectorAll('.scopeItem').length === 2, '菜单项没出来')
+  run('closeScopeMenu()')
+})
+
+checkAsync('提交层：下拉不进全量提交（键集合与参数一一对应）', async () => {
+  const form = primeForm({ ...FIELD, fx: false, python: false, value: '', valueText: '', set: false })
+  await tick()
+  pickVar(form, 'alpha')
+  const values = run('currentValues()')
+  assert(Object.keys(values).join(',') === 'msg', `提交键集合不对：${Object.keys(values)}`)
+  assert(values.msg === '${alpha}', `提交值不对：${values.msg}`)
+})
+
+checkAsync('联动层：参数被置灰时下拉一起禁用，条件满足后恢复', async () => {
+  const controller = {
+    ...FIELD,
+    key: 'mode',
+    label: '输入方式',
+    value: 'fill',
+    valueText: 'fill',
+    fx: false,
+    python: false,
+    enum: [
+      { value: 'fill', label: '直接填写' },
+      { value: 'type', label: '逐字模拟' },
+    ],
+  }
+  const dependent = {
+    ...FIELD,
+    key: 'msg2',
+    label: '内容',
+    type: 'string',
+    fx: false,
+    python: false,
+    depends: [{ key: 'mode', value: 'type' }],
+  }
+  primeForm(controller)
+  run(`fields = ${JSON.stringify([controller, dependent])}`)
+  run('renderForm()')
+  await tick()
+  const form = run('el.form')
+  const pick = form.querySelector('.varPick')
+  assert(pick, '依赖字段没有变量下拉')
+  assert(pick.disabled === true, '条件不满足时下拉仍可点（点进去也落不进值）')
+  const ctrl = form.querySelector('[data-key="mode"]')
+  ctrl.value = 'type'
+  ctrl.dispatch('change')
+  assert(pick.disabled === false, '条件满足后下拉没恢复')
+})
+
+// ---------- 10. 网页对象下拉（sessionId） ----------
+// 影刀口径：网页对象只能选、不能手打（官方文档「填写输入框(web)」原文「选择一个之前
+// 通过【打开网页】或【获取已打开的网页对象】指令创建的网页对象」）。四条用例各对应一个
+// 真实故障：少空选项 ⇒ 单 tab 流程被迫写死对象；不补「不在清单内」⇒ 打开面板看似为空、
+// 一保存就抹掉原值；请求不带 node_id ⇒ 后端退化成「全流程的网页对象」而不是「这一步之前可见的」；
+// 挂上 fx ⇒ 又变回两个入口。
+const WEBPAGE_FIELD = {
+  ...FIELD,
+  key: 'sessionId',
+  label: '网页对象',
+  fx: false,
+  python: false,
+  enumSource: 'webpages',
+  value: '${webpage}',
+  valueText: '${webpage}',
+  set: true,
+  required: false,
+  description: '目标网页会话（留空默认作用于当前激活网页）',
+}
+
+checkAsync('网页对象：sessionId 渲染成下拉，选项值用整串引用且带来源', async () => {
+  webpageResponse = {
+    ok: true,
+    nodeId: 'log1',
+    webpages: [
+      { ref: 'webpage', nodeId: 'openHome', label: 'webpage（openHome）' },
+      { ref: 'webpage2', nodeId: 'open2', label: 'webpage2（open2）' },
+    ],
+    total: 2,
+  }
+  const form = primeForm(WEBPAGE_FIELD)
+  await tick()
+  const control = form.querySelector('[data-key="sessionId"]')
+  assert(control, '网页对象字段没渲染控件')
+  assert(control.tagName === 'SELECT', `网页对象该是下拉，实得 ${control.tagName}`)
+  const opts = Array.from(control.children).map((o) => [o.value, o.textContent])
+  assert(opts.length === 3, `空选项 + 2 个对象应为 3 项，实得 ${JSON.stringify(opts)}`)
+  assert(opts[0][0] === '', `第一项应是空值（当前网页），实得 ${JSON.stringify(opts[0])}`)
+  assert(opts[0][1].includes('当前网页'), `空选项文案不对：${opts[0][1]}`)
+  // 存盘格式：sessionId 是普通字符串参数，值是整串 `${ref}`，不是裸名
+  assert(opts[1][0] === '${webpage}', `选项值应是整串引用，实得 ${opts[1][0]}`)
+  assert(opts[1][1] === 'webpage（openHome）', `选项没带来源：${opts[1][1]}`)
+  assert(control.value === '${webpage}', `没回显当前值：${control.value}`)
+  // 入口唯一：不能同时给 fx 或「变量▾」
+  assert(!form.querySelector('.exprBtn.fx'), '网页对象字段不该有 fx 按钮（下拉才是入口）')
+  assert(form.querySelectorAll('.varPick').length === 0, '网页对象字段不该再挂「变量▾」')
+})
+
+checkAsync('网页对象：清单按「本节点」取，不是全流程', async () => {
+  webpageResponse = { ok: true, webpages: [{ ref: 'webpage', nodeId: 'openHome', label: 'webpage（openHome）' }] }
+  primeForm(WEBPAGE_FIELD)
+  await tick()
+  const req = webpageRequests()
+  assert(req.length === 1, `该拉一次网页对象清单，实得 ${req.length}`)
+  assert(req[0].args && req[0].args.node_id === 'log1', `请求没带节点 id：${JSON.stringify(req[0].args)}`)
+  assert(
+    String((req[0].args || {}).path || '').includes('workflow.json'),
+    `请求没带流程路径：${JSON.stringify(req[0].args)}`,
+  )
+  assert(scopeRequests().length === 0, '渲染网页对象下拉不该顺手拉变量清单')
+})
+
+checkAsync('网页对象：值不在清单里时补一条，不把原值显示成空', async () => {
+  webpageResponse = { ok: true, webpages: [{ ref: 'webpage', nodeId: 'openHome', label: 'webpage（openHome）' }] }
+  // 手写的裸名（旧流程里真实存在过）：直接 select.value = 会落空 ⇒ 看似没设、
+  // 一保存就把「webpage」换成空串，而用户什么都没动。
+  const form = primeForm({ ...WEBPAGE_FIELD, value: 'webpage', valueText: 'webpage' })
+  await tick()
+  const control = form.querySelector('[data-key="sessionId"]')
+  const texts = Array.from(control.children).map((o) => o.textContent)
+  assert(
+    texts.some((t) => t.includes('不在清单内')),
+    `没补「当前值」提示项：${JSON.stringify(texts)}`,
+  )
+  assert(control.value === 'webpage', `原值被抹掉了：${control.value}`)
+})
+
+checkAsync('网页对象：一个都没有时明说「先加打开网页」，不是空白下拉', async () => {
+  webpageResponse = { ok: true, webpages: [] }
+  const form = primeForm({ ...WEBPAGE_FIELD, value: '', valueText: '', set: false })
+  await tick()
+  const control = form.querySelector('[data-key="sessionId"]')
+  const first = control.children[0].textContent
+  assert(first.includes('没有可选对象'), `空清单的提示不对：${first}`)
+  assert(control.value === '', `空清单时不该默认选中什么：${control.value}`)
 })
 
 for (const task of tasks) {

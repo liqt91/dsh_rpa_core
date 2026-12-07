@@ -2037,8 +2037,49 @@ async function domOp(payload) {
   }
   if (method === "queryAll") {
     const list = selector ? query(selector) : [];
-    const items = list.map((n) => (n.innerText == null ? n.textContent : n.innerText) || "");
+    // 属性模式：href/src 这类必须先过 URL 解析的内容，交给指令取属性值，
+    // 流程里就不必为「读链接」再写一段 page.eval。属性不存在按空串返回，
+    // 与文本模式下 innerText 缺省的口径一致。
+    const attributeName = String((args && args.attributeName) || "");
+    const items = list.map((n) => {
+      if (attributeName) {
+        const value = typeof n.getAttribute === "function" ? n.getAttribute(attributeName) : null;
+        return value == null ? "" : String(value);
+      }
+      return (n.innerText == null ? n.textContent : n.innerText) || "";
+    });
     return { matchedCount: items.length, result: items };
+  }
+  if (method === "pressKey") {
+    // 合成键盘事件（isTrusted=false）：与原本在页面脚本里手写的 KeyboardEvent 等价，
+    // 能触发页面自己的 keydown 处理器（如弹层按 Esc 关闭）；原生浏览器弹窗不吃合成事件。
+    const raw = String((args && args.keys) || "Escape").trim();
+    const key = raw.length === 1 ? raw : raw.charAt(0).toUpperCase() + raw.slice(1);
+    const codes = {
+      Escape: { code: "Escape", keyCode: 27 },
+      Enter: { code: "Enter", keyCode: 13 },
+      Tab: { code: "Tab", keyCode: 9 },
+      " ": { code: "Space", keyCode: 32 },
+      ArrowUp: { code: "ArrowUp", keyCode: 38 },
+      ArrowDown: { code: "ArrowDown", keyCode: 40 },
+    };
+    const normalized = codes[key] || { code: key, keyCode: 0 };
+    const init = {
+      key: key === " " ? " " : key,
+      code: normalized.code,
+      keyCode: normalized.keyCode,
+      which: normalized.keyCode,
+      bubbles: true,
+      cancelable: true,
+    };
+    const targets = selector
+      ? query(selector)
+      : [document, document.body].filter(Boolean);
+    targets.forEach((target) => {
+      fire(target, "keydown", init);
+      fire(target, "keyup", init);
+    });
+    return { matchedCount: targets.length, result: targets.length };
   }
   if (method === "getScrollPosition") {
     // M53：除当前位置外，额外如实回带**可滚动内容总长**（scrollWidth/scrollHeight），

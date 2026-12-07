@@ -45,7 +45,18 @@ function el(tag, attrs = {}, text = '') {
     },
     querySelectorAll(selector) { return descendants(this).filter(n => matches(n, selector)) },
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null },
-    click() { this.clicked++ },
+    listeners: [],
+    addEventListener(type, fn) { this.listeners.push({ type, fn }) },
+    removeEventListener(type, fn) {
+      this.listeners = this.listeners.filter(entry => entry.fn !== fn)
+    },
+    // 捕获阶段拦默认导航：与页面真实 click 派发同序，让 openPost 的 listener 真生效
+    click() {
+      this.clicked++
+      const event = { preventDefault() { this.prevented = true }, prevented: false }
+      this.listeners.filter(entry => entry.type === 'click').forEach(entry => entry.fn(event))
+      this.navPrevented = event.prevented
+    },
     scrollIntoView() { this.scrolled = true },
   }
 }
@@ -168,8 +179,10 @@ check('openPost：按规范化链接点当前卡片，不写 location、不碰�
   const doc = { querySelectorAll: () => [...descendants(results), dialogA.a] }
   const ctx = context(doc)
   const out = execute('openPost', ctx, ['https://www.xiaohongshu.com/explore/abcdef02'])
-  equal(out, 'clicked:https://www.xiaohongshu.com/explore/abcdef02', '返回目标错误')
+  equal(out, 'opened-modal:https://www.xiaohongshu.com/explore/abcdef02', '返回目标错误')
   equal([second.a.clicked, dialogA.a.clicked, second.result.scrolled === true], [1, 0, true], '点错节点')
+  assert(second.a.navPrevented === true, '整页导航没被拦住（风控入口复活）')
+  assert(second.a.listeners.length === 0, '一次性 listener 没自清理')
   equal(ctx.location.href, 'https://www.xiaohongshu.com/search_result?keyword=test', '发生导航')
 })
 check('openPost：当前 DOM 已卸载目标时显式失败，不取第一个', () => {
