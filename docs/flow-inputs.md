@@ -26,7 +26,7 @@
 （`"url"` 是字符串、`"retries"` 是数字、`"opts"` 是对象）；不写默认值就是 `null`。
 
 > **为什么不做成带类型的声明对象？** 那是一次**形状变更**：`Workflow.inputs` 的类型、
-> `${inputs.<名>}` 的引用文法、运行期 `scopes.inputs` 的合并方式都要跟着改，
+> `{{inputs.<名>}}` 的引用文法、运行期 `scopes.inputs` 的合并方式都要跟着改，
 > 属 ADR 级决定。M26 只把现有形状做成可编辑，不夹带形状变更。
 
 ## 2. 三个消费方
@@ -35,7 +35,7 @@
 |---|---|---|
 | 运行参数对话框 | `gui/app.py:RunInputsDialog` | 每个声明渲染一行输入框；**空文本 = 沿用默认值**；填写的内容按 **JSON** 解析 |
 | 运行期作用域 | `runtime/orchestrator.py` | `{"inputs": {**plan.workflow.inputs, **inputs}}` 合并进 `scopes.inputs`（用户填的覆盖默认值） |
-| 编译期引用校验 | `compiler/compiler.py:validate_refs` | `${inputs.<名>}` 的 `<名>` 不在声明里 → `Unknown workflow input reference` |
+| 编译期引用校验 | `compiler/compiler.py:validate_refs` | `{{inputs.<名>}}` 的 `<名>` 不在声明里 → `Unknown workflow input reference` |
 
 ## 3. 名称规则（比 `Workflow.id` 严）
 
@@ -46,11 +46,11 @@
 
 两条必须守住的边界：
 
-- **不含点号**。`${...}` 的文法（`compiler._REFERENCE`）把点号当**路径分隔符**，
-  所以 `${inputs.a.b}` 会被解析成「`inputs` 下的 `a`，再取字段 `b`」。
+- **不含点号**。`{{...}}` 的文法（`model/references.py` 的 `IDENTIFIER`）把点号当**路径分隔符**，
+  所以 `{{inputs.a.b}}` 会被解析成「`inputs` 下的 `a`，再取字段 `b`」。
   若声明叫 `a.b`，它**永远引用不上**——**静默失败比报错更坏**，因此保存时就拒绝。
 - **不占用保留名**。`inputs` / `steps` / `loop` 是内置作用域根名
-  （与 `compiler._RESERVED_ALIAS_ROOTS` 同口径），占用会使 `${...}` 引用产生歧义。
+  （与 `compiler._RESERVED_ALIAS_ROOTS` 同口径），占用会使 `{{...}}` 引用产生歧义。
 
 `Workflow.id` 的规则是 `^[A-Za-z][A-Za-z0-9_.-]*$`（**允许点号**）——它标识的是流程/文件，
 不是引用标识符，两者角色不同，规则也就不同。

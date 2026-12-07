@@ -98,7 +98,7 @@ def _manifest(command_id, output_schema):
 
 
 def test_orchestrator_resolves_output_name_subfield_reference(tmp_path):
-    """output_aliases 节点输出存入 variables；后续节点经 ${var} 引用别名。"""
+    """output_aliases 节点输出存入 variables；后续节点经 {{var}} 引用别名。"""
     commands = tmp_path / "commands"
     commands.mkdir()
     launch_out = {
@@ -140,7 +140,7 @@ def test_orchestrator_resolves_output_name_subfield_reference(tmp_path):
                     "type": "action",
                     "id": "consumer",
                     "command": "data.consume",
-                    "with": {"ref": "${web}"},
+                    "with": {"ref": "{{web}}"},
                 },
             ],
         },
@@ -163,7 +163,7 @@ def test_orchestrator_resolves_output_name_subfield_reference(tmp_path):
         e for e in events if e.get("type") == "stepCompleted" and e.get("node_id") == "consumer"
     ]
     assert consumer_events, "consumer stepCompleted event missing"
-    # EchoExecutor 返回 consumer 收到的 ref（=${web} 别名解析值）
+    # EchoExecutor 返回 consumer 收到的 ref（={{web}} 别名解析值）
     assert consumer_events[-1]["payload"]["outputs"]["value"] == "sess-abc"
 
 
@@ -197,7 +197,7 @@ def test_orchestrator_var_write_reassignment(tmp_path):
                     "type": "action",
                     "id": "read",
                     "command": "data.setVar",
-                    "with": {"varName": "snapshot", "value": "${webpage1}"},
+                    "with": {"varName": "snapshot", "value": "{{webpage1}}"},
                 },
             ],
         },
@@ -222,10 +222,10 @@ def test_orchestrator_var_write_reassignment(tmp_path):
 
 
 def test_orchestrator_accepts_chinese_variable_names(tmp_path):
-    """中文变量名要能从 manifest 校验、编译走到运行期，并被 ${} / fx 两种语法读到。
+    """中文变量名要能从 manifest 校验、编译走到运行期，并被整串 / 混排两种形态读到。
 
     只放宽 manifest 的 pattern 会让流程存得进、跑不通（或引用不到），所以这里走
-    「定义 → 普通引用 → fx 标签 → 重赋值」整条链，并在 checkpoint 里看最终值。
+    「定义 → 整串引用 → 混排引用 → 重赋值」整条链，并在 checkpoint 里看最终值。
     """
     from pathlib import Path
 
@@ -249,14 +249,13 @@ def test_orchestrator_accepts_chinese_variable_names(tmp_path):
                     "type": "action",
                     "id": "plain",
                     "command": "data.setVar",
-                    "with": {"varName": "普通结果", "value": "${测试变量}"},
+                    "with": {"varName": "普通结果", "value": "{{测试变量}}"},
                 },
                 {
                     "type": "action",
                     "id": "fx",
                     "command": "data.setVar",
-                    "with": {"varName": "标签结果", "value": "值=[测试变量]"},
-                    "_exprModes": {"value": "fx"},
+                    "with": {"varName": "混排结果", "value": "值={{测试变量}}"},
                 },
             ],
         },
@@ -279,4 +278,4 @@ def test_orchestrator_accepts_chinese_variable_names(tmp_path):
     variables = checkpoint["scopes"]["variables"]
     assert variables["测试变量"] == "你好"
     assert variables["普通结果"] == "你好"
-    assert variables["标签结果"] == "值=你好"
+    assert variables["混排结果"] == "值=你好"

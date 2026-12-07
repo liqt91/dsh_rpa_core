@@ -17,7 +17,7 @@
 | # | 优化 | 说明 | 优先级 |
 |---|---|---|---|
 | S1 | 资源类型标签 | `output_schema` 增加 `resourceType: "webPage" \| "windowHandle"`，editor 下拉按类型过滤 | P0 |
-| S2 | 引用语法统一 | 统一为 `${steps.<node>.outputs.sessionId}`，无需改动 | — |
+| S2 | 引用语法统一 | ~~统一为 `${steps.<node>.outputs.sessionId}`~~ → 2026-12 改成 `{{…}}`（M127，见 `docs/manifest-param-config.md` ⑦） | — |
 
 ### 实现方式
 

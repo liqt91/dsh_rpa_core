@@ -94,8 +94,8 @@ def _real_runner(ctx: AppContext, keyword: str, browser_type: str) -> Any:
         extra_inputs={
             "browserType": browser_type,
             "workspace": str(artifacts),
-            # 截图必须是**整串**引用（`${inputs.x}` 只认整串，混在文本里会原样输出字面量），
-            # 所以把文件名也交给这里决定，不能在流程里写 `${inputs.workspace}/results.png`。
+            # 截图必须是**整串**引用（`{{inputs.x}}` 只认整串，混在文本里会原样输出字面量），
+            # 所以把文件名也交给这里决定，不能在流程里写 `{{inputs.workspace}}/results.png`。
             "shotPath": str(artifacts / "results.png"),
         },
     )

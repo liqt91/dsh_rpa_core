@@ -1,21 +1,14 @@
 """变量改名：把流程里对某个变量的**引用**整体换成新名字。
 
 存在意义：输出别名（``output_aliases``）是跨节点传值的唯一稳定入口，可它一旦改名，
-全流程里所有 ``${旧名}`` / ``[旧名]`` 就全成了悬空引用——编译器会报
+全流程里所有 ``{{旧名}}`` 就全成了悬空引用——编译器会报
 ``Unknown reference``，而用户看到的是「我只是改了个变量名，流程图就红了」。
 改名联动就是让「改名字」这个动作自带引用迁移。
 
-引用的语法事实源只有两处，本模块也不另立一套：
-
-* ``${name}`` / ``${name.sub}``——见 ``runtime/resolver.py`` 的 ``_REFERENCE``；
-* ``[name]`` / ``[name.sub]``——见 ``model/expr_tags.py`` 的 ``TAG_PATTERN``。
-
-两类**不是**等价的两种写法，而是两种模式：
-
-* 普通模式下 ``${...}`` 只在**整串**匹配时被替换；``[name]`` 就是字面文本，
-  改了等于篡改用户数据，所以 ``tags=False`` 时一个方括号都不碰。
-* fx 模式下 ``[name]`` 可混排拼接；而整串 ``${...}`` 也被 ``resolve_tags`` 特判处理
-  （整串时保留原类型），所以 fx 字段两种语法都要改。
+引用的语法事实源只有一处（``model/references.py``）：``{{name}}`` / ``{{name.sub}}``。
+整串引用与混排里的引用是同一种东西，所以两种形态都要改——``[方括号]`` 时代还得靠
+调用方传一个 ``tags`` 开关（那时 ``[x]`` 只在 fx 字段里才是引用，别处是字面文本），
+现在这个参数连同那套语法一起没了。
 
 Python 模式字段（``_exprModes[字段] == "python"``）里的引用是**裸标识符**：运行期把
 ``scopes["variables"]`` 摊成同名字符串喂给 worker 子进程，所以 ``total = sum(rows)`` 里
@@ -30,14 +23,10 @@ import re
 import tokenize
 from typing import Any
 
-from rpa_core.model.expr_tags import IDENTIFIER, TAG_PATTERN
+from rpa_core.model.references import INLINE_REFERENCE_RE
 
-# 与 resolver._REFERENCE 同形，但**不去锚定整串**：这里要找的是文本里出现的引用，
-# 不是判断「这整串是不是一个引用」。两处口径必须一致，改一处就要改另一处。
-REF_PATTERN = r"\$\{(" + IDENTIFIER + r"(?:\." + IDENTIFIER + r")*)\}"
-
-_TAG = re.compile(TAG_PATTERN)
-_REF = re.compile(REF_PATTERN)
+# 不锚定整串：这里要找的是文本里**出现**的引用，不是判断「这整串是不是一个引用」。
+_REF = INLINE_REFERENCE_RE
 
 
 def _swap_head(path: str, renames: dict[str, str]) -> str:
@@ -49,7 +38,7 @@ def _swap_head(path: str, renames: dict[str, str]) -> str:
     return f"{new}{dot}{tail}"
 
 
-def rename_text(value: str, renames: dict[str, str], *, tags: bool) -> tuple[str, int]:
+def rename_text(value: str, renames: dict[str, str]) -> tuple[str, int]:
     """改一段文本里的引用，返回 ``(新文本, 命中数)``。空表/无命中时原样返回。"""
     if not value or not renames:
         return value, 0
@@ -62,33 +51,20 @@ def rename_text(value: str, renames: dict[str, str], *, tags: bool) -> tuple[str
         if new == path:
             return match.group(0)
         hits += 1
-        return "${" + new + "}"
+        return "{{" + new + "}}"
 
-    out = _REF.sub(_ref, value)
-    if tags:
-
-        def _tag(match: re.Match[str]) -> str:
-            nonlocal hits
-            path = match.group(1)
-            new = _swap_head(path, renames)
-            if new == path:
-                return match.group(0)
-            hits += 1
-            return "[" + new + "]"
-
-        out = _TAG.sub(_tag, out)
-    return out, hits
+    return _REF.sub(_ref, value), hits
 
 
-def rename_value(value: Any, renames: dict[str, str], *, tags: bool) -> tuple[Any, int]:
+def rename_value(value: Any, renames: dict[str, str]) -> tuple[Any, int]:
     """递归改 list/dict 里的每一段文本（``with`` 的值可以是任意 JSON）。"""
     if isinstance(value, str):
-        return rename_text(value, renames, tags=tags)
+        return rename_text(value, renames)
     if isinstance(value, list):
         hits = 0
         out: list[Any] = []
         for item in value:
-            new, count = rename_value(item, renames, tags=tags)
+            new, count = rename_value(item, renames)
             hits += count
             out.append(new)
         return out, hits
@@ -96,7 +72,7 @@ def rename_value(value: Any, renames: dict[str, str], *, tags: bool) -> tuple[An
         hits = 0
         out_map: dict[Any, Any] = {}
         for key, item in value.items():
-            new, count = rename_value(item, renames, tags=tags)
+            new, count = rename_value(item, renames)
             hits += count
             out_map[key] = new
         return out_map, hits

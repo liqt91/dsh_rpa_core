@@ -19,6 +19,7 @@ import { createBoardsPanel } from './boards/panel.js'
 import { createCells, typeIcon } from './boards/cells.js'
 import { createFlowsView } from './console/flows.js'
 import { createRunsView } from './console/runs.js'
+import { createSchedulesView } from './console/schedules.js'
 
 const navItems = [...document.querySelectorAll('.consoleNavItem')]
 const panels = {}
@@ -39,7 +40,8 @@ function setStatus(text) {
 let boardsPanel = null
 let flowsView = null
 let runsView = null
-const loaded = { boards: false, runs: false }
+let schedulesView = null
+const loaded = { boards: false, runs: false, schedules: false }
 let active = 'flows'
 
 function show(view) {
@@ -61,6 +63,10 @@ function show(view) {
   if (view === 'runs' && !loaded.runs) {
     loaded.runs = true
     runsView?.loadFlows().then(() => runsView.refresh())
+  }
+  if (view === 'schedules' && !loaded.schedules) {
+    loaded.schedules = true
+    schedulesView?.refresh()
   }
 }
 
@@ -84,6 +90,12 @@ flowsView = createFlowsView({
   confirm: (text) => window.confirm(text),
 })
 runsView = createRunsView({ document, ppx, onStatus: setStatus })
+schedulesView = createSchedulesView({
+  document,
+  ppx,
+  onStatus: setStatus,
+  confirm: (text) => window.confirm(text),
+})
 // 流程是默认页，进后台就看到列表；其余视图等点过去再拉。
 flowsView.refresh()
 

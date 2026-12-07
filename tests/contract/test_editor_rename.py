@@ -5,7 +5,7 @@
 「保存成功 + 编译红」（或更糟：编译过、运行期取到旧值）。所以这里的判据不是
 「函数算得对」，而是「**每一类引用站点**都真的被走了」：
 
-* action 的 `with`（普通 `${...}` 与 fx `[...]` 两种模式）；
+* action 的 `with`（整串引用与混排引用）；
 * python 模式字段里的裸标识符（按 tokenize 的 NAME token，不碰字符串与注释）；
 * if 的 `condition.left/right`、forEach 的 `items`、return 的 `value`。
 
@@ -42,7 +42,12 @@ def _load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("editor_api_rename", API)
+    # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
+    # 直接以单文件加载会让 `from .scheduler import ...` 报「no known parent package」。
+    pkg = types.ModuleType("editor_api_rename")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_rename"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_rename.api", API)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -141,15 +146,15 @@ def _set_var(node_id="set1", value="x", modes=None) -> dict:
 
 # ---- 站点一：普通引用 -------------------------------------------------------
 def test_rename_rewrites_plain_and_sub_path_references(editor):
-    rel = _write(editor, [_declaring_node(), _set_var(value="${old}"), _log("${old.id}")])
+    rel = _write(editor, [_declaring_node(), _set_var(value="{{old}}"), _log("{{old.id}}")])
     receipt = _rename(editor, rel, "dt1", value="new")
 
     assert receipt["ok"], receipt
     assert receipt["renamed"] == {"old": "new"}
     document = _document(editor)
-    assert _find(document, "set1")["with"]["value"] == "${new}"
+    assert _find(document, "set1")["with"]["value"] == "{{new}}"
     # 子路径只换根名：`old.id` → `new.id`，`.id` 这段是取值路径，不能一起改
-    assert _find(document, "log1")["with"]["message"] == "${new.id}"
+    assert _find(document, "log1")["with"]["message"] == "{{new.id}}"
     assert sum(hit["count"] for hit in receipt["refs"]) == 2
     assert receipt["compile"]["ok"], receipt["compile"]
 
@@ -158,38 +163,39 @@ def _log(message: str, node_id="log1") -> dict:
     return {"type": "action", "id": node_id, "command": "data.log", "with": {"message": message}}
 
 
-# ---- 站点二：fx 标签 -------------------------------------------------------
-def test_rename_rewrites_fx_tags_only_in_fx_fields(editor):
-    """fx 字段里的 `[old]` 要改；普通字段里同样的文本是**字面文本**，一个都不许动。"""
+# ---- 站点二：混排引用 -------------------------------------------------------
+def test_rename_rewrites_inline_reference_and_leaves_brackets_alone(editor):
+    """`前{{old}}后` 是混排引用，要改；`[old]` 是**字面文本**（CSS 选择器就长这样），
+    一个都不许动。"""
     rel = _write(
         editor,
         [
             _declaring_node(),
-            _set_var(value="前[old]后", modes={"value": "fx"}),
-            _log("前[old]后"),
+            _set_var(value="前{{old}}后"),
+            _log("a[old]"),
         ],
     )
     receipt = _rename(editor, rel, "dt1", value="new")
 
     assert receipt["ok"], receipt
     document = _document(editor)
-    assert _find(document, "set1")["with"]["value"] == "前[new]后"
-    assert _find(document, "log1")["with"]["message"] == "前[old]后", (
-        "普通模式字段里的方括号是字面文本，改名把它一起改掉就是篡改用户数据"
+    assert _find(document, "set1")["with"]["value"] == "前{{new}}后"
+    assert _find(document, "log1")["with"]["message"] == "a[old]", (
+        "方括号文本是字面量，改名碰它等于篡改用户数据"
     )
     assert sum(hit["count"] for hit in receipt["refs"]) == 1
 
 
 def test_rename_supports_chinese_alias_across_all_reference_sites(editor):
-    """中文别名必须和 ASCII 别名走同一条改名链：普通引用 / fx / Python / 子路径。"""
+    """中文别名必须和 ASCII 别名走同一条改名链：整串引用 / 混排 / Python / 子路径。"""
     rel = _write(
         editor,
         [
             _declaring_node(alias="旧名"),
-            _set_var(value="${旧名}"),
-            _set_var(node_id="set2", value="前[旧名]后", modes={"value": "fx"}),
+            _set_var(value="{{旧名}}"),
+            _set_var(node_id="set2", value="前{{旧名}}后"),
             _set_var(node_id="set3", value="旧名 + '旧名'", modes={"value": "python"}),
-            _log("${旧名.字段}"),
+            _log("{{旧名.字段}}"),
         ],
     )
     receipt = _rename(editor, rel, "dt1", value="新名")
@@ -197,17 +203,17 @@ def test_rename_supports_chinese_alias_across_all_reference_sites(editor):
     assert receipt["ok"], receipt
     assert receipt["renamed"] == {"旧名": "新名"}
     document = _document(editor)
-    assert _find(document, "set1")["with"]["value"] == "${新名}"
-    assert _find(document, "set2")["with"]["value"] == "前[新名]后"
+    assert _find(document, "set1")["with"]["value"] == "{{新名}}"
+    assert _find(document, "set2")["with"]["value"] == "前{{新名}}后"
     # Python 标识符按 tokenize 改，字符串字面量不动
     assert _find(document, "set3")["with"]["value"] == "新名 + '旧名'"
-    assert _find(document, "log1")["with"]["message"] == "${新名.字段}"
+    assert _find(document, "log1")["with"]["message"] == "{{新名.字段}}"
     assert receipt["compile"]["ok"], receipt["compile"]
 
 
 def test_chinese_alias_must_still_start_with_letter_or_underscore(editor):
     """放宽到 Unicode 不是放宽成任意文本：数字开头的中文名照旧拒绝写盘。"""
-    rel = _write(editor, [_declaring_node(), _log("${old}")])
+    rel = _write(editor, [_declaring_node(), _log("{{old}}")])
     before = _target(editor).read_bytes()
 
     receipt = _rename(editor, rel, "dt1", value="1中文")
@@ -240,7 +246,7 @@ def test_python_field_with_syntax_error_is_reported_not_silently_misnamed(editor
         [
             _declaring_node(),
             _set_var(value="def (:", modes={"value": "python"}),
-            _log("${old}"),
+            _log("{{old}}"),
         ],
     )
     receipt = _rename(editor, rel, "dt1", value="new")
@@ -249,7 +255,7 @@ def test_python_field_with_syntax_error_is_reported_not_silently_misnamed(editor
     assert _find(_document(editor), "set1")["with"]["value"] == "def (:", "语法错的 py 源码被改了"
     assert receipt["pySkipped"] == [{"nodeId": "set1", "field": "value"}], receipt["pySkipped"]
     # 结构化引用照旧要改：不能因为有个改不动的 py 字段就整单放弃
-    assert _find(_document(editor), "log1")["with"]["message"] == "${new}"
+    assert _find(_document(editor), "log1")["with"]["message"] == "{{new}}"
 
 
 # ---- 站点四：条件 / 循环集合 / 返回值 ---------------------------------------
@@ -261,19 +267,19 @@ def test_rename_rewrites_condition_items_and_return(editor):
             {
                 "type": "if",
                 "id": "if1",
-                "condition": {"op": "eq", "left": "${old}", "right": "${old.iso}"},
+                "condition": {"op": "eq", "left": "{{old}}", "right": "{{old.iso}}"},
                 "then": [
                     {
                         "type": "forEach",
                         "id": "fe1",
-                        "items": "${old}",
+                        "items": "{{old}}",
                         "item_var": "row",
-                        "children": [_log("[row]${old}")],
+                        "children": [_log("[row]{{old}}")],
                     }
                 ],
                 "else": [],
             },
-            {"type": "return", "id": "ret1", "value": "${old}"},
+            {"type": "return", "id": "ret1", "value": "{{old}}"},
         ],
     )
     receipt = _rename(editor, rel, "dt1", value="new")
@@ -281,10 +287,10 @@ def test_rename_rewrites_condition_items_and_return(editor):
     assert receipt["ok"], receipt
     document = _document(editor)
     condition = _find(document, "if1")["condition"]
-    assert condition["left"] == "${new}"
-    assert condition["right"] == "${new.iso}"
-    assert _find(document, "fe1")["items"] == "${new}"
-    assert _find(document, "ret1")["value"] == "${new}"
+    assert condition["left"] == "{{new}}"
+    assert condition["right"] == "{{new.iso}}"
+    assert _find(document, "fe1")["items"] == "{{new}}"
+    assert _find(document, "ret1")["value"] == "{{new}}"
     hit_fields = {(hit["nodeId"], hit["field"]) for hit in receipt["refs"]}
     assert hit_fields == {
         ("if1", "condition.left"),
@@ -294,7 +300,7 @@ def test_rename_rewrites_condition_items_and_return(editor):
         # 循环体里的日志节点也引用了旧名——它同样是「站点」，漏了就是漏改
         ("log1", "message"),
     }, hit_fields
-    assert _find(document, "log1")["with"]["message"] == "[row]${new}"
+    assert _find(document, "log1")["with"]["message"] == "[row]{{new}}"
 
 
 def test_rename_rewrites_for_range_and_while_fields(editor):
@@ -305,16 +311,16 @@ def test_rename_rewrites_for_range_and_while_fields(editor):
             {
                 "type": "forRange",
                 "id": "fr1",
-                "start": "${old}",
-                "end": "${old}",
-                "step": "${old}",
+                "start": "{{old}}",
+                "end": "{{old}}",
+                "step": "{{old}}",
                 "item_var": "i",
                 "children": [],
             },
             {
                 "type": "while",
                 "id": "wh1",
-                "condition": {"op": "lt", "left": "${old}", "right": "${old.iso}"},
+                "condition": {"op": "lt", "left": "{{old}}", "right": "{{old.iso}}"},
                 "max_iterations": 100,
                 "children": [],
             },
@@ -324,21 +330,21 @@ def test_rename_rewrites_for_range_and_while_fields(editor):
     assert receipt["ok"], receipt
     doc = _document(editor)
     fr1 = _find(doc, "fr1")
-    assert (fr1["start"], fr1["end"], fr1["step"]) == ("${new}", "${new}", "${new}")
+    assert (fr1["start"], fr1["end"], fr1["step"]) == ("{{new}}", "{{new}}", "{{new}}")
     wh1 = _find(doc, "wh1")
-    assert (wh1["condition"]["left"], wh1["condition"]["right"]) == ("${new}", "${new.iso}")
+    assert (wh1["condition"]["left"], wh1["condition"]["right"]) == ("{{new}}", "{{new.iso}}")
 
 
 # ---- 边界：不该动的时候一个字节都不动 ---------------------------------------
 def test_alias_write_without_rename_does_not_touch_references(editor):
     """改名只认「同一输出字段的旧名 → 新名」。首次设别名不是改名，引用无从谈起。"""
-    rel = _write(editor, [_declaring_node(alias=""), _log("${old}")])
+    rel = _write(editor, [_declaring_node(alias=""), _log("{{old}}")])
     receipt = _rename(editor, rel, "dt1", value="old")
 
     assert receipt["ok"], receipt
     assert receipt["renamed"] == {}
     assert receipt["refs"] == []
-    assert _find(_document(editor), "log1")["with"]["message"] == "${old}"
+    assert _find(_document(editor), "log1")["with"]["message"] == "{{old}}"
 
 
 def test_rename_into_an_occupied_name_is_refused_before_writing(editor):
@@ -347,7 +353,7 @@ def test_rename_into_an_occupied_name_is_refused_before_writing(editor):
         [
             _declaring_node(),
             _declaring_node(node_id="dt2", alias="taken"),
-            _log("${old}"),
+            _log("{{old}}"),
         ],
     )
     before = _target(editor).read_bytes()
@@ -370,7 +376,7 @@ def test_rename_into_a_loop_variable_name_is_refused(editor):
             {
                 "type": "forEach",
                 "id": "fe1",
-                "items": "${old}",
+                "items": "{{old}}",
                 "item_var": "row",
                 "children": [_log("[row]")],
             },
@@ -393,7 +399,7 @@ def test_save_params_carries_the_rename_in_one_write(editor):
     分两个 RPC 就会出现「参数存进去了、别名被拒了」的半成功状态，用户既不知道文件
     到哪一步，也没法撤销。
     """
-    rel = _write(editor, [_declaring_node(), _log("${old}")])
+    rel = _write(editor, [_declaring_node(), _log("{{old}}")])
     editor._flows.pop(rel, None)
     detail = editor.node_detail(rel, "dt1")
     params = {field["key"]: field["valueText"] for field in detail["fields"]}
@@ -410,12 +416,12 @@ def test_save_params_carries_the_rename_in_one_write(editor):
     assert receipt["renamed"] == {"old": "new"}
     document = _document(editor)
     assert _find(document, "dt1")["output_aliases"] == {"value": "new"}
-    assert _find(document, "log1")["with"]["message"] == "${new}"
+    assert _find(document, "log1")["with"]["message"] == "{{new}}"
 
 
 def test_alias_rejected_by_save_params_leaves_params_unwritten(editor):
     """别名闸门在写盘之前：别名不合法时，**参数也不许落地**（否则就是半成功）。"""
-    rel = _write(editor, [_declaring_node(), _log("${old}")])
+    rel = _write(editor, [_declaring_node(), _log("{{old}}")])
     editor._flows.pop(rel, None)
     detail = editor.node_detail(rel, "dt1")
     params = {field["key"]: field["valueText"] for field in detail["fields"]}

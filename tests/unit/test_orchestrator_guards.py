@@ -69,7 +69,7 @@ def test_try_error_variable_is_lexically_scoped(tmp_path):
                         ],
                         "catch": [],
                     },
-                    {"type": "return", "id": "return", "value": "${caught}"},
+                    {"type": "return", "id": "return", "value": "{{caught}}"},
                 ],
             },
         }
@@ -116,7 +116,7 @@ def test_for_each_accepts_tuple_but_not_string(tmp_path):
                         "type": "action",
                         "id": "echo",
                         "command": "test.echo",
-                        "with": {"value": "${loop.item}"},
+                        "with": {"value": "{{loop.item}}"},
                     }
                 ],
             },

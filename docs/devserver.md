@@ -15,7 +15,7 @@ uv run python -m rpa_core.cli devserver --port 9000 --workflows D:\tmp\workflows
 
 启动后浏览器打开 `http://127.0.0.1:8765/` 即编辑器单页（M9，ADR 0008：零构建 vanilla HTML/JS，无 npm/打包器/CDN；`GET /` 是唯一静态路由，不开放其他文件路径）。
 
-编辑器用法：左侧命令面板（可过滤）点击追加节点 → 画布选中节点 → 右侧属性表单按 input_schema 生成字段（值支持 `${inputs.x}` 引用）→「编译」回显 `errors[]` → 在文件名框填**流程名**（= `workflows/<名>/`）→「保存」（草稿可保存，不要求编译通过）。「打开」下拉列出 workflows 根下含 `workflow.json` 的目录。**元素库面板只显示当前流程名的元素资产**（流程名变化即刷新；未命名时提示）。
+编辑器用法：左侧命令面板（可过滤）点击追加节点 → 画布选中节点 → 右侧属性表单按 input_schema 生成字段（值支持 `{{inputs.x}}` 引用）→「编译」回显 `errors[]` → 在文件名框填**流程名**（= `workflows/<名>/`）→「保存」（草稿可保存，不要求编译通过）。「打开」下拉列出 workflows 根下含 `workflow.json` 的目录。**元素库面板只显示当前流程名的元素资产**（流程名变化即刷新；未命名时提示）。
 
 安全边界（ADR 0007 §6）：仅监听 `127.0.0.1`、请求体上限 1 MiB（`PAYLOAD_TOO_LARGE`）、workflow 名限 `[A-Za-z][A-Za-z0-9_-]*` 且 resolve 后必须在根目录内（越界 `FORBIDDEN`）。无认证——设计期本地工具，远程/多用户需新 ADR。
 

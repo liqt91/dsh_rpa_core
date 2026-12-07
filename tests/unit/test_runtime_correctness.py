@@ -95,7 +95,7 @@ def test_reference_and_schema_errors_have_stable_codes_and_context(tmp_path):
     runner, reference_plan = build(
         tmp_path,
         {
-            **action_workflow(**{"with": {"value": "${inputs.user.name}"}}),
+            **action_workflow(**{"with": {"value": "{{inputs.user.name}}"}}),
             "inputs": {"user": {}},
         },
         executor,

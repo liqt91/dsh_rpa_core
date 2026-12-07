@@ -40,7 +40,12 @@ def _load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("editor_api_param_form", API)
+    # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
+    # 直接以单文件加载会让 `from .scheduler import ...` 报「no known parent package」。
+    pkg = types.ModuleType("editor_api_param_form")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_param_form"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_param_form.api", API)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -125,59 +130,72 @@ def test_field_metadata_carries_expression_capability(editor):
 
 
 # ---- 模式层 + 提交层 --------------------------------------------------------
-def test_save_persists_fx_mode_and_runtime_resolves_it(editor):
-    """保存 fx 模式 → 文件里有 `_exprModes`，且运行期的标签替换真能取到值。"""
-    rel = _make_flow(editor, [_log_node(message="你好[inputs.who]")])
+def test_save_keeps_mixed_reference_and_runtime_resolves_it(editor):
+    """x-fx 字段里的混排引用按**字符串**存下，运行期按声明解析（节点里没有模式状态）。"""
+    rel = _make_flow(editor, [_log_node(message="你好{{inputs.who}}")])
     result = editor.save_node_params(
-        rel, "log1", {"message": "你好[inputs.who]", "level": ""},
-        expr_modes={"message": "fx", "level": ""},
+        rel, "log1", {"message": "你好{{inputs.who}}", "level": ""},
     )
     assert result["ok"] is True, result
-    assert _node(editor, rel)["_exprModes"] == {"message": "fx"}
+    node = _node(editor, rel)
+    assert node["with"]["message"] == "你好{{inputs.who}}"
+    assert "_exprModes" not in node, "变量引用不再是模式：节点里不该留下状态"
 
-    from rpa_core.runtime.resolver import resolve_tags
+    from rpa_core.runtime.resolver import resolve_mixed
 
-    assert resolve_tags("你好[inputs.who]", {"inputs": {"who": "世界"}}) == "你好世界"
+    assert resolve_mixed("你好{{inputs.who}}", {"inputs": {"who": "世界"}}) == "你好世界"
 
 
-def test_save_clears_mode_when_no_tag_left(editor):
-    """标签被删光 ⇒ 自动撤销 fx 态（不报错，也不能留一个空模式）。
+def test_legacy_fx_mode_in_file_is_inert(editor):
+    """旧文件里遗留的 `_exprModes: {"message": "fx"}` 不再有语义，也不会让编译变红。
 
-    这是「用户把最后一个标签删掉」的正常操作序列。留着空 fx 态不会让运行期出错
-    （`resolve_tags` 对无标签字符串原样返回），但它会在下次打开面板时显示「fx 开着」，
-    而字段里一个变量都没有——没人解释得清这是什么状态。
+    开发期硬切不写迁移（invariant #15），但遗留值不能变成「流程打不开」：运行时读的是
+    manifest 的 `x-fx`，节点上这个键只是没人读的历史残留。
     """
-    rel = _make_flow(editor, [_log_node(message="你好[inputs.who]")])
-    editor.save_node_params(
-        rel, "log1", {"message": "你好[inputs.who]", "level": ""},
-        expr_modes={"message": "fx"},
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "log1",
+                "command": "data.log",
+                "with": {"message": "你好{{inputs.who}}", "level": "info"},
+                "_exprModes": {"message": "fx"},
+            }
+        ],
+        inputs={"who": "世界"},
     )
-    assert "_exprModes" in _node(editor, rel)
-
     result = editor.save_node_params(
-        rel, "log1", {"message": "你好", "level": ""}, expr_modes={"message": "fx"}
+        rel, "log1", {"message": "你好{{inputs.who}}", "level": "info"}
     )
     assert result["ok"] is True, result
-    assert "_exprModes" not in _node(editor, rel)
-    assert result["modesCleared"] == ["message"]
+    assert result["compile"]["ok"] is True, result["compile"]
 
 
 def test_save_removes_empty_mode_map_entirely(editor):
-    """全部模式都被撤销 ⇒ 整个 `_exprModes` 键消失（不留 `{}` 噪声）。"""
-    rel = _make_flow(editor, [_log_node(message="你好[inputs.who]")])
-    editor.save_node_params(
-        rel, "log1", {"message": "你好[inputs.who]", "level": ""},
-        expr_modes={"message": "fx"},
+    """全部表达式模式都被撤销 ⇒ 整个 `_exprModes` 键消失（不留 `{}` 噪声）。"""
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "set1",
+                "command": "data.setVar",
+                "with": {"varName": "v", "varType": "number", "value": "1 + 1"},
+                "_exprModes": {"value": "python"},
+            }
+        ],
     )
     result = editor.save_node_params(
-        rel, "log1", {"message": "", "level": ""}, expr_modes={"message": "fx"}
+        rel, "set1", {"varName": "v", "varType": "number", "value": ""},
+        expr_modes={"value": "python"},
     )
     assert result["ok"] is True, result
     assert "_exprModes" not in _node(editor, rel)
 
 
 def test_save_rejects_mode_not_declared_by_manifest(editor):
-    """字段没声明 `x-fx` 就不许设 fx，而且**一个字都不许写盘**。
+    """字段没声明 `x-python` 就不许设 python，而且**一个字都不许写盘**。
 
     这条挡的是前端 bug 与手改文件：能力由 manifest 决定，界面不该能造出一个
     声明里没有的模式。判据要连带核「文件逐字节未变」——只断言「返回了错误」的话，
@@ -187,37 +205,42 @@ def test_save_rejects_mode_not_declared_by_manifest(editor):
     before = (editor.WORKSPACE / rel).read_bytes()
     result = editor.save_node_params(
         rel, "log1", {"message": "你好", "level": "info"},
-        expr_modes={"level": "fx"},
+        expr_modes={"message": "python"},
     )
     assert result["ok"] is False
     assert result["code"] == "INVALID_VALUE"
-    assert "x-fx" in result["error"]
+    assert "x-python" in result["error"]
     assert (editor.WORKSPACE / rel).read_bytes() == before
 
 
 def test_save_rejects_unknown_mode_value(editor):
-    """`js` 这种值运行期会被当普通模式（静默降级）⇒ 提交时就拒。"""
+    """`js` 这种值运行期会被当普通模式（静默降级）⇒ 提交时就拒。
+
+    `fx` 也在这张拒绝表里：M127 起它不再是模式，前端若还提交 fx，必须当场红——
+    静默忽略会让「我明明开了变量模式」变成一句无从查证的话。
+    """
     rel = _make_flow(editor, [_log_node()])
-    result = editor.save_node_params(
-        rel, "log1", {"message": "你好", "level": ""}, expr_modes={"message": "js"}
-    )
-    assert result["ok"] is False and result["code"] == "INVALID_VALUE"
-    assert "js" in result["error"]
+    for bad in ("js", "fx"):
+        result = editor.save_node_params(
+            rel, "log1", {"message": "你好", "level": ""}, expr_modes={"message": bad}
+        )
+        assert result["ok"] is False and result["code"] == "INVALID_VALUE", result
+        assert bad in result["error"]
 
 
-def test_compile_reports_unknown_fx_tag(editor):
-    """fx 标签引用了不存在的变量 ⇒ 保存后的编译结果必须红（而不是等运行期）。
+def test_compile_reports_unknown_reference(editor):
+    """引用不存在的变量 ⇒ 保存后的编译结果必须红（而不是等运行期）。
 
     保存语义仍是「落盘 + 回报编译结果」（与既有类型错误一致），但回报必须是红：
-    前端把 `compile.ok === false` 显示出来，用户当场就知道 `[nope]` 打错了。
+    前端把 `compile.ok === false` 显示出来，用户当场就知道 `{{nope}}` 打错了。
     """
-    rel = _make_flow(editor, [_log_node(message="值=[nope]")])
+    rel = _make_flow(editor, [_log_node(message="值={{nope}}")])
     result = editor.save_node_params(
-        rel, "log1", {"message": "值=[nope]", "level": ""}, expr_modes={"message": "fx"}
+        rel, "log1", {"message": "值={{nope}}", "level": ""}
     )
     assert result["ok"] is True, result
     assert result["compile"]["ok"] is False, result["compile"]
-    assert "[nope]" in result["compile"]["error"]
+    assert "nope" in result["compile"]["error"]
 
 
 # ---- 变量菜单 ---------------------------------------------------------------
@@ -308,7 +331,7 @@ def test_every_menu_entry_actually_compiles(editor):
         scopes = editor.variable_scopes(rel, node_id)
         for group in scopes["groups"]:
             for item in group["items"]:
-                value = "${" + item["ref"] + "}"
+                value = "{{" + item["ref"] + "}}"
                 rel = _scoped_flow(editor, target=node_id, message=value)
                 result = editor.save_node_params(rel, node_id, {"message": value, "level": ""})
                 assert result["ok"] is True, (node_id, item, result)
@@ -367,8 +390,8 @@ def test_depends_marks_the_cdp_only_fields(editor):
     assert depends["selector"] == []
 
 
-def test_save_accepts_fx_and_python_on_non_string_typed_fields(editor):
-    """integer / object 等非字符串字段启用 fx / python 时保存阶段跳过字面 JSON 强转。"""
+def test_save_accepts_references_and_python_on_non_string_typed_fields(editor):
+    """integer / object 等非字符串字段写引用或 python 时，保存阶段跳过字面 JSON 强转。"""
     rel = _make_flow(
         editor,
         [
@@ -383,8 +406,7 @@ def test_save_accepts_fx_and_python_on_non_string_typed_fields(editor):
     res_fx = editor.save_node_params(
         rel,
         "get1",
-        {"table": "default", "row": "[inputs.rowNum]", "column": "姓名"},
-        expr_modes={"row": "fx", "column": ""},
+        {"table": "default", "row": "{{inputs.rowNum}}", "column": "姓名"},
     )
     assert res_fx["ok"] is True, res_fx
     assert res_fx["compile"]["ok"] is True, res_fx["compile"]
@@ -392,15 +414,14 @@ def test_save_accepts_fx_and_python_on_non_string_typed_fields(editor):
         "children"
     ]
     saved_nodes = {n["id"]: n for n in root_children}
-    assert saved_nodes["get1"]["with"]["row"] == "[inputs.rowNum]"
-    assert saved_nodes["get1"]["_exprModes"] == {"row": "fx"}
+    assert saved_nodes["get1"]["with"]["row"] == "{{inputs.rowNum}}"
+    assert "_exprModes" not in saved_nodes["get1"]
 
-    # 把 fx 标签删光且给了非法整数字面量时仍必须拦截，不能绕开字面量类型校验
+    # 不是引用就必须是合法整数字面量，不能绕开类型校验
     bad_fx = editor.save_node_params(
         rel,
         "get1",
         {"table": "default", "row": "not_int", "column": "姓名"},
-        expr_modes={"row": "fx", "column": ""},
     )
     assert bad_fx["ok"] is False and bad_fx["code"] == "INVALID_VALUE"
 
@@ -421,7 +442,7 @@ def test_save_accepts_fx_and_python_on_non_string_typed_fields(editor):
 
 
 def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):
-    """forEach.items 支持不带引号的 ${...}，详情回显不包多余引号，且带 fx 变量入口。"""
+    """forEach.items 支持不带引号的 {{...}}，详情回显不包多余引号，且带变量入口。"""
     rel = _make_flow(
         editor,
         [{"type": "forEach", "id": "loop1", "items": [], "item_var": "row", "children": []}],
@@ -434,14 +455,14 @@ def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):
     saved = editor.save_structured_params(
         rel,
         "loop1",
-        {"items": "${inputs.rows}", "item_var": "row"},
+        {"items": "{{inputs.rows}}", "item_var": "row"},
     )
     assert saved["ok"] is True, saved
     assert saved["compile"]["ok"] is True, saved["compile"]
 
     detail_after = editor.structural_detail(rel, "loop1")
     fields_after = {f["key"]: f for f in detail_after["fields"]}
-    assert fields_after["items"]["valueText"] == "${inputs.rows}"
+    assert fields_after["items"]["valueText"] == "{{inputs.rows}}"
 
     bad = editor.save_structured_params(
         rel,
@@ -467,7 +488,7 @@ def test_chinese_loop_variable_survives_save_and_enters_fx_menu(editor):
         inputs={"rows": ["a", "b"]},
     )
     saved = editor.save_structured_params(
-        rel, "loop1", {"items": "${inputs.rows}", "item_var": "项"}
+        rel, "loop1", {"items": "{{inputs.rows}}", "item_var": "项"}
     )
     assert saved["ok"] is True, saved
     assert saved["compile"]["ok"] is True, saved["compile"]
@@ -482,7 +503,7 @@ def test_chinese_loop_variable_survives_save_and_enters_fx_menu(editor):
     assert "loop.项" in refs, refs
 
     bad = editor.save_structured_params(
-        rel, "loop1", {"items": "${inputs.rows}", "item_var": "1项"}
+        rel, "loop1", {"items": "{{inputs.rows}}", "item_var": "1项"}
     )
     assert bad["ok"] is False and bad["code"] == "INVALID_VALUE"
 
@@ -531,14 +552,14 @@ def test_for_range_while_break_continue_editor_lifecycle(editor):
     assert bad_range["ok"] is False and bad_range["code"] == "INVALID_VALUE"
 
     good_range = editor.save_structured_params(
-        rel, fr_id, {"start": "1", "end": "${inputs.who}", "step": "2", "item_var": "idx"}
+        rel, fr_id, {"start": "1", "end": "{{inputs.who}}", "step": "2", "item_var": "idx"}
     )
     assert good_range["ok"] is True, good_range
 
     good_while = editor.save_structured_params(
         rel,
         while_id,
-        {"op": "eq", "left": "${inputs.who}", "right": "世界", "max_iterations": "50"},
+        {"op": "eq", "left": "{{inputs.who}}", "right": "世界", "max_iterations": "50"},
     )
     assert good_while["ok"] is True, good_while
     assert editor.structural_detail(rel, br_id)["editable"] is False
@@ -564,7 +585,7 @@ def test_session_field_advertises_webpage_enum_source(editor):
                 "type": "action",
                 "id": "read1",
                 "command": "browser.getText",
-                "with": {"sessionId": "${webpage}", "selector": "body"},
+                "with": {"sessionId": "{{webpage}}", "selector": "body"},
             },
         ],
     )

@@ -17,7 +17,7 @@
         "id": "attachMain",
         "command": "desktop.win32.attachWindow",
         "with": {
-          "title": "${inputs.title}",
+          "title": "{{inputs.title}}",
           "className": "Notepad"
         }
       },
@@ -26,7 +26,7 @@
         "id": "openDialog",
         "command": "desktop.win32.menuSelect",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "menuPath": ["文件(&F)", "打开(O)...\tCtrl+O"]
         }
       },
@@ -36,7 +36,7 @@
         "command": "desktop.win32.attachWindow",
         "with": {
           "className": "#32770",
-          "processId": "${steps.attachMain.outputs.processId}"
+          "processId": "{{steps.attachMain.outputs.processId}}"
         }
       },
       {
@@ -44,7 +44,7 @@
         "id": "findFileNameInput",
         "command": "desktop.win32.findElement",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "locator": {
             "backend": "win32",
             "className": "Edit",
@@ -58,9 +58,9 @@
         "id": "inputPath",
         "command": "desktop.win32.input",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
-          "elementId": "${steps.findFileNameInput.outputs.elementId}",
-          "text": "${inputs.filePath}"
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
+          "elementId": "{{steps.findFileNameInput.outputs.elementId}}",
+          "text": "{{inputs.filePath}}"
         }
       },
       {
@@ -68,7 +68,7 @@
         "id": "confirmOpen",
         "command": "desktop.win32.hotkey",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "keys": "{ENTER}"
         }
       },
@@ -78,7 +78,7 @@
         "command": "desktop.win32.attachWindow",
         "with": {
           "className": "Notepad",
-          "processId": "${steps.attachMain.outputs.processId}"
+          "processId": "{{steps.attachMain.outputs.processId}}"
         }
       },
       {
@@ -86,7 +86,7 @@
         "id": "closeDialog",
         "command": "desktop.win32.closeSession",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}"
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}"
         }
       },
       {
@@ -94,7 +94,7 @@
         "id": "closeMain",
         "command": "desktop.win32.closeSession",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}"
         }
       },
       {
@@ -102,13 +102,13 @@
         "id": "closeOpened",
         "command": "desktop.win32.closeSession",
         "with": {
-          "sessionId": "${steps.attachOpened.outputs.sessionId}"
+          "sessionId": "{{steps.attachOpened.outputs.sessionId}}"
         }
       },
       {
         "type": "return",
         "id": "return",
-        "value": "${steps.attachOpened.outputs.workWindowId}"
+        "value": "{{steps.attachOpened.outputs.workWindowId}}"
       }
     ]
   }

@@ -130,7 +130,7 @@ def test_compile_rejects_unknown_command_and_forward_step():
                             "id": "later",
                             "command": "browser.getText",
                             "with": {
-                                "sessionId": "${steps.future.outputs.sessionId}",
+                                "sessionId": "{{steps.future.outputs.sessionId}}",
                                 "selector": "h1",
                             },
                         },
@@ -148,7 +148,7 @@ def test_compile_rejects_unknown_command_and_forward_step():
 
 
 def test_compile_accepts_output_name_reference_after_declaration():
-    """打开网页配 output_aliases 后，后续节点可引用 ${web}（sessionId 整值）与其子字段。"""
+    """打开网页配 output_aliases 后，后续节点可引用 {{web}}（sessionId 整值）与其子字段。"""
     plan = WorkflowCompiler(catalog()).compile(
         workflow(
             {
@@ -166,7 +166,7 @@ def test_compile_accepts_output_name_reference_after_declaration():
                         "type": "action",
                         "id": "read",
                         "command": "browser.getText",
-                        "with": {"sessionId": "${web}", "selector": "h1"},
+                        "with": {"sessionId": "{{web}}", "selector": "h1"},
                     },
                 ],
             }
@@ -190,7 +190,7 @@ def test_compile_rejects_forward_variable_reference():
                             "type": "action",
                             "id": "read",
                             "command": "browser.getText",
-                            "with": {"sessionId": "${web}", "selector": "h1"},
+                            "with": {"sessionId": "{{web}}", "selector": "h1"},
                         },
                         {
                             "type": "action",
@@ -226,7 +226,7 @@ def test_compile_rejects_undeclared_variable_reference():
                             "type": "action",
                             "id": "read",
                             "command": "browser.getText",
-                            "with": {"sessionId": "${nope}", "selector": "h1"},
+                            "with": {"sessionId": "{{nope}}", "selector": "h1"},
                         },
                     ],
                 }
@@ -315,7 +315,7 @@ def test_compile_allows_var_write_reassignment():
                         "type": "action",
                         "id": "read",
                         "command": "data.setVar",
-                        "with": {"varName": "snapshot", "value": "${webpage1}"},
+                        "with": {"varName": "snapshot", "value": "{{webpage1}}"},
                     },
                 ],
             }
@@ -360,7 +360,7 @@ def test_compile_rejects_forward_reference_to_var_write():
                             "type": "action",
                             "id": "read",
                             "command": "data.setVar",
-                            "with": {"varName": "snapshot", "value": "${later}"},
+                            "with": {"varName": "snapshot", "value": "{{later}}"},
                         },
                         {
                             "type": "action",
@@ -423,7 +423,7 @@ def test_compile_defers_value_validation_to_runtime():
 
     这条判据钉的是**界面**，不是实现细节：把值也搬进编译器看起来更"严谨"，
     但静态看到的值与运行期校验的值根本不是同一个东西——
-    ① `"${steps.x.outputs.items}"` 静态是字符串、运行期才是 array；
+    ① `"{{steps.x.outputs.items}}"` 静态是字符串、运行期才是 array；
     ② `expr_modes[key] == "python"` 的字段里存的是 **Python 源码**（如 `len(rows)`），
        拿它对 `integer` 判类型必然误伤；
     ③ `INVALID_INPUT` 的错误码/上下文契约（`tests/unit/test_runtime_correctness.py`）

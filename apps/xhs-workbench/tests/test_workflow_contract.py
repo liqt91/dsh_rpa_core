@@ -18,8 +18,8 @@ from typing import Any
 
 WF_DIR = Path(__file__).resolve().parents[1] / "workflows"
 WF = WF_DIR / "xhs_product_search.json"
-INPUT_RE = re.compile(r"\$\{inputs\.([A-Za-z0-9_]+)\}")
-STEP_RE = re.compile(r"\$\{steps\.([A-Za-z0-9_]+)\.outputs\.([A-Za-z0-9_]+)\}")
+INPUT_RE = re.compile(r"\{\{inputs\.([A-Za-z0-9_]+)\}\}")
+STEP_RE = re.compile(r"\{\{steps\.([A-Za-z0-9_]+)\.outputs\.([A-Za-z0-9_]+)\}\}")
 BRANCHES = ("children", "then", "else", "catch")
 
 # 结构锚点：每个 action 都登记；删掉任何一步都必须在这里变红。
@@ -157,7 +157,7 @@ def test_scripts_have_visible_comments_and_batch_arg_is_a_string() -> None:
         assert node["_comment"] not in node["with"], "注释是节点元数据，不是命令参数"
     scanner = by_id()["listPosts"]
     assert scanner["_comment"] == "扫描当前已加载帖子，按链接去重并排除已采集项"
-    assert scanner["with"]["args"] == ["${inputs.batchSizeText}"]
+    assert scanner["with"]["args"] == ["{{inputs.batchSizeText}}"]
     schema = (WF_DIR.parents[2] / "commands/browser/executeScript.json").read_text(encoding="utf-8")
     props = json.loads(schema)["input_schema"]["properties"]
     resolved_args = [document()["inputs"]["batchSizeText"]]
@@ -214,9 +214,9 @@ def test_single_tab_session_is_used_and_closed() -> None:
         for node in acts
         if "sessionId" in (node.get("with") or {})
     }
-    assert sessions == {"${webpage}"}
-    assert by_id()["close"]["with"]["sessionId"] == "${webpage}"
-    # `${webpage}` 不是魔法字符串：它必须是 openHome 给自己的 sessionId 起的别名。
+    assert sessions == {"{{webpage}}"}
+    assert by_id()["close"]["with"]["sessionId"] == "{{webpage}}"
+    # `{{webpage}}` 不是魔法字符串：它必须是 openHome 给自己的 sessionId 起的别名。
     # 少了这条，「别名被删、引用还在」会一路走到编译期才红（或者更糟，被别处同名变量接住）。
     home = next(n for n in nodes() if n.get("id") == "openHome")
     assert home["command"] == "browser.navigate"
@@ -264,17 +264,17 @@ def test_enter_search_has_fallback_when_url_does_not_change() -> None:
     """
     acts = by_id()
     assert acts["typeKeyword"]["with"]["pressEnter"] is True
-    assert acts["typeKeyword"]["with"]["text"] == "${inputs.keyword}"
+    assert acts["typeKeyword"]["with"]["text"] == "{{inputs.keyword}}"
     probe = _scripts()["probeSearch"]
     assert "search_result" in probe and "location.href" in probe
     node = _controls()["needFallback"]
     assert node["type"] == "if" and node["condition"]["op"] == "truthy"
-    assert node["condition"]["left"] == "${searchProbe}"
+    assert node["condition"]["left"] == "{{searchProbe}}"
     assert [c["id"] for c in node["then"]] == ["fallbackNav"]
     assert node["else"] == []
     fallback = acts["fallbackNav"]
     assert fallback["command"] == "browser.executeScript"
-    assert fallback["with"]["args"] == ["${inputs.keyword}"]
+    assert fallback["with"]["args"] == ["{{inputs.keyword}}"]
     script = fallback["with"]["script"]
     assert "search_result" in script and "encodeURIComponent" in script
     assert "location.href" in script, "兜底必须同 tab 导航"
@@ -286,7 +286,7 @@ def test_ai_panel_close_is_conditional() -> None:
     assert "点点" in probe and "close" in probe
     node = _controls()["hasAiPanel"]
     assert node["type"] == "if" and node["condition"]["op"] == "truthy"
-    assert node["condition"]["left"] == "${aiPanelProbe}"
+    assert node["condition"]["left"] == "{{aiPanelProbe}}"
     assert [c["id"] for c in node["then"]] == ["closeAiPanel"]
     assert node["else"] == []
     close = _scripts()["closeAiPanel"]
@@ -331,16 +331,16 @@ def test_items_are_waited_for_before_scraping() -> None:
     # 截图落在取数之前：既是「当时页面长什么样」的证据，也不受取数结果影响
     assert ids.index("shotResults") < ids.index("grabItems")
     assert acts["shotResults"]["command"] == "browser.screenshot"
-    # 必须是**整串**引用：`${}` 只认整串，`${inputs.workspace}/results.png` 会原样
-    # 落成一个叫 `${inputs.workspace}` 的目录（真机踩到过）
-    assert acts["shotResults"]["with"]["savePath"] == "${inputs.shotPath}"
+    # 必须是**整串**引用：`${}` 只认整串，`{{inputs.workspace}}/results.png` 会原样
+    # 落成一个叫 `{{inputs.workspace}}` 的目录（真机踩到过）
+    assert acts["shotResults"]["with"]["savePath"] == "{{inputs.shotPath}}"
 
 
 def test_each_post_opens_captures_and_scrolls_comments() -> None:
     """逐帖：找当前卡片 → 开弹层 → 抓详情/媒体 → 滚评论区 → 抓评论 → 关弹层。"""
     loop = _controls()["eachPost"]
     assert loop["type"] == "forEach"
-    assert loop["items"] == "${postList.items}"
+    assert loop["items"] == "{{postList.items}}"
     assert loop["item_var"] == "post"
     child_ids = [c["id"] for c in loop["children"] if c["type"] == "action"]
     # riskHit 是 if 控制节点，不在 action 列表里；探针必须在点击与等待之间
@@ -352,7 +352,7 @@ def test_each_post_opens_captures_and_scrolls_comments() -> None:
     ]
     scripts = _scripts()
     acts = by_id()
-    assert acts["openPost"]["with"]["args"] == ["${loop.post.href}"]
+    assert acts["openPost"]["with"]["args"] == ["{{loop.post.href}}"]
     for token in ("querySelectorAll", ".find(", ".scrollIntoView(", ".click()"):
         assert token in scripts["openPost"]
     assert not re.search(r"location\.href\s*=", scripts["openPost"]), "弹层不能导航"
@@ -391,9 +391,9 @@ def test_each_post_opens_captures_and_scrolls_comments() -> None:
     assert "comment-item" in scripts["grabComments"]
     append = acts["appendPost"]["with"]["args"]
     assert append == [
-        "${postJson}",
-        "${commentsJson}",
-        "${loop.post.href}",
+        "{{postJson}}",
+        "{{commentsJson}}",
+        "{{loop.post.href}}",
     ]
     assert "__rpa_xhs_rows__" in scripts["appendPost"]
     assert "rows.push(post)" in scripts["appendPost"]
@@ -410,7 +410,7 @@ def test_batches_rescan_dedup_scroll_and_stop() -> None:
     scripts = _scripts()
     batch = controls["eachBatch"]
     assert batch["type"] == "forRange"
-    assert (batch["start"], batch["end"], batch["step"]) == (0, "${inputs.maxBatches}", 1)
+    assert (batch["start"], batch["end"], batch["step"]) == (0, "{{inputs.maxBatches}}", 1)
     ids = [c["id"] for c in batch["children"]]
     assert ids[:2] == ["listPosts", "eachPost"]
     assert ids[-3:] == ["markBatch", "hasFreshPosts", "needMoreResults"]
@@ -423,7 +423,7 @@ def test_batches_rescan_dedup_scroll_and_stop() -> None:
     assert "rows.filter(row => !processed.has(row.href)).slice(0, limit)" in scanner
     assert "return { items: items, loaded:" in scanner
     more = controls["needMoreResults"]
-    assert more["condition"] == {"op": "eq", "left": "${hasFreshPosts}", "right": False}
+    assert more["condition"] == {"op": "eq", "left": "{{hasFreshPosts}}", "right": False}
     more_ids = [n["id"] for n in more["then"]]
     assert more_ids == [
         "rememberScroll", "scrollResults", "sleepResults", "probeBatch", "markNoNew", "stopAtBottom"
@@ -434,7 +434,7 @@ def test_batches_rescan_dedup_scroll_and_stop() -> None:
     assert acts["markNoNew"]["with"]["varName"] == "staleBatches"
     assert "result.fresh == 0 else 0" in acts["markNoNew"]["with"]["value"]
     stop = controls["stopAtBottom"]
-    assert stop["condition"]["left"] == "${staleBatches}"
+    assert stop["condition"]["left"] == "{{staleBatches}}"
     assert stop["condition"]["op"] == "gte" and stop["condition"]["right"] == 3
     assert [n["id"] for n in stop["then"]] == ["stopBatchLoop"]
     assert controls["stopBatchLoop"]["type"] == "break"
@@ -450,4 +450,4 @@ def test_extracted_result_is_actually_persisted() -> None:
     assert _script_is_function_body(scripts["grabItems"])
     assert order().index("appendPost") < order().index("grabItems")
     assert acts["saveRaw"]["command"] == "data.writeText"
-    assert acts["saveRaw"]["with"]["text"] == "${itemsJson}"
+    assert acts["saveRaw"]["with"]["text"] == "{{itemsJson}}"

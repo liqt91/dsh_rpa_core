@@ -626,6 +626,11 @@
       "id": "param-var-chip",
       "title": "参数框引用做成胶囊（影刀 chip）：单行字段换 contenteditable，${…} 渲染成不可逐字编辑的块，value 访问器保持原链路",
       "passes": true
+    },
+    {
+      "id": "brace-ref-syntax",
+      "title": "引用语法统一成 {{变量}} 并取消 fx 态（M127）：手打的 ${x} 与 a[title] 退化成纯文本，只有插入的胶囊才是引用；混排能力改由 manifest 的 x-fx 派生，非 x-fx 字段与表达式位出现混排都是编译错",
+      "passes": true
     }
   ]
 }

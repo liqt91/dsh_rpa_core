@@ -30,7 +30,12 @@ def _load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("editor_api_breakpoints", API)
+    # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
+    # 直接以单文件加载会让 `from .scheduler import ...` 报「no known parent package」。
+    pkg = types.ModuleType("editor_api_breakpoints")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_breakpoints"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_breakpoints.api", API)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

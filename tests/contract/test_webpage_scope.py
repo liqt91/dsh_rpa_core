@@ -120,7 +120,7 @@ def test_only_browser_producer_alias_counts() -> None:
 
 
 def test_ordering_matches_variables() -> None:
-    """产出点自己与更靠后的节点都取不到——与 `${web}` 的编译期口径一致。"""
+    """产出点自己与更靠后的节点都取不到——与 `{{web}}` 的编译期口径一致。"""
     workflow = _wf([_probe("before"), _navigate("b1", {"sessionId": "web"}), _probe("after")])
     catalog = _catalog()
 

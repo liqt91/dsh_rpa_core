@@ -52,7 +52,7 @@ from .checkpoint import (
 )
 from .events import EventWriter, RunPersistenceError, summarize_inputs
 from .resolver import ReferenceError as ResolverReferenceError
-from .resolver import _tag_to_text, evaluate, resolve, resolve_with_modes
+from .resolver import evaluate, ref_to_text, resolve, resolve_inputs
 
 # python 模式表达式求值在 worker 子进程执行，给一个独立于命令超时的上限
 PYTHON_EVAL_TIMEOUT_SECONDS = 30.0
@@ -954,7 +954,7 @@ class Orchestrator:
                 details=context,
             )
         modes = node.expr_modes or {}
-        # python 模式字段走子进程求值（隔离执行），其余按 fx / 普通模式解析
+        # python 模式字段走子进程求值（隔离执行），其余按「整串引用 / 可混排」解析
         python_fields = {
             key: value
             for key, value in node.with_.items()
@@ -963,17 +963,20 @@ class Orchestrator:
         plain_inputs = {
             key: value for key, value in node.with_.items() if key not in python_fields
         }
+        # ★ 混排能力来自**命令声明**（x-fx），不来自节点里的模式：M127 起没有 fx 态了。
+        #   声明在 manifest 里意味着「这个参数能同时写变量和文本」，与是谁填的无关。
+        properties = dict((manifest.input_schema or {}).get("properties") or {})
+        mixed_keys = {key for key in plain_inputs if (properties.get(key) or {}).get("x-fx")}
         try:
-            command_inputs = resolve_with_modes(plain_inputs, modes, scopes)
+            command_inputs = resolve_inputs(plain_inputs, mixed_keys, scopes)
         except ResolverReferenceError as exc:
             raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc), details=context) from exc
-        fx_keys = [key for key in plain_inputs if modes.get(key) == "fx"]
-        if fx_keys:
+        if mixed_keys:
             _coerce_string_fields(
                 command_inputs,
                 manifest.input_schema,
-                keys=fx_keys,
-                to_text=_tag_to_text,
+                keys=mixed_keys,
+                to_text=ref_to_text,
             )
         if python_fields:
             evaluated = await self._evaluate_python_fields(

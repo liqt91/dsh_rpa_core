@@ -51,7 +51,12 @@ def load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("ppx_probe_api_m68", API)
+    # api 目录是多模块包（api.py + scheduler.py）：给个假父包，否则 `from .scheduler import`
+    # 会报「attempted relative import with no known parent package」。
+    pkg = types.ModuleType("ppx_probe_api_m68")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["ppx_probe_api_m68"] = pkg
+    spec = importlib.util.spec_from_file_location("ppx_probe_api_m68.api", API)
     assert_true(spec is not None and spec.loader is not None, f"加载不了 {API}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

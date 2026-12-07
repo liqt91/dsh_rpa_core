@@ -89,7 +89,12 @@ prepare()
 def load_python(path: Path, name: str, extra_path: Path | None = None):
     if extra_path is not None and str(extra_path) not in sys.path:
         sys.path.insert(0, str(extra_path))
-    spec = importlib.util.spec_from_file_location(name, path)
+    # 被加载的模块可能是「包内的一个文件」（api.py 要 `from .scheduler import ...`）：
+    # 给它注册一个同名假父包，`__path__` 指向同目录，兄弟模块就能正常解析。
+    pkg = types.ModuleType(name)
+    pkg.__path__ = [str(path.parent)]
+    sys.modules[name] = pkg
+    spec = importlib.util.spec_from_file_location(f"{name}.{path.stem}", path)
     assert_true(spec is not None and spec.loader is not None, f"加载不了 {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

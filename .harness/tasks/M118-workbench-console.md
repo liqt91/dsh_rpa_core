@@ -427,3 +427,26 @@ formatter 的选中逻辑与 `selectableRows` 的行点击在分组行结构下�
 - FULL GATE PASSED（1451 passed / 20 skipped / 2 xfailed）。
 
 暂不做（明确）：看板/日历/甘特视图、行高切换、字段拖拽排序、列冻结手选。
+
+### S3 定时任务（2026-12-07 实现 + 静态审查；未跑测试/构建/门禁）
+
+按维护者「继续推进，测试先不做」实施。落盘文件：
+- `apps/editor/api/scheduler.py`（新）：`WORKSPACE/schedules/<id>.json` 存储、到期计算、
+  进程内单循环；interval/daily 两种；忙碌 `skipped` 不排队；关窗不执行也不补跑。
+- `apps/editor/api/api.py`：`rpa.listSchedules/saveSchedule/deleteSchedule/runScheduleNow`，
+  `startRun` 加可选 `show_float`（定时/立即运行传 `--float`，页面调试不传）。
+- `apps/editor/gui/src/console/schedules.js`（新）+ `console.js`/`index.html`/`style.css`：
+  后台任务页列表、行内新建/编辑、启停、立即运行、删除，乐观锁 `revision`。
+
+静态审查抓出并已修的三处：
+1. **致命导入**：api.py 曾写 `from scheduler import ...`，PPX 以 `api.api` 包加载时
+   `ModuleNotFoundError`，编辑器起不来。改相对导入 `from .scheduler import ...`；
+   按 PPX 桥实测五个 RPC 全部注册成功、导入期不起调度线程。
+2. **读路径副作用**：`list()` 曾在读列表时写盘推进 `nextRunAt`，与「关窗不补跑」冲突
+   且读操作改文件。改为纯读；`start()` 时用 `_settle_stale()` 一次性把过期任务迁到未来。
+3. **样式漏落**：多轮只读 style.css 未写入，任务页无样式。已补行/表单局部样式。
+
+仍未验证（本轮按指令不跑）：vite build、pytest、ruff、check_all、真实 WebView 页面。
+另：`apps/editor/` 属 shared_runtime，本次不新增分支越界；HEAD 既有
+`workbuddy-suite/.../assembly.md` 分支归属问题与本轮无关，未宣称 FULL GATE PASSED。
+工作区里 `workflows/` 下的改动与元素文件删除是维护者在制品，未纳入本轮。

@@ -74,7 +74,7 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, Path, An
         },
         {
             "type": "if", "id": "ifNode",
-            "condition": {"op": "truthy", "left": "${inputs.keyword}"},
+            "condition": {"op": "truthy", "left": "{{inputs.keyword}}"},
             "then": [{
                 "type": "action", "id": "inThen", "command": "browser.click",
                 "with": {}, "elementRefs": {"selector": "branch_ref"},

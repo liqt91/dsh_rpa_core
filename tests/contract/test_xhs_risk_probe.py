@@ -53,7 +53,7 @@ def test_probe_reuses_existing_get_text_command() -> None:
     probe = _by_id(MAIN)["probeRiskPage"]
     assert probe["command"] == "browser.getText"
     assert probe["with"] == {
-        "sessionId": "${webpage}",
+        "sessionId": "{{webpage}}",
         "selector": "body",
         "infoType": "text",
         "timeoutMs": 5000,
@@ -66,7 +66,7 @@ def test_condition_matches_risk_page_text_and_reports_it() -> None:
     assert gate["type"] == "if"
     assert gate["condition"] == {
         "op": "contains",
-        "left": "${riskPageText}",
+        "left": "{{riskPageText}}",
         "right": "该笔记无法查看",
     }
     assert [n["id"] for n in gate["then"]] == ["reportRisk", "stopRisk"]

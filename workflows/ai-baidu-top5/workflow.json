@@ -29,9 +29,9 @@
         "id": "fill",
         "command": "browser.input",
         "with": {
-          "text": "${inputs.query}",
+          "text": "{{inputs.query}}",
           "pressEnter": true,
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         },
         "elementRefs": {
           "selector": "baidu_kw"
@@ -44,7 +44,7 @@
         "with": {
           "state": "visible",
           "timeoutMs": 15000,
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         },
         "elementRefs": {
           "selector": "baidu_results"
@@ -55,7 +55,7 @@
         "id": "grab",
         "command": "browser.queryAll",
         "with": {
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         },
         "elementRefs": {
           "selector": "baidu_result_titles"
@@ -69,7 +69,7 @@
         "id": "top",
         "command": "data.limit",
         "with": {
-          "items": "${titles}",
+          "items": "{{titles}}",
           "count": 5
         },
         "output_aliases": {
@@ -81,9 +81,9 @@
         "id": "save",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "baidu-top5.txt",
-          "lines": "${limitedTitles}"
+          "lines": "{{limitedTitles}}"
         }
       },
       {
@@ -91,7 +91,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         }
       }
     ]

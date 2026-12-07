@@ -6,11 +6,6 @@ from jsonschema import Draft202012Validator
 
 from rpa_core.catalog import CommandCatalog
 from rpa_core.model.command import ReplayPolicy
-
-# 只借**语法定义**（``${}`` / ``[]`` 标签正则），不求值：
-# 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
-from rpa_core.model.expr_tags import REFERENCE_RE as _REFERENCE
-from rpa_core.model.expr_tags import iter_tags
 from rpa_core.model.inputs import (
     RESERVED_INPUT_NAMES as RESERVED_ALIAS_ROOTS,
 )
@@ -18,6 +13,11 @@ from rpa_core.model.inputs import (
     InputDeclarationError,
     validate_declaration,
 )
+
+# 只借**语法定义**（``{{…}}`` 引用正则），不求值：
+# 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
+from rpa_core.model.references import INLINE_REFERENCE_RE as _INLINE
+from rpa_core.model.references import REFERENCE_RE as _REFERENCE
 from rpa_core.model.workflow import (
     ActionNode,
     BreakNode,
@@ -65,11 +65,24 @@ class WorkflowCompileError(ValueError):
 
 
 def _iter_references(value: Any):
+    """抽出一个值里的全部引用名；写坏的引用当场变成编译错。
+
+    ★ 混排里的每一段也算引用（``"第 {{loop.index}} 项"``）。M127 之前这里只认整串，
+    混排要靠 `iter_tags` 另扫一遍方括号，于是「两套语法、两套正则、两处口径」；
+    现在语法只有 ``{{…}}`` 一种，扫描也就只有这一处。
+    ★ 出现 ``{{`` 却拼不出一个合法路径 ⇒ 报错。这类写法只可能来自手滑（``{{a-b}}``、
+    ``{{ }}``），静默当字面量会让人以为引用生效了。
+    """
     if isinstance(value, str):
         match = _REFERENCE.fullmatch(value)
         if match:
             yield match.group(1)
-        elif value.startswith("${") and value.endswith("}"):
+            return
+        found = _INLINE.findall(value)
+        if found:
+            yield from found
+            return
+        if "{{" in value:
             raise WorkflowCompileError(f"Invalid reference syntax: {value}")
     elif isinstance(value, dict):
         for item in value.values():
@@ -77,6 +90,18 @@ def _iter_references(value: Any):
     elif isinstance(value, list):
         for item in value:
             yield from _iter_references(item)
+
+
+def _iter_strings(value: Any):
+    """展平出一段参数值里的全部字符串（与 `_iter_references` 同一套递归口径）。"""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _iter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_strings(item)
 
 
 def _validate_node_inputs(node: ActionNode, manifest: Any) -> None:
@@ -93,7 +118,7 @@ def _validate_node_inputs(node: ActionNode, manifest: Any) -> None:
     ★★ 只查键、**不查值**（类型/枚举/范围留给运行期），这是有意划的界，不是没做完：
     运行期校验的是 `resolve_with_modes` 求值 + python 字段子进程求值**之后**的值，
     静态看到的是另一种东西——
-    ① `"${steps.x.outputs.items}"` 静态是个字符串，运行期才是 array
+    ① `"{{steps.x.outputs.items}}"` 静态是个字符串，运行期才是 array
        （`examples/windows-desktop` 就靠这个）；
     ② `expr_modes[key] == "python"` 的字段里存的是**Python 源码**（`len(rows)`），
        拿它去对 `integer` 判类型必然误伤（M57 python 模式）；
@@ -203,11 +228,11 @@ def _python_assigned_names(source: str) -> list[str]:
 
     运行期 ``_evaluate_python_fields`` 把 worker 回传的 ``assignedVariables`` 合并进
     ``scopes.variables``，所以「py 字段里写 ``total = sum(nums)``」等价于该节点声明了
-    变量 ``total``，后面的 fx 字段可以 ``[total]`` 引用（``tests/unit/test_python_expr.py``
+    变量 ``total``，后面的 x-fx 字段可以 ``{{total}}`` 引用（``tests/unit/test_python_expr.py``
     就是这么用的）。
 
-    编译器过去完全不知道这条通道：`_iter_references` 只认 ``${}``，而 fx 标签当时根本
-    不校验。现在 fx 标签也要校验，就必须把这条声明也认进来——否则会把**正确工作**的流程
+    编译器过去完全不知道这条通道：``_iter_references`` 只认整串引用，混排里的名字
+    不校验。现在两种形态都扫，就必须把这条声明也认进来——否则会把**正确工作**的流程
     判红（假红比假绿更消耗信任）。
 
     只解析不执行（``ast``，不违反 ``FORBIDDEN_CALLS``）。语法错返回空表：运行期会报
@@ -238,7 +263,7 @@ def _declared_names(node: ActionNode, catalog: CommandCatalog) -> list[str]:
     var_write = manifest.x_var_write if manifest else None
     if var_write and var_write.get("field"):
         target = node.with_.get(var_write["field"])
-        if isinstance(target, str) and target and not target.startswith("${"):
+        if isinstance(target, str) and target and _INLINE.search(target) is None:
             names.append(target)
     modes = node.expr_modes or {}
     for key, value in node.with_.items():
@@ -407,7 +432,7 @@ class WorkflowCompiler:
         # 别名声明本身先校验（保留名 / 重复），失败即拒绝整份 workflow。
         _validate_alias_declarations(workflow.root, self.catalog)
 
-        # 流程 inputs 声明本身也要校验（M26 S1）：名字必须能被 ${inputs.<名>} 引用，
+        # 流程 inputs 声明本身也要校验（M26 S1）：名字必须能被 {{inputs.<名>}} 引用，
         # 且不得占用内置作用域根名——否则声明在册但永远引用不上，属「能跑但结果错」。
         # 放在引用校验之前：先保证声明合法，再看引用是否落在声明里。
         try:
@@ -429,10 +454,10 @@ class WorkflowCompiler:
             已可见 → **自身声明** → 更靠后声明 → 词法可见的 error_var → 不可用。
             「自身声明」必须排在「更靠后声明」**之前**，否则自引用会报成
             「declared later」（文案误导）；又必须排在「已可见」**之后**，
-            否则 ``v = ${v}``（读自己写入目标的旧值）这类合法写法会被误判。
+            否则 ``v = {{v}}``（读自己写入目标的旧值）这类合法写法会被误判。
 
-            ★ `${...}` 与 fx 标签 `[...]` 共用本函数：两种语法的作用域口径必须完全一致，
-            否则「[x] 能编译过、${x} 不能」这种事没有道理可讲，只能挨个打补丁。
+            ★ 整串引用 ``{{x}}`` 与混排里的 ``{{x}}`` 共用本函数：语法只有一种，作用域
+            口径也就只有一份；否则「混排能编译过、整串不能」这种事没有道理可讲。
             """
             root, *parts = reference.split(".")
             if root == "inputs":
@@ -447,7 +472,7 @@ class WorkflowCompiler:
                 ):
                     raise WorkflowCompileError(f"Unknown loop reference: {reference}")
             elif root in output_aliases:
-                # ${alias} 或 ${alias.field} — 前序已声明的 output_alias 变量
+                # {{alias}} 或 {{alias.field}} — 前序已声明的 output_alias 变量
                 pass
             elif root in own_names:
                 # 变量就由**当前节点自己**声明 → 引用它必然取不到（赋值还没发生）
@@ -460,7 +485,7 @@ class WorkflowCompiler:
                     f"Forward variable reference (declared later): {reference}"
                 )
             elif root in error_vars:
-                # 词法可见的 catch error_var：${err} 或 ${err.field}
+                # 词法可见的 catch error_var：{{err}} 或 {{err.field}}
                 pass
             else:
                 # 作用域外的裸变量名 / error_var 越界 / 未声明变量 / 未知根
@@ -474,37 +499,72 @@ class WorkflowCompiler:
             *,
             in_loop: bool = False,
         ) -> None:
-            """校验一处输入里的全部 ``${...}`` 引用。"""
+            """校验表达式位（条件 / items / return / forRange）里的引用。
+
+            这些位置没有胶囊，能写的就是**整格一个引用**或一个字面值：混排在这里会
+            原样输出字面量（运行期 `resolve` 只认整串），所以直接报错，不留静默口子。
+            """
+            for text in _iter_strings(value):
+                if _REFERENCE.fullmatch(text) is None and _INLINE.search(text):
+                    raise WorkflowCompileError(
+                        f"这里只支持整格引用，不能与文本混排：{text}"
+                    )
             for reference in _iter_references(value):
                 check_reference(reference, loop_vars, error_vars, own_names, in_loop=in_loop)
 
-        def validate_tags(
+        def validate_field_refs(
             node: ActionNode,
+            manifest: Any,
             loop_vars: set[str],
             error_vars: set[str],
             own_names: set[str],
             *,
             in_loop: bool = False,
         ) -> None:
-            """fx 模式字段里的 ``[标签]`` 校验：与 ``${}`` 同一套判定。
+            """参数值的引用校验：整串引用任何字段都能写，混排只允许 ``x-fx`` 字段。
 
-            ★ 这是「菜单 ⊆ 编译通过」的另一半。变量菜单只列可见作用域里的名字，但用户
-            可以手打 ``[随便写]``——过去编译期**完全不看** fx 标签（`_iter_references`
-            只认 `${}`），这种错误要等流程跑到那个节点才变成运行期
-            `INVALID_REFERENCE`。M108 起编辑器正式给出 fx 入口，手打成了主路径之一，
-            编译期再不校验就是把错误推给最贵的时刻。
+            ★ 非 x-fx 字段的混排过去是**静默按字面**——`browser.navigate.url` 里拼一句
+            查询参数，编得过、跑起来发出去的却是字面量，用户只能靠抓包发现。``{{…}}``
+            只可能由「插入变量」写出来，出现就说明他确实想引用 ⇒ 这里直接报编译错。
+            ★ 错误里带**字段名与节点 id**：引用类错误来自 `check_reference` 深处，那里
+            拿不到字段，不兜一层就只能看到一句「Unsupported reference root」。
             """
-            modes = node.expr_modes or {}
+            properties = dict((manifest.input_schema or {}).get("properties") or {})
             for key, value in node.with_.items():
-                if modes.get(key) != "fx":
-                    continue
-                for tag in iter_tags(value):
-                    try:
-                        check_reference(tag, loop_vars, error_vars, own_names, in_loop=in_loop)
-                    except WorkflowCompileError as exc:
+                declared = dict(properties.get(key) or {})
+                for text in _iter_strings(value):
+                    whole = _REFERENCE.fullmatch(text)
+                    if whole:
+                        try:
+                            check_reference(
+                                whole.group(1), loop_vars, error_vars, own_names, in_loop=in_loop
+                            )
+                        except WorkflowCompileError as exc:
+                            raise WorkflowCompileError(
+                                f"参数 `{key}`（节点 {node.id}）：{exc}"
+                            ) from exc
+                        continue
+                    found = _INLINE.findall(text)
+                    if not found:
+                        if "{{" in text:
+                            raise WorkflowCompileError(
+                                f"参数 `{key}`（节点 {node.id}）的引用写法不对：{text}"
+                            )
+                        continue
+                    if not declared.get("x-fx"):
                         raise WorkflowCompileError(
-                            f"fx field `{key}` of node {node.id}: [{tag}] — {exc}"
-                        ) from exc
+                            f"参数 `{key}`（节点 {node.id}）不支持变量与文本混排："
+                            "要么整格只填一个引用，要么换到声明了 x-fx 的字段"
+                        )
+                    for reference in found:
+                        try:
+                            check_reference(
+                                reference, loop_vars, error_vars, own_names, in_loop=in_loop
+                            )
+                        except WorkflowCompileError as exc:
+                            raise WorkflowCompileError(
+                                f"参数 `{key}`（节点 {node.id}）：{exc}"
+                            ) from exc
 
         def walk(
             node: WorkflowNode,
@@ -544,8 +604,9 @@ class WorkflowCompiler:
                 if manifest is None:
                     raise WorkflowCompileError(f"Unknown command: {node.command}")
                 own_names = set(_declared_names(node, self.catalog))
-                validate_refs(node.with_, loop_vars, error_vars, own_names, in_loop=in_loop)
-                validate_tags(node, loop_vars, error_vars, own_names, in_loop=in_loop)
+                validate_field_refs(
+                    node, manifest, loop_vars, error_vars, own_names, in_loop=in_loop
+                )
                 if node.retry_count > 0 and manifest.effect.replay == ReplayPolicy.UNSAFE:
                     raise WorkflowCompileError(
                         f"Unsafe replay command cannot be retried: {manifest.id}"

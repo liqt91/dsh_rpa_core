@@ -62,7 +62,7 @@ def test_card_lookup_and_single_tab_contract_survive() -> None:
         script = _open_post(doc)["with"]["script"]
         for token in ("querySelectorAll", ".find(", ".scrollIntoView(", "normalize("):
             assert token in script, f"卡片定位被改坏: {token}"
-        assert _open_post(doc)["with"]["sessionId"] == "${webpage}"
+        assert _open_post(doc)["with"]["sessionId"] == "{{webpage}}"
 
 
 def test_copy_matches_main() -> None:

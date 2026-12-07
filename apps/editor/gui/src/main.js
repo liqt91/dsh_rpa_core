@@ -585,12 +585,11 @@ let savedRefs = {} // 打开节点（或上次保存成功）时的引用快照�
 let elemCapableKeys = null // null=还没问过后端；不猜参数键，事实源在内核 element_refs
 let elemCapableLoading = false
 let pendingUnbinds = new Set() // 待随「保存参数」一起提交的解除项
-// 表达式模式（fx / Py）：与 manifest 字段级 `x-fx` / `x-python` 一一对应。
-// ★ 编辑态双缓冲：普通与 fx 共用 text 槽、python 单独一槽；切模式时「先存当前槽、
-//   再取目标槽」，缓冲只在内存里，落盘仍是「一个模式 + 一份值」（`_exprModes`）。
-//   共用 text 槽是刻意的：fx 只是在普通文本里插几段 `[变量]`，把它当成第三种内容
-//   反而会让「切到 fx 再切回来」丢掉刚打的字。
-let exprModes = {} // 当前节点 _exprModes 的编辑副本（field → 'fx' | 'python'）
+// 表达式模式只有 Python 一档：整段按 Python 求值。变量引用不再是「模式」——
+// 它在参数框里就是一个胶囊（`{{变量}}`），插进去看得见、删得掉，没有开/关状态。
+// ★ 编辑态双缓冲：普通文本与 python 各一槽；切模式时「先存当前槽、再取目标槽」，
+//   缓冲只在内存里，落盘仍是「一个模式 + 一份值」（`_exprModes`）。
+let exprModes = {} // 当前节点 _exprModes 的编辑副本（field → 'python'）
 let savedModes = {} // 打开该节点时的快照，脏判定与撤销都以它为基准
 let nodeComment = '' // 节点级用途注释（_comment），不是 JS 源码，也不是命令参数
 let savedComment = ''
@@ -1019,9 +1018,17 @@ function currentValues() {
   return values
 }
 
-/** 切节点 / 撤销 / 保存成功后重置表达式状态：槽与菜单都属于「当前这个节点」。 */
+/** 切节点 / 撤销 / 保存成功后重置表达式状态：槽与菜单都属于「当前这个节点」。
+ *
+ * ★ 落盘的模式先过一道白名单（只认 `python`）：`fx` 这一态已取消（能不能混排由
+ *   manifest 的 `x-fx` 决定，见 `model/references.py` 的 ★★ 注释）。旧流程里残留的
+ *   `{"k":"fx"}` 若不在这里滤掉，会被 `expr_modes` 原样提交回去，而 `_clean_expr_modes`
+ *   会以「未知的表达式模式」拒收——用户什么都没改却看到一条红字。
+ */
 function resetExprState(nodeModes) {
-  const modes = nodeModes || {}
+  const modes = Object.fromEntries(
+    Object.entries(nodeModes || {}).filter(([, mode]) => mode === 'python'),
+  )
   savedModes = { ...modes }
   exprModes = { ...modes }
   exprSlots = {}
@@ -1152,22 +1159,18 @@ function defaultHint(field) {
   return `默认 ${text}`
 }
 
-/* ---- 表达式模式（fx / Py） ----------------------------------------------
- * 与 manifest 的字段级声明一一对应：声明了 `x-fx` 才有 fx 按钮，声明了 `x-python`
- * 才有 Py。**不给「所有字符串字段都挂一个按钮」的宽松入口**——那正是 M57 之前被
- * 废除的行为：能点一个不该点的按钮，比没有按钮更让人困惑。
+/* ---- 表达式与变量入口 ---------------------------------------------------
+ * 与 manifest 的字段级声明一一对应：声明了 `x-fx` 才有「插入变量」按钮，声明了
+ * `x-python` 才有 Py。**不给「所有字符串字段都挂一个按钮」的宽松入口**——能点一个
+ * 不该点的按钮，比没有按钮更让人困惑。
  *
- * 两种语法：
- *   fx     → `[变量]`，可与普通文本混排拼接（运行期 `resolve_tags`）；
- *   普通   → `${变量}`，只认整串（运行期 `resolve`）；
- *   python → 字段内容整段按 Python 求值，在 worker 子进程里跑。
+ * 三种内容：
+ *   引用   → `{{变量}}`，由「插入变量」写进光标处，界面里是一个胶囊
+ *            （运行期 `resolve_mixed`：整串保类型、混排拼文本）；
+ *   普通   → 字面文本。手打的 `${…}` 也是字面文本：编辑器不认、运行期不解析，
+ *            所以 `executeScript` 里的 JS 模板串是安全的；
+ *   python → 整段按 Python 求值，在 worker 子进程里跑。
  */
-const TAG_RE = /\[([\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*)\]/u
-
-/** 文本里是否还有 fx 标签——与后端 `model/expr_tags.has_tags` 同一份正则口径。 */
-function hasTags(text) {
-  return typeof text === 'string' && TAG_RE.test(text)
-}
 
 /** 把「当前显示值」记进对应槽（切模式与插入标签都要同步，否则切回去会丢字）。 */
 function syncSlot(key, value, mode) {
@@ -1186,7 +1189,7 @@ function onScopeOutside(event) {
   if (scopeMenuEl && !scopeMenuEl.contains(event.target)) closeScopeMenu()
 }
 
-/** 在光标处插入一段文本：fx 菜单与「选变量」下拉共用一份光标口径，否则两处插法会漂。 */
+/** 在光标处插入一段文本：变量菜单与「选变量」下拉共用一份光标口径，否则两处插法会漂。 */
 function insertAtCaret(control, snippet) {
   if (control && control.chipInput) {
     insertChipAtCaret(control, snippet)
@@ -1204,15 +1207,19 @@ function insertAtCaret(control, snippet) {
  * 影刀口径：参数框里的变量是一个「块」，前后还能写文本。这里用 contenteditable 容器
  * 承载——文本片段是文本节点，引用是 `contenteditable="false"` 的 span。
  *
- * ★ 只认 `${…}`，**不认 fx 的 `[x]`**：`[x]` 与 CSS 属性选择器（`a[title]`、
- *   `arr[0]`）语法撞车，M57 就是为此把 fx 定成「字面文本 + 显式态」的。按已知
- *   变量清单去猜 `[x]` 是不是变量会误伤选择器，收益不抵风险。
+ * ★ 序列化形态是 `{{变量}}`，与后端 `model/references.py` 同一套文法。为什么不沿用
+ *   `${…}`：那是用户会手打的形态（shell、JS 模板串），而手打的文字必须保持字面量
+ *   ——同一份字符串里运行期分不出「手打」与「插入」，只能靠语法本身区分。
+ *   方括号更不行：`a[title]` 是 CSS 属性选择器，而 x-fx 字段里有 21 个就是 selector。
  * ★ 真值仍从 `control.value` 读（容器上挂了 getter/setter 做序列化），所以
  *   `currentValues()` / `syncSlot` / `applyVarPick` 整条链路一行都不用改。
  * ★ 只在「外部设值」时重渲染（切模式 / 下拉落值 / 插入）；用户打字期间不碰 DOM，
- *   否则中文输入法会在 composition 中途被拆掉。手打的 `${x}` 靠失焦归一化。
+ *   否则中文输入法会在 composition 中途被拆掉。
  */
-const REF_SPLIT_RE = /\$\{([^}]*)\}/g
+const REF_SPLIT_RE = /\{\{([^}]*)\}\}/g
+// 判「有没有引用」另用一份非全局正则：`/g` 的 test() 会带 lastIndex，
+// 连判两次同一条字符串会一次真一次假（实测过，别合并）。
+const REF_TEST_RE = /\{\{[^}]*\}\}/
 
 /** 文本 → 段列表：`a${x}b` → `[{text:a},{ref:x},{text:b}]`。 */
 function splitRefs(text) {
@@ -1232,7 +1239,7 @@ function splitRefs(text) {
 
 /** 段列表 → 文本；与 `splitRefs` 互为逆运算（`joinRefs(splitRefs(s)) === s` 恒成立）。 */
 function joinRefs(parts) {
-  return parts.map((part) => (part.type === 'ref' ? `\${${part.ref}}` : part.value)).join('')
+  return parts.map((part) => (part.type === 'ref' ? '{{' + part.ref + '}}' : part.value)).join('')
 }
 
 /** 造一个胶囊：`data-ref` 是序列化时唯一的取值来源（不靠解析显示文本）。 */
@@ -1266,7 +1273,7 @@ function readChipValue(host) {
       continue
     }
     if (node.classList && node.classList.contains('varChip')) {
-      out += `\${${node.dataset.ref}}`
+      out += '{{' + node.dataset.ref + '}}'
       continue
     }
     if (node.tagName === 'BR') {
@@ -1315,7 +1322,7 @@ function makeChipInput(field) {
 
 /** 在胶囊输入里插到光标处：`${ref}` 插成胶囊，其它文本原样插。 */
 function insertChipAtCaret(host, snippet) {
-  const match = /^\$\{([^}]*)\}$/.exec(snippet)
+  const match = /^\{\{([^}]*)\}\}$/.exec(snippet)
   // 插入后统一补一个空文本节点：胶囊落在末尾时没有它，光标就没地方落（Chromium 行为）。
   const node = match ? makeChip(match[1]) : document.createTextNode(snippet)
   const selection =
@@ -1347,36 +1354,12 @@ function insertChipAtCaret(host, snippet) {
   if (typeof host.focus === 'function') host.focus()
 }
 
-/** 失焦归一化：把用户手打的 `${x}` 变成胶囊（打字期间不动，避免打断输入法）。 */
-function normalizeChips(host) {
-  const text = readChipValue(host)
-  if (!REF_SPLIT_RE.test(text)) {
-    REF_SPLIT_RE.lastIndex = 0
-    return
-  }
-  REF_SPLIT_RE.lastIndex = 0
-  const before = host.childNodes ? host.childNodes.length : (host.children || []).length
-  renderChipValue(host, text)
-  const after = host.childNodes ? host.childNodes.length : (host.children || []).length
-  if (after !== before) host._chipRerendered = true
-}
-
-/** 在光标处插入变量：struct 模式插 `${ref}`；Py 模式插裸引用 `ref`；普通/fx 模式插 `[ref]` 并切入 fx 态。 */
+/** 在光标处插入变量：Py 模式插裸引用，其余一律插成胶囊 `{{ref}}`（不再切任何模式）。 */
 function insertTag(control, ref) {
   const key = control.dataset ? control.dataset.key : ''
   const inStruct = panelMode === 'struct'
   const inPy = !inStruct && Boolean(key && (exprModes[key] || '') === 'python')
-  // 切模式会重写 `value`（真实浏览器里这会把光标甩到末尾），先把位置记下来再还原，
-  // 否则「点到哪插到哪」只在替身里成立。
-  const caret = typeof control.selectionStart === 'number' ? control.selectionStart : null
-  if (!inStruct && !inPy && key && typeof control._setExprMode === 'function') {
-    control._setExprMode('fx')
-    if (caret !== null && typeof control.setSelectionRange === 'function') {
-      control.setSelectionRange(caret, caret)
-    }
-  }
-  const snippet = inStruct ? `\${${ref}}` : (inPy ? ref : `[${ref}]`)
-  insertAtCaret(control, snippet)
+  insertAtCaret(control, inPy ? ref : '{{' + ref + '}}')
   if (!inStruct && key) syncSlot(key, control.value, exprModes[key] || '')
 }
 
@@ -1433,7 +1416,7 @@ async function openScopeMenu(anchor, field, control) {
       row.setAttribute('role', 'option')
       row.append(mk('span', 'scopeName', item.name))
       if (item.origin) row.append(mk('span', 'scopeOrigin', item.origin))
-      row.title = inStruct ? `插入 \${${item.ref}}` : (inPy ? `插入变量 ${item.ref}` : `插入 [${item.ref}]`)
+      row.title = inPy ? `插入变量 ${item.ref}` : '插入 {{' + item.ref + '}}'
       row.addEventListener('click', () => {
         insertTag(control, item.ref)
         closeScopeMenu()
@@ -1456,9 +1439,9 @@ async function openScopeMenu(anchor, field, control) {
  * 变量路径（`inputs.keyword` / `webpage1` / `loop.row`）靠记是记不住的，手打
  * `${…}` 又多一层转义。每个能写字符串的参数配一格下拉：选一次就落值。
  *
- * 与 fx 菜单的分工：fx 是「插到光标」的编辑器（适合混排），下拉是「这格就填这个
- * 变量」的一次性动作。两者吃同一份 `rpa.variableScopes`——菜单里没有的下拉里也
- * 不会凭空长出来。
+ * 与「插入变量」按钮的分工：fx 是「插到光标」的编辑（能做混排），下拉是「这格就
+ * 填这个变量」的一次性动作。两者吃同一份 `rpa.variableScopes`——菜单里没有的
+ * 下拉里也不会凭空长出来。
  */
 
 /** 摊平分组清单：`<select>` 装不下组标题，把来源塞进选项文字里。 */
@@ -1473,16 +1456,15 @@ function scopeItems(scope) {
 }
 
 /**
- * 选中变量后落值：**只有整格 `${ref}` 一种形态**。
+ * 选中变量后落值：**只有整格 `{{ref}}` 一种形态**。
  *
  * 下拉只出现在「没有 fx / Py 入口」的字段上（见 `buildVarPick` 的门），那些字段
- * 本来就不能混排（`${…}` 不能与文本并存，是 resolver 的口径），所以这里不需要
- * 再按模式分流——早先的 struct / fx / Py 三个分支都随着「有 fx 就不挂下拉」失效了。
+ * 不能混排（运行期只认整串引用），所以这里不需要再按模式分流。
  */
 function applyVarPick(control, ref) {
   const key = control.dataset ? control.dataset.key : ''
   const replaced = Boolean((control.value || '').trim())
-  control.value = `\${${ref}}`
+  control.value = '{{' + ref + '}}'
   if (key) syncSlot(key, control.value, '')
   if (replaced) setStatus('该参数不支持与文本混排：已把整格替换成变量引用')
   refreshDirty()
@@ -1516,8 +1498,8 @@ function buildVarPick(field, control) {
   // 胶囊控件是 contenteditable（tagName 是 DIV）但语义就是字符串输入，按标记放行。
   if (!control.chipInput && control.tagName !== 'INPUT' && control.tagName !== 'TEXTAREA') return null
   if (control.type === 'hidden') return null
-  // 数字字段写入 `${ref}` 会在校验层被当成字符串：宁可少给一个入口，也不给一个
-  // 「选完必红」的入口。数字若要引用变量，仍可走 fx（M57 的口径）。
+  // 数字字段写入 `{{ref}}` 会在校验层被当成字符串：宁可少给一个入口，也不给一个
+  // 「选完必红」的入口。数字若要引用变量，只能在结构化面板里直接写引用。
   if (field && ['integer', 'number', 'boolean'].includes(field.type)) return null
   // 数组/对象/JSON 参数在普通模式下必须是合法 JSON，塞一条引用就是坏值；结构表单
   // （if / forEach）吃的正是 `${ref}`，那边照给。
@@ -1552,7 +1534,7 @@ function buildExprBar(field) {
   if (field.fx) {
     fxBtn = mk('button', 'exprBtn fx', 'fx')
     fxBtn.type = 'button'
-    fxBtn.title = '插入变量：点一下列出这个位置能引用的变量，选中即插入到光标处'
+    fxBtn.title = '插入变量：点一下列出这个位置能引用的变量，选中即插成一个胶囊（可与文本混排）'
     bar.append(fxBtn)
   }
   return { bar, fxBtn, pyBtn }
@@ -1571,8 +1553,7 @@ function bindExprBehaviour(field, control, parts) {
       exprModes[key] = 'python'
       control.value = (exprSlots[key] || {}).python ?? ''
     } else {
-      if (next === 'fx') exprModes[key] = 'fx'
-      else delete exprModes[key]
+      delete exprModes[key]
       control.value = (exprSlots[key] || {}).text ?? ''
     }
     paint()
@@ -1591,22 +1572,8 @@ function bindExprBehaviour(field, control, parts) {
     })
   }
   control.addEventListener('input', () => {
-    // ★ 标签删光 ⇒ 自动撤销 fx 态。留一个「fx 开着但一个标签都没有」的字段不会让
-    //   运行期报错（`resolve_tags` 对无标签字符串原样返回），但下次打开面板没人解释
-    //   得清这是什么状态。后端 `_clean_expr_modes` 是同一条规则的兜底。
-    if ((exprModes[key] || '') === 'fx' && !hasTags(control.value)) {
-      delete exprModes[key]
-      paint()
-    }
     syncSlot(key, control.value, exprModes[key] || '')
   })
-  if (control.chipInput) {
-    // 打字期间不动 DOM（会打断输入法）；失焦时把手写的 `${x}` 归一化成胶囊。
-    control.addEventListener('blur', () => {
-      normalizeChips(control)
-      refreshDirty()
-    })
-  }
 }
 
 function buildControl(field) {
@@ -1626,7 +1593,7 @@ function buildControl(field) {
     row.append(warn)
   }
   if (field.required) row.append(mk('span', 'req', '必填'))
-  // 模式按钮贴在标签行最右：影刀把 fx 放在字段右上角，视线不用离开这一行。
+  // 按钮贴在标签行最右：影刀把「插入变量」放在字段右上角，视线不用离开这一行。
   const exprParts = buildExprBar(field)
   if (exprParts) row.append(exprParts.bar)
   wrap.append(row)
@@ -1700,11 +1667,11 @@ function buildControl(field) {
         const pages = res?.webpages || []
         const current = field.set ? String(field.value) : ''
         for (const page of pages) {
-          addOption(control, '${' + page.ref + '}', page.label)
+          addOption(control, '{{' + page.ref + '}}', page.label)
         }
         // 已填、但不在清单里的值（手写的裸名，或对象建在别的分支里）：不补这一条，
         // `<select>` 会回落成空选项 ⇒ 用户以为「没设」，一保存就把原值抹掉。
-        if (current && !pages.some((p) => '${' + p.ref + '}' === current)) {
+        if (current && !pages.some((p) => '{{' + p.ref + '}}' === current)) {
           addOption(control, current, `${current}（当前值，不在清单内）`)
         }
         if (!pages.length && !current) {
@@ -1843,7 +1810,7 @@ function groupFields() {
   return ordered
 }
 
-/** 只切可见面板，不重建控件：其他 Tab 的草稿、fx/Py 态和全量提交都原样保留。 */
+/** 只切可见面板，不重建控件：其他 Tab 的草稿、Py 态和全量提交都原样保留。 */
 function activateParamTab(label, { focus = false } = {}) {
   // querySelectorAll 返回 NodeList，不是 Array：真实 WebView 没有 .find()。
   // 之前最小 DOM shim 返回数组，恰好把这个运行时 TypeError 遮成了假绿。
@@ -1984,9 +1951,9 @@ function effectiveValue(field) {
 /** 值是不是「运行期才知道」的引用：是就别置灰，静态条件判不了它。 */
 function isDynamic(value) {
   const text = String(value ?? '')
-  // 引用语法就是 TAG_RE / `${...}`（与后端 expr_tags 同一形状）；普通文本里的
-  // `div[title]` 这类选择器不会命中——TAG_RE 要求方括号内是完整标识符路径。
-  return text.startsWith('${') || TAG_RE.test(text)
+  // 引用语法只有 `{{…}}`（与后端 model/references 同一形状）。手打的 `${…}` 是字面
+  // 文本，不在此列——它静态就能判，把它当动态值会让 `x-depends` 永远不置灰。
+  return REF_TEST_RE.test(text)
 }
 
 function applyDepends() {
@@ -2018,7 +1985,7 @@ function applyDepends() {
         why.push(`${label} = ${shown}`)
       }
     }
-    // fx / Py 模式的这一格内容由求值决定，静态条件管不到它
+    // Py 模式的这一格内容由求值决定，静态条件管不到它
     const off = blocked && !field.mode
     control.disabled = off
     // contenteditable 没有 disabled：只设 `control.disabled` 会「看着灰、还能打字」。

@@ -1,15 +1,15 @@
-// 参数表单「表达式模式」的 UI 契约判据（M108，进默认门禁）。
+// 参数表单「变量引用」的 UI 契约判据（M108 起，M127 换到 `{{…}}` 语法，进默认门禁）。
 //
-// 为什么必须有这一层：`fx` 按钮、变量菜单、标签删光自动撤 fx 这三段都只在浏览器里
-// 跑。Python 侧读源码最多证明「写了 addEventListener」——证明不了「点一下真的插进去了
+// 为什么必须有这一层：`fx` 按钮、变量菜单、胶囊序列化这三段都只在浏览器里跑。
+// Python 侧读源码最多证明「写了 addEventListener」——证明不了「点一下真的插进去了
 // 光标处」「点一下真的问了后端作用域」。而这三个交互正是本轮把 `x-fx` / `x-python`
 // 从死声明变成能用入口的全部内容。
 //
 // 三组判据：
 //   1. 渲染层：只有 manifest 声明了 x-fx / x-python 的字段才出现对应按钮；
 //   2. 行为层：点 fx → 真的走 rpa.variableScopes（键名与后端签名逐字一致）；
-//             点菜单项 → 真的把 [ref] 插进光标处并切进 fx 态；
-//             把标签删光 → fx 态自动撤销；
+//             点菜单项 → 真的把 `{{ref}}` 插进光标处（M127 起不再切任何模式）；
+//             文件里遗留的 fx 模式不再被沿用（只认 python）；
 //   3. 提交层：保存时 expr_modes 是**整份**（不是补丁），结构表单不带这条通道。
 //
 // 用最小 DOM shim 真跑 main.js：`vm.runInContext` 把整个模块执行一遍，
@@ -416,7 +416,7 @@ check('参数分类：字段定位先激活所在 Tab；联动重画保留当前
 })
 
 // ---------- 2. 行为层 ----------
-checkAsync('行为层：点 fx 拉清单、点菜单项把 [ref] 插进光标处', async () => {
+checkAsync('行为层：点 fx 拉清单、点菜单项把 {{ref}} 插进光标处', async () => {
   const form = primeForm(FIELD)
   form.querySelector('.exprBtn.fx').dispatch('click')
   // openScopeMenu 是 async：让微任务队列跑完再看 calls 与菜单
@@ -439,9 +439,11 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 [ref] 插进光标处
   control.value = '前缀-后缀'
   control.setSelectionRange(3, 3)
   items[0].dispatch('click')
-  assert(control.value === '前缀-[inputs.who]后缀', `插入位置不对：${control.value}`)
-  assert(run('exprModes["msg"]') === 'fx', '插入标签后没有切进 fx 态')
-  assert(control.selectionStart === '前缀-[inputs.who]'.length, '光标没停在插入文本之后')
+  assert(control.value === '前缀-{{inputs.who}}后缀', `插入位置不对：${control.value}`)
+  // M127：插入变量不再写任何模式——「能不能混排」由 manifest 的 x-fx 决定，
+  // 节点里存那个状态就会出现「写着 fx、值里一个引用都没有」的中间态。
+  assert(!run('exprModes["msg"]'), `插入变量写了表达式模式：${run('exprModes["msg"]')}`)
+  assert(control.selectionStart === '前缀-{{inputs.who}}'.length, '光标没停在插入文本之后')
 })
 
 checkAsync('行为层：在 Py 模式下点 fx 插入裸变量名且保持 Py 态', async () => {
@@ -467,7 +469,7 @@ checkAsync('行为层：在 Py 模式下点 fx 插入裸变量名且保持 Py �
   assert(control.value === 'f"hi {inputs.who', `Py 模式不应给变量套方括号：${control.value}`)
 })
 
-checkAsync('行为层：结构表单开启 fx 时插入 ${ref} 且不污染 exprModes', async () => {
+checkAsync('行为层：结构表单开启 fx 时插入 {{ref}} 且不污染 exprModes', async () => {
   const form = primeForm({
     ...FIELD,
     key: 'items',
@@ -488,42 +490,40 @@ checkAsync('行为层：结构表单开启 fx 时插入 ${ref} 且不污染 expr
   const items = menu.querySelectorAll('.scopeItem')
   items[0].dispatch('click')
   const control = form.querySelector('[data-key="items"]')
-  assert(control.value === '${inputs.who}', `结构表单插入格式不对：${control.value}`)
+  assert(control.value === '{{inputs.who}}', `结构表单插入格式不对：${control.value}`)
   assert(!run('exprModes["items"]'), '结构表单不该写入 exprModes')
 })
 
-check('行为层：标签删光自动撤销 fx 态（与后端 _clean_expr_modes 同口径）', () => {
-  const form = primeForm(FIELD)
-  const control = form.querySelector('[data-key="msg"]')
-  // 进 fx 态的唯一正路是「点 fx 插入」或「上一次保存下来的模式」——**不是**「文本里
-  // 出现了方括号就自动进 fx」：`a[title]` 这种 CSS 选择器会被误判成变量标签。
-  run('exprModes["msg"] = "fx"')
-  control.value = '有标签[alpha]'
-  control.dispatch('input')
-  assert(run('exprModes["msg"]') === 'fx', '有标签时不该撤销 fx')
-  control.value = '标签被删光了'
-  control.dispatch('input')
-  assert(
-    !run('exprModes["msg"]'),
-    '标签删光后 fx 态还留着（下次打开面板会显示「fx 开着」而字段里没有变量）',
-  )
+check('行为层：文件里遗留的 fx 模式不再沿用（只认 python），不会带回后端', () => {
+  // 旧流程里可能还留着 `_exprModes: {"msg": "fx"}`。后端 `_clean_expr_modes` 只认
+  // python，原样提交回去会被判「未知的表达式模式」——用户什么都没改就看到一条红字。
+  // 所以载入时就滤掉，且滤完之后不该算「脏」（否则保存按钮无端亮起）。
+  primeForm(FIELD)
+  run('resetExprState({msg: "fx"})')
+  assert(!run('exprModes["msg"]'), `fx 残留没被滤掉：${run('exprModes["msg"]')}`)
+  assert(run('modesDirty()') === false, '滤掉遗留模式后不该算脏（保存按钮会无端亮起）')
+  run('resetExprState({msg: "python"})')
+  assert(run('exprModes["msg"]') === 'python', 'python 模式是合法模式，不该一起滤掉')
 })
 
-check('语法层：中文变量名能被 fx 识别为标签，数字开头仍不算', () => {
-  assert(run('hasTags("值=[测试变量]")') === true, '中文 fx 标签没被识别，保存后会被当字面文本')
-  assert(run('hasTags("值=[测试变量.字段]")') === true, '中文变量的子路径引用没被识别')
-  assert(run('hasTags("值=[1变量]")') === false, '数字开头的标识符不该被识别为标签')
-  assert(run('hasTags("div[title]")') === true, 'title 是合法 ASCII 标识符（是否 fx 由模式决定）')
+check('语法层：只有 {{…}} 是引用；手打的 ${…} 与 CSS 选择器都不算', () => {
+  // ★ 这条是 M127 换语法的全部理由：`${…}` 是用户会手打的形态（shell / JS 模板串），
+  //   而 `a[title]` 是 CSS 属性选择器——120 个 x-fx 字段里 21 个就是 selector。
+  assert(run("isDynamic('值={{测试变量}}')") === true, '中文变量名的引用没被识别')
+  assert(run("isDynamic('值={{测试变量.字段}}')") === true, '中文变量的子路径引用没被识别')
+  assert(run("isDynamic('值=${测试变量}')") === false, '手打的 ${…} 被当成引用了（会被当动态值）')
+  assert(run("isDynamic('div[title]')") === false, 'CSS 属性选择器被当成引用了')
+  assert(run("isDynamic('第{{loop.index}}项')") === true, '混排里的引用没被识别')
 })
 
 // ---------- 3. 提交层 ----------
 checkAsync('提交层：保存时 expr_modes 是整份，结构表单不带这条通道', async () => {
-  const form = primeForm(FIELD)
+  const form = primeForm({ ...FIELD, python: true })
   const control = form.querySelector('[data-key="msg"]')
-  control.value = '你好[alpha]'
-  // 走「点 fx 插入」那条真实路径进 fx 态。**刻意不做「有方括号就自动进 fx」**：
-  // `selector` 字段里的 `a[title]` 会被误判成变量标签（那正是记忆里踩过的坑）。
-  run('exprModes["msg"] = "fx"')
+  control.value = 'alpha.upper()'
+  // 走「点 Py」那条真实路径进模式。M127 之后 python 是**唯一**还存进节点的模式，
+  // 手动塞 `exprModes[k]` 会绕开后端「字段必须声明 x-python」那一道校验。
+  form.querySelector('.exprBtn.py').dispatch('click')
   control.dispatch('input')
   saveResponse = {
     ok: true,
@@ -542,8 +542,14 @@ checkAsync('提交层：保存时 expr_modes 是整份，结构表单不带这�
   const save = calls.find((c) => c.name === 'rpa.saveNodeParams')
   assert(save, '没有发出保存请求')
   assert(
-    JSON.stringify(save.args.expr_modes) === JSON.stringify({ msg: 'fx' }),
-    `expr_modes 不是整份 {msg:"fx"}：${JSON.stringify(save.args.expr_modes)}`,
+    JSON.stringify(save.args.expr_modes) === JSON.stringify({ msg: 'python' }),
+    `expr_modes 不是整份 {msg:"python"}：${JSON.stringify(save.args.expr_modes)}`,
+  )
+  // 整份 = 「撤销过的也要带上空值」，否则后端会保留上一版里那个已撤销的模式
+  // （`_clean_expr_modes` 收的是全量替换，不是补丁）。
+  assert(
+    JSON.stringify(save.args.params) === JSON.stringify({ msg: 'alpha.upper()' }),
+    `参数值没随同一次提交：${JSON.stringify(save.args.params)}`,
   )
 
   // 结构表单（if / forEach 的参数）没有 _exprModes 通道，带上去就是 INVALID_PARAMS。
@@ -674,8 +680,8 @@ check('联动层：引用型控制值不置灰（静态判不了运行期的值�
     ...FIELD,
     key: 'mode',
     label: '输入方式',
-    value: '${inputs.how}',
-    valueText: '${inputs.how}',
+    value: '{{inputs.how}}',
+    valueText: '{{inputs.how}}',
     set: true,
     fx: false,
     python: false,
@@ -1051,25 +1057,25 @@ checkAsync('入口层：非 fx 字符串参数有下拉，选项来自同一份�
   assert(refForm.querySelectorAll('.varPick').length === 0, '元素引用态不该挂变量下拉')
 })
 
-checkAsync('下拉层：空字段选变量写整串 ${ref}，且不把字段拖进 fx 态', async () => {
+checkAsync('下拉层：空字段选变量写整串 {{ref}}，且不写 exprModes', async () => {
   const form = primeForm({ ...FIELD, fx: false, python: false, value: '', valueText: '', set: false })
   await tick()
   const pick = pickVar(form, 'inputs.who')
   const control = form.querySelector('[data-key="msg"]')
-  assert(control.value === '${inputs.who}', `空字段应写整串引用：${control.value}`)
-  assert(!run('exprModes["msg"]'), '只装一条引用却切了 fx（下次打开面板没人解释得清）')
+  assert(control.value === '{{inputs.who}}', `空字段应写整串引用：${control.value}`)
+  assert(!run('exprModes["msg"]'), '只装一条引用却写了模式（下次打开面板没人解释得清）')
   assert(pick.value === '', '选完没回到占位项：下次选同一个变量会不触发 change')
-  assert(run('exprSlots["msg"].text') === '${inputs.who}', '槽没同步：切到 Py 再切回来会丢')
+  assert(run('exprSlots["msg"].text') === '{{inputs.who}}', '槽没同步：切到 Py 再切回来会丢')
 
   pickVar(form, 'alpha')
-  assert(control.value === '${alpha}', `二次选择应整格替换而不是叠加：${control.value}`)
+  assert(control.value === '{{alpha}}', `二次选择应整格替换而不是叠加：${control.value}`)
 })
 
 // 曾经有两条用例钉「下拉在有文本时借 fx 插到光标」「Py 模式下插裸名」。
 // 那两个场景现在不存在了：有 fx / Py 声明的字段根本不挂下拉（见上面的入口层用例），
 // 混排插入只剩 fx 菜单一条路，由 4xx 段「点 fx 菜单项插到光标」的用例覆盖。
 
-checkAsync('下拉层：结构表单选变量写 ${ref} 且不写 exprModes', async () => {
+checkAsync('下拉层：结构表单选变量写 {{ref}} 且不写 exprModes', async () => {
   primeForm({
     ...FIELD,
     fx: false,
@@ -1088,7 +1094,7 @@ checkAsync('下拉层：结构表单选变量写 ${ref} 且不写 exprModes', as
   const form = run('el.form')
   pickVar(form, 'alpha')
   const control = form.querySelector('[data-key="items"]')
-  assert(control.value === '${alpha}', `结构表单应写整串引用：${control.value}`)
+  assert(control.value === '{{alpha}}', `结构表单应写整串引用：${control.value}`)
   assert(!run('exprModes["items"]'), '结构表单不该写 exprModes')
 })
 
@@ -1097,7 +1103,7 @@ checkAsync('下拉层：不声明 fx 的字段被整格替换时会明说，不�
   await tick()
   pickVar(form, 'alpha')
   const control = form.querySelector('[data-key="msg"]')
-  assert(control.value === '${alpha}', `应整格替换：${control.value}`)
+  assert(control.value === '{{alpha}}', `应整格替换：${control.value}`)
   assert(
     /不支持与文本混排/.test(run('el.status.textContent')),
     `替换没有提示：${run('el.status.textContent')}`,
@@ -1125,7 +1131,7 @@ checkAsync('提交层：下拉不进全量提交（键集合与参数一一对�
   pickVar(form, 'alpha')
   const values = run('currentValues()')
   assert(Object.keys(values).join(',') === 'msg', `提交键集合不对：${Object.keys(values)}`)
-  assert(values.msg === '${alpha}', `提交值不对：${values.msg}`)
+  assert(values.msg === '{{alpha}}', `提交值不对：${values.msg}`)
 })
 
 checkAsync('联动层：参数被置灰时下拉一起禁用，条件满足后恢复', async () => {
@@ -1178,8 +1184,8 @@ const WEBPAGE_FIELD = {
   fx: false,
   python: false,
   enumSource: 'webpages',
-  value: '${webpage}',
-  valueText: '${webpage}',
+  value: '{{webpage}}',
+  valueText: '{{webpage}}',
   set: true,
   required: false,
   description: '目标网页会话（留空默认作用于当前激活网页）',
@@ -1204,10 +1210,10 @@ checkAsync('网页对象：sessionId 渲染成下拉，选项值用整串引用�
   assert(opts.length === 3, `空选项 + 2 个对象应为 3 项，实得 ${JSON.stringify(opts)}`)
   assert(opts[0][0] === '', `第一项应是空值（当前网页），实得 ${JSON.stringify(opts[0])}`)
   assert(opts[0][1].includes('当前网页'), `空选项文案不对：${opts[0][1]}`)
-  // 存盘格式：sessionId 是普通字符串参数，值是整串 `${ref}`，不是裸名
-  assert(opts[1][0] === '${webpage}', `选项值应是整串引用，实得 ${opts[1][0]}`)
+  // 存盘格式：sessionId 是普通字符串参数，值是整串 `{{ref}}`，不是裸名
+  assert(opts[1][0] === '{{webpage}}', `选项值应是整串引用，实得 ${opts[1][0]}`)
   assert(opts[1][1] === 'webpage（openHome）', `选项没带来源：${opts[1][1]}`)
-  assert(control.value === '${webpage}', `没回显当前值：${control.value}`)
+  assert(control.value === '{{webpage}}', `没回显当前值：${control.value}`)
   // 入口唯一：不能同时给 fx 或「变量▾」
   assert(!form.querySelector('.exprBtn.fx'), '网页对象字段不该有 fx 按钮（下拉才是入口）')
   assert(form.querySelectorAll('.varPick').length === 0, '网页对象字段不该再挂「变量▾」')
@@ -1256,22 +1262,37 @@ checkAsync('网页对象：一个都没有时明说「先加打开网页」，�
  * 编辑层（光标、退格删块、输入法）只能真机验——这里守的是「值不会丢、形状对」。
  */
 check('胶囊切分：文本与引用分段，引用记 ref 不记原文', () => {
-  const parts = run("splitRefs('x${a}y${b}z')")
+  const parts = run("splitRefs('x{{a}}y{{b}}z')")
   assert(parts.length === 5, `段数不对：${JSON.stringify(parts)}`)
   assert(parts[0].type === 'text' && parts[0].value === 'x', parts[0])
   assert(parts[1].type === 'ref' && parts[1].ref === 'a', parts[1])
   assert(parts[4].type === 'text' && parts[4].value === 'z', parts[4])
 })
 
-check('胶囊切分：未闭合与空花括号不被当成引用', () => {
-  const broken = run("splitRefs('a${b')")
+check('胶囊切分：未闭合的花括号不被当成引用，手打的 ${…} 也不算', () => {
+  const broken = run("splitRefs('a{{b')")
   assert(broken.length === 1 && broken[0].type === 'text', JSON.stringify(broken))
-  const empty = run("splitRefs('${}')")
-  assert(empty.length === 1 && empty[0].ref === '', JSON.stringify(empty))
+  // ★ 手打的 `${x}` 必须是**一段纯文本**：它就是这条语法换掉 `${}` 的全部理由，
+  //   拆成引用会让运行期去查一个不存在的变量。
+  const dollar = run("splitRefs('a${b}c')")
+  assert(dollar.length === 1 && dollar[0].type === 'text', JSON.stringify(dollar))
 })
 
 check('胶囊往返：splitRefs → joinRefs 逐字节复原', () => {
-  const cases = ['', 'plain', '${a}', 'x${a}y${b}z', '${a.b.c}', 'a${b', '${}', '${ inputs.x }', '前${中文名}后']
+  const cases = [
+    '',
+    'plain',
+    '{{a}}',
+    'x{{a}}y{{b}}z',
+    '{{a.b.c}}',
+    '{{中文名}}',
+    '前{{中文}}{{a.b}}后',
+    'a{{b',
+    '{{}}',
+    '{{ inputs.x }}',
+    '${a}',
+    'div[title]',
+  ]
   for (const text of cases) {
     const back = run(`joinRefs(splitRefs(${JSON.stringify(text)}))`)
     assert(back === text, `往返不一致：${JSON.stringify(text)} → ${JSON.stringify(back)}`)
@@ -1279,7 +1300,7 @@ check('胶囊往返：splitRefs → joinRefs 逐字节复原', () => {
 })
 
 check('胶囊渲染：每个引用成一个 data-ref 块，文本仍可读', () => {
-  const host = run("(() => { const h = document.createElement('div'); renderChipValue(h, '前${a.b}后'); return h })()")
+  const host = run("(() => { const h = document.createElement('div'); renderChipValue(h, '前{{a.b}}后'); return h })()")
   assert(host.children.length === 3, `节点数不对：${host.children.length}`)
   assert(host.children[0].nodeType === 3, '首段应是文本节点')
   const chip = host.children[1]
@@ -1289,19 +1310,28 @@ check('胶囊渲染：每个引用成一个 data-ref 块，文本仍可读', () 
   assert(chip.textContent === 'a.b', `胶囊显示文本不对：${chip.textContent}`)
 })
 
+check('胶囊渲染：手打的 ${…} 与 a[title] 不生成胶囊（只是文字）', () => {
+  const host = run(
+    "(() => { const h = document.createElement('div'); renderChipValue(h, '${a} 与 div[title]'); return h })()",
+  )
+  assert(host.children.length === 1, `不该拆出胶囊，节点数：${host.children.length}`)
+  assert(host.children[0].nodeType === 3, '应只剩一个文本节点')
+  assert(host.children[0].nodeValue === '${a} 与 div[title]', `文本被改了：${host.children[0].nodeValue}`)
+})
+
 check('胶囊序列化：渲染结果读回原文（含多引用与中文变量名）', () => {
   const text = run(
-    "(() => { const h = document.createElement('div'); renderChipValue(h, '前${中文}中${a.b}后'); return readChipValue(h) })()",
+    "(() => { const h = document.createElement('div'); renderChipValue(h, '前{{中文}}中{{a.b}}后'); return readChipValue(h) })()",
   )
-  assert(text === '前${中文}中${a.b}后', `读回不一致：${text}`)
+  assert(text === '前{{中文}}中{{a.b}}后', `读回不一致：${text}`)
 })
 
 check('胶囊控件：value 访问器读写一致，dataset.key 可被表单找到', () => {
   const round = run(
-    "(() => { const c = makeChipInput({ key: 'kw', valueText: '${x}y', hasDefault: false }); const first = c.value; c.value = 'z${w}'; return [first, c.value, c.dataset.key, c.chipInput === true] })()",
+    "(() => { const c = makeChipInput({ key: 'kw', valueText: '{{x}}y', hasDefault: false }); const first = c.value; c.value = 'z{{w}}'; return [first, c.value, c.dataset.key, c.chipInput === true] })()",
   )
-  assert(round[0] === '${x}y', `初始值不对：${round[0]}`)
-  assert(round[1] === 'z${w}', `回写不对：${round[1]}`)
+  assert(round[0] === '{{x}}y', `初始值不对：${round[0]}`)
+  assert(round[1] === 'z{{w}}', `回写不对：${round[1]}`)
   assert(round[2] === 'kw', `dataset.key 丢了（currentValues 会漏这个键）：${round[2]}`)
   assert(round[3] === true, 'chipInput 标记丢了（insertAtCaret 会走错分支）')
 })

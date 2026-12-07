@@ -29,8 +29,8 @@
         "id": "typeQuery",
         "command": "browser.input",
         "with": {
-          "sessionId": "${webpage}",
-          "text": "${inputs.query}",
+          "sessionId": "{{webpage}}",
+          "text": "{{inputs.query}}",
           "clickBeforeInput": true
         },
         "elementRefs": {
@@ -42,7 +42,7 @@
         "id": "clickSearch",
         "command": "browser.click",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "clickType": "single"
         },
         "elementRefs": {
@@ -54,8 +54,8 @@
         "id": "waitResults",
         "command": "browser.waitFor",
         "with": {
-          "sessionId": "${webpage}",
-          "selector": "${inputs.resultSelector}",
+          "sessionId": "{{webpage}}",
+          "selector": "{{inputs.resultSelector}}",
           "timeoutMs": 15000
         }
       },
@@ -64,8 +64,8 @@
         "id": "grabTitles",
         "command": "browser.queryAll",
         "with": {
-          "sessionId": "${webpage}",
-          "selector": "${inputs.resultSelector}"
+          "sessionId": "{{webpage}}",
+          "selector": "{{inputs.resultSelector}}"
         },
         "output_aliases": {
           "items": "titles"
@@ -76,7 +76,7 @@
         "id": "limitTitles",
         "command": "data.limit",
         "with": {
-          "items": "${titles}",
+          "items": "{{titles}}",
           "count": 10
         },
         "output_aliases": {
@@ -88,9 +88,9 @@
         "id": "saveTitles",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "ai-baidu-top10.txt",
-          "lines": "${limitedTitles}"
+          "lines": "{{limitedTitles}}"
         }
       },
       {
@@ -98,7 +98,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         }
       }
     ]

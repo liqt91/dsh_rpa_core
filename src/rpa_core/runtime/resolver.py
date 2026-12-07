@@ -2,21 +2,23 @@ import json
 import re
 from typing import Any
 
-from rpa_core.model.expr_tags import REFERENCE_RE as _REFERENCE
-from rpa_core.model.expr_tags import TAG_PATTERN, has_tags, iter_tags
+from rpa_core.model.references import (
+    INLINE_REFERENCE_RE,
+    REFERENCE_RE,
+    has_refs,
+    iter_refs,
+)
 from rpa_core.model.workflow import Condition
-
-# fx 模式标签与 ${} 引用正则统一定义在 model/expr_tags.py（编译期与运行期共享）。
-_TAG = re.compile(TAG_PATTERN)
 
 __all__ = [
     "ReferenceError",
     "evaluate",
-    "has_tags",
-    "iter_tags",
+    "has_refs",
+    "iter_refs",
+    "ref_to_text",
     "resolve",
-    "resolve_tags",
-    "resolve_with_modes",
+    "resolve_inputs",
+    "resolve_mixed",
 ]
 
 
@@ -26,10 +28,10 @@ class ReferenceError(ValueError):
 
 def _lookup(path: str, scopes: dict[str, Any]) -> Any:
     variables = scopes.get("variables", {})
-    # 1) 整路径命中变量名（${var_name} → 变量值整体）
+    # 1) 整路径命中变量名（{{var_name}} → 变量值整体）
     if path in variables:
         return variables[path]
-    # 2) 变量名 + 子路径（${var_name.field.sub} → 从变量值 dict 走子路径）
+    # 2) 变量名 + 子路径（{{var_name.field.sub}} → 从变量值 dict 走子路径）
     if variables:
         head, dot, tail = path.partition(".")
         if dot and head in variables:
@@ -53,12 +55,15 @@ def _lookup(path: str, scopes: dict[str, Any]) -> Any:
 
 
 def resolve(value: Any, scopes: dict[str, Any]) -> Any:
+    """只认**整串**引用；其余一律字面量（文本里的 ``{{x}}`` 原样保留）。
+
+    这是「表达式位」的口径（条件左右值、``items``、``return``、非 fx 字段）：
+    那些位置没有胶囊，能写的就是一个引用或一个字面值。
+    """
     if isinstance(value, str):
-        match = _REFERENCE.fullmatch(value)
+        match = REFERENCE_RE.fullmatch(value)
         if match:
             return _lookup(match.group(1), scopes)
-        if value.startswith("${") and value.endswith("}"):
-            raise ReferenceError(f"Invalid reference syntax: {value}")
         return value
     if isinstance(value, list):
         return [resolve(item, scopes) for item in value]
@@ -67,7 +72,8 @@ def resolve(value: Any, scopes: dict[str, Any]) -> Any:
     return value
 
 
-def _tag_to_text(found: Any) -> str:
+def ref_to_text(found: Any) -> str:
+    """把引用取到的值摊成文本（混排拼接与 string 字段收敛共用一份口径）。"""
     if isinstance(found, str):
         return found
     if isinstance(found, (dict, list)):
@@ -79,46 +85,47 @@ def _tag_to_text(found: Any) -> str:
     return str(found)
 
 
-def resolve_tags(value: Any, scopes: dict[str, Any]) -> Any:
-    """fx 模式：把 [name] / [name.field] 标签替换为变量值，支持与文本混排拼接。
+def resolve_mixed(value: Any, scopes: dict[str, Any]) -> Any:
+    """声明了 ``x-fx`` 的字段：整串引用保类型，引用与文本混排则拼成字符串。
 
-    整串仅包含单个标签（如 ``"[row]"`` 或 ``"${row}"``）时保留原 Python 类型，
-    供 integer / boolean / array / object 等非字符串字段使用；与其它文本混排时再转文本拼接。
+    与 ``resolve`` 的差别只有一处：文本里的 ``{{x}}`` 会被替换。整串仍是单个引用时
+    保留原 Python 类型，供 integer / boolean / array / object 等非字符串字段使用。
 
-    例："输出日志：这是变量[web_page1]，表示一个网页引用"
+    例："第 {{loop.index}} 项：{{row}}" → "第 3 项：张三"
     """
     if isinstance(value, str):
-        stripped = value.strip()
-        # 整串仍是 ${...} 或单个 [tag] 时按原类型返回（不强制转字符串）
-        ref_match = _REFERENCE.fullmatch(stripped)
-        if ref_match:
-            return _lookup(ref_match.group(1), scopes)
-        tag_match = _TAG.fullmatch(stripped)
-        if tag_match:
-            return _lookup(tag_match.group(1), scopes)
+        match = REFERENCE_RE.fullmatch(value)
+        if match:
+            return _lookup(match.group(1), scopes)
+        if INLINE_REFERENCE_RE.search(value) is None:
+            return value
 
-        def _replace(match: re.Match) -> str:
-            return _tag_to_text(_lookup(match.group(1), scopes))
+        def _replace(found: re.Match) -> str:
+            return ref_to_text(_lookup(found.group(1), scopes))
 
-        return _TAG.sub(_replace, value)
+        return INLINE_REFERENCE_RE.sub(_replace, value)
     if isinstance(value, list):
-        return [resolve_tags(item, scopes) for item in value]
+        return [resolve_mixed(item, scopes) for item in value]
     if isinstance(value, dict):
-        return {key: resolve_tags(item, scopes) for key, item in value.items()}
+        return {key: resolve_mixed(item, scopes) for key, item in value.items()}
     return value
 
 
-def resolve_with_modes(
+def resolve_inputs(
     inputs: dict[str, Any],
-    modes: dict[str, str] | None,
+    mixed_keys: set[str] | frozenset[str] | None,
     scopes: dict[str, Any],
 ) -> dict[str, Any]:
-    """按字段表达式模式解析输入：fx=标签语法，其余=既有 ${} 引用语法。"""
-    modes = modes or {}
+    """按字段能力解析节点参数：``mixed_keys`` 里的字段允许混排，其余只认整串引用。
+
+    ``mixed_keys`` 由**调用方**从 manifest 的 ``x-fx`` 派生（见 orchestrator）——
+    运行期不再有「fx 状态」这一层：能力写在命令声明里，不在节点数据里。
+    """
+    mixed = mixed_keys or set()
     resolved: dict[str, Any] = {}
     for key, value in inputs.items():
-        if modes.get(key) == "fx":
-            resolved[key] = resolve_tags(value, scopes)
+        if key in mixed:
+            resolved[key] = resolve_mixed(value, scopes)
         else:
             resolved[key] = resolve(value, scopes)
     return resolved

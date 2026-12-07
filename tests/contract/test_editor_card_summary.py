@@ -31,7 +31,12 @@ def _load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("editor_api_card_summary", API)
+    # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
+    # 直接以单文件加载会让 `from .scheduler import ...` 报「no known parent package」。
+    pkg = types.ModuleType("editor_api_card_summary")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_card_summary"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_card_summary.api", API)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -365,7 +370,7 @@ def test_group_rows_carry_empty_summary_tokens(editor):
             {
                 "type": "if",
                 "id": "if1",
-                "condition": {"left": "${inputs.x}", "op": "truthy"},
+                "condition": {"left": "{{inputs.x}}", "op": "truthy"},
                 "then": [],
                 "else": [],
             }
@@ -379,8 +384,8 @@ def test_group_rows_carry_empty_summary_tokens(editor):
 def test_token_tags_name_where_the_value_comes_from(editor):
     """token 的 `tag` = 「值从哪来」：卡片按它上色（影刀 SpanType 的对应物）。
 
-    五种来源刻意放进同一条流程：任何一处判定次序写反（把元素名当字面量、把 fx
-    `[x]` 当普通文本）都会在同一条断言里暴露。写法上用**全等**比对，不是子集——
+    五种来源刻意放进同一条流程：任何一处判定次序写反（把元素名当字面量、把混排引用
+    当普通文本）都会在同一条断言里暴露。写法上用**全等**比对，不是子集——
     「新增一个类别但没人审」也要在这里停下来看一眼。
     """
     cards = _cards(
@@ -390,7 +395,7 @@ def test_token_tags_name_where_the_value_comes_from(editor):
                 "type": "action",
                 "id": "in1",
                 "command": "browser.input",
-                "with": {"text": "${inputs.kw}"},
+                "with": {"text": "{{inputs.kw}}"},
                 "elementRefs": {"selector": "搜索框"},
             },
             {
@@ -403,8 +408,7 @@ def test_token_tags_name_where_the_value_comes_from(editor):
                 "type": "action",
                 "id": "lg1",
                 "command": "data.log",
-                "with": {"message": "共 [inputs.kw] 条"},
-                "_exprModes": {"message": "fx"},
+                "with": {"message": "共 {{inputs.kw}} 条"},
             },
             {
                 "type": "action",
@@ -432,31 +436,56 @@ def test_token_tags_name_where_the_value_comes_from(editor):
         "clickType": "enum",
         "clickPosition": "enum",
     }, tags("clk1")
-    # fx 与 python 都是「活值」，但一个混排在文本里、一个是整段源码，得分得开。
+    # 混排与 python 都是「活值」，但一个拼在文本里、一个是整段源码，得分得开。
     assert tags("lg1") == {"message": "expr"}, tags("lg1")
     assert tags("lg2") == {"message": "python"}, tags("lg2")
 
 
-def test_token_tag_reads_mode_not_text_shape(editor):
-    """`_exprModes` 是运行期唯一真值：fx 字段里的 `[x]` 不能只按文本猜。
+def test_token_tag_separates_whole_reference_from_mixed(editor):
+    """整串引用与「引用 + 文本」是两种来源，判据只看值本身（节点里没有模式状态）。
 
-    反例的价值：fx 字段的值若恰好不含 `[`（用户还没插变量），按文本会判成字面量，
-    卡片上就「表达式」变「死值」——而运行期仍按表达式求值。
+    前者读作「这一格就是那个变量」，后者读作「拼出来的文本」——卡片配色不同，
+    用户扫一眼就知道这一步的值是整块搬来的还是拼的。
     """
     cards = _cards(
         editor,
         [
             {
                 "type": "action",
-                "id": "lg1",
+                "id": "whole",
                 "command": "data.log",
-                "with": {"message": "plain looking text"},
-                "_exprModes": {"message": "fx"},
+                "with": {"message": "{{inputs.kw}}"},
+            },
+            {
+                "type": "action",
+                "id": "mixed",
+                "command": "data.log",
+                "with": {"message": "共 {{inputs.kw}} 条"},
+            },
+        ],
+    )
+
+    def tag(card_id: str) -> str:
+        return next(
+            t for t in cards[card_id]["summaryTokens"] if t.get("field") == "message"
+        )["tag"]
+
+    assert tag("whole") == "variable"
+    assert tag("mixed") == "expr"
+    # 纯文本不能因为「看起来像」被误判：`${x}` 只是字面量
+    plain = _cards(
+        editor,
+        [
+            {
+                "type": "action",
+                "id": "p1",
+                "command": "data.log",
+                "with": {"message": "共 ${inputs.kw} 条"},
             }
         ],
     )
-    token = next(t for t in cards["lg1"]["summaryTokens"] if t.get("field") == "message")
-    assert token["tag"] == "expr", token
+    token = next(t for t in plain["p1"]["summaryTokens"] if t.get("field") == "message")
+    assert token["tag"] == "plain", token
 
 
 def test_element_commands_declare_natural_language_comment():

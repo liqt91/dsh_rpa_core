@@ -12,7 +12,8 @@
         "id": "n8",
         "command": "data.setVar",
         "with": {
-          "varName": "测试变量"
+          "varName": "测试变量",
+          "value": "123123"
         }
       },
       {
@@ -85,10 +86,41 @@
         "id": "n7",
         "command": "browser.hover",
         "with": {
-          "timeoutMs": 1000
+          "timeoutMs": 1000,
+          "postDelayMs": 500
         },
         "elementRefs": {
           "selector": "筛选按钮（无删选条件）"
+        }
+      },
+      {
+        "type": "action",
+        "id": "n9",
+        "command": "browser.click",
+        "with": {
+          "clickType": "single",
+          "button": "left",
+          "clickPosition": "random",
+          "postDelayMs": 500,
+          "injection": "cdp",
+          "hoverMode": "before"
+        },
+        "elementRefs": {
+          "selector": "筛选-最新（未选中）"
+        }
+      },
+      {
+        "type": "action",
+        "id": "n10",
+        "command": "browser.click",
+        "with": {
+          "clickType": "single",
+          "button": "left",
+          "clickPosition": "random",
+          "postDelayMs": 500
+        },
+        "elementRefs": {
+          "selector": "筛选-一天内（未选中）"
         }
       }
     ]

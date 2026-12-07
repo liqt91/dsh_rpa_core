@@ -7,8 +7,12 @@
 
 > ⚠ **已过期（2026-10-13 复核）**：本文是 2026-09-10 的快照，**计数与 fx 语义都已不适用**，引用前先按下列事实校正：
 > ① 命令数 **65 → 86**（`commands/**/*.json` 实有）；② 字段级 `x-fx` **4 → 12**、`x-python` **2 → 4**；
-> ③ 第 59 行「`x-fx`：该字段支持 **`${变量}` 引用**」**口径不对**——我方 fx 模式用的是 **`[变量]` 标签**
-> （`runtime/resolver.py::resolve_tags`），`${变量}` 是**默认模式**的整串语法（`resolve`，且**只认整串**）；
+> ③ 第 59 行「`x-fx`：该字段支持 **`${变量}` 引用**」**口径两处都过期**（2026-12 M127 复核）：
+> 引用语法现在**只有一种**——`{{变量}}`（唯一事实源 `model/references.py`）。`${变量}` 与
+> `[变量]` 都退化成**纯文本**（前者是用户会手打的形态，后者与 CSS 属性选择器 `a[title]` 撞车）；
+> `x-fx` 也不再表示「fx 模式」，它现在是**该字段允不允许「变量与文本混排」**的声明
+> （整串 `{{x}}` 任何字段都能写，混排在其它字段是**编译期硬失败**）；`[变量]` 那套 `resolve_tags`
+> 已经删除。**节点不再存 fx 状态**：`_exprModes` 只剩 `python` 一个合法值。
 > ④ 桌面 GUI **已改为读 `x-fx` / `x-python`**（2026-10-13 M57 起）：`param_form._build_field` 按字段级声明给
 > `fx` / `Py` 按钮，与 Web 同一份声明、同一套规则；此前「对**所有**「纯 `string` 且非 `enum`」字段一律给 fx
 > 开关」的宽松行为**已废除**。且 `fx` **不是开关**（`setCheckable(False)`，点击即弹变量列表、选中直接插入），
@@ -39,7 +43,17 @@
 > `browser.executeScript.script`、`browser.input.text`、`data.setVar.value`、`browser.handleDialog.promptText`；
 > ★ 桌面与 Web **读同一个键名**（有判据钉住），加字段时两端自动同步。
 > 另：表达式控件**编辑态双缓冲**（`ParamForm._expr_slots`）——切 `Py` 时两种模式各记一份内容、互不覆盖；
-> 缓冲**只在面板内存**，落盘仍是「模式 + 一份值」（`with` + `_exprModes`），模型与运行期未变。
+> 缓冲**只在面板内存**，落盘仍是「模式 + 一份值」（`with` + `_exprModes`；模式只剩 `python`），
+> 模型与运行期未变。
+> ⑦ **引用语法统一成 `{{变量}}`，fx 态取消**（2026-12 M127，维护者拍板）：原来两套
+> （`${…}` 整串 / `[变量]` 混排 + `_exprModes` 里的 `fx` 态）在参数框做成胶囊之后已经没有意义，
+> 而且 `[]` 与 CSS 属性选择器撞车。现在**手打的 `${x}` 与 `a[title]` 永远是纯文本，只有
+> 「插入变量」产出的胶囊才是引用**；混排能力改由 manifest 的 `x-fx` 派生（`orchestrator`
+> 运行期现读声明），节点不再存 fx 态；非 `x-fx` 字段出现混排、以及表达式位（条件 / `items` /
+> `return` / `forRange`）出现混排都是**编译错**。定界符为什么是 `{{}}` 的完整论证写在
+> `model/references.py` 的 ★★ 注释里。判据：`tests/contract/test_reference_syntax.py`
+> （命令与字段从 catalog 现算，不写死字段名）+ `tests/unit/test_resolver.py` +
+> `scripts/check_param_form_ui.mjs` 的胶囊段。
 
 ---
 
@@ -96,8 +110,9 @@ manifest 的参数配置分四层：**能力骨架已具备，但除 `x-outputs`
 **标准键**：`type`(250)、`description`(114)、`minLength`(87)、`default`(62)、`minimum`(48)、`enum`(32)、`items`(10)、`minItems`(3)、`minProperties`(2)、`pattern`(1)
 
 **扩展键**：
-- `x-fx`(4)：该字段支持 `${变量}` 引用 → 渲染 fx 切换按钮
-- `x-python`(2)：该字段支持 Python 表达式 → 渲染 py 切换按钮
+- `x-fx`(**120**，2026-12 复核)：该字段允许**变量与文本混排**（`{{变量}}` 与普通文字混在一个值里）
+  → 渲染变量入口按钮；混排放在没声明的字段是**编译期硬失败**，不再是静默字面量
+- `x-python`(6)：该字段支持 Python 表达式 → 渲染 py 切换按钮（`_exprModes` 唯一合法值）
 - `x-enum-labels`(4)：枚举值中文化（`msedge` → "Microsoft Edge"）
 
 ### 4. 节点侧（`model/workflow.py` 的 `ActionNode`）
@@ -223,7 +238,7 @@ manifest 的参数配置分四层：**能力骨架已具备，但除 `x-outputs`
         "minLength": 1,
         "x-widget": "element",        // 控件类型：element | session | variable | file | password | textarea | json
         "x-placeholder": "支持 CSS / 文本 / XPath",
-        "x-fx": true,                 // 允许 ${变量}
+        "x-fx": true,                 // 允许变量与文本混排（{{变量}} + 文本）
         "x-element": { "libraries": ["web"] }  // 可绑定 elements/ 元素库
       },
       "url": { "type": "string", "x-fx": true, "x-required-if": { "action": ["goto"] } },

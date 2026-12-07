@@ -698,7 +698,7 @@ def execute(invocation: CommandInvocation) -> CommandResult:
         )
     if invocation.command_id == "data.log":
         # 打印日志（对标影刀「打印日志」）：纯透传——message 已由 orchestrator
-        # 按 ${} / fx 标签解析为最终文本，回传 outputs 供运行日志/结果消费。
+        # 按 {{…}} 引用解析为最终文本（混排只在 x-fx 字段），回传 outputs 供运行日志/结果消费。
         message = str(invocation.inputs.get("message", ""))
         level = str(invocation.inputs.get("level") or "info")
         return CommandResult.success(

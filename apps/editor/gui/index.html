@@ -43,12 +43,13 @@
         <div class="consoleHead">
           <h1>定时任务</h1>
           <span class="consoleHeadBar">
-            <button type="button" class="primary" id="schedulesNew" disabled>新建任务</button>
+            <button type="button" id="schedulesRefresh">刷新</button>
+            <button type="button" class="primary" id="schedulesNew">新建任务</button>
           </span>
         </div>
         <div class="consoleNotice">定时任务由本应用内的调度器触发，<strong>仅在应用运行时执行</strong>；关闭窗口后不会再触发，也不会补跑错过的任务。</div>
         <div class="consoleBody">
-          <div id="schedulesList" class="consoleEmpty">定时任务在 M118-S3 落地。</div>
+          <div id="schedulesList" class="consoleEmpty">打开本页后读取任务；支持每 N 分钟或每天定时，忙碌时不排队。</div>
         </div>
       </section>
 

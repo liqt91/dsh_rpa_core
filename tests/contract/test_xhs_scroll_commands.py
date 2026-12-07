@@ -35,7 +35,7 @@ def test_scroll_position_read_by_browser_command() -> None:
     for doc in _documents():
         node = _by_id(doc)["rememberListScroll"]
         assert node["command"] == "browser.getScrollPosition"
-        assert node["with"] == {"sessionId": "${webpage}"}
+        assert node["with"] == {"sessionId": "{{webpage}}"}
         assert "script" not in node["with"]
 
 
@@ -44,10 +44,10 @@ def test_scroll_position_restored_by_browser_command() -> None:
         node = _by_id(doc)["restoreListScroll"]
         assert node["command"] == "browser.scroll"
         assert node["with"] == {
-            "sessionId": "${webpage}",
+            "sessionId": "{{webpage}}",
             "position": "point",
             "x": 0,
-            "y": "${listScrollY}",
+            "y": "{{listScrollY}}",
         }
         assert "script" not in node["with"]
 

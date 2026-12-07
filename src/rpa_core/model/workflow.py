@@ -2,10 +2,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from rpa_core.model.expr_tags import IDENTIFIER
+from rpa_core.model.references import IDENTIFIER
 
 # 用户变量名（循环项 / 错误对象 / 输出别名）与引用文法同源：Unicode 字母/下划线开头，
-# 不含点号（点号是 ${...} 的路径分隔符）。定义与引用必须同口径，否则「能定义引用不到」。
+# 不含点号（点号是 {{...}} 的路径分隔符）。定义与引用必须同口径，否则「能定义引用不到」。
 VAR_NAME_PATTERN = r"^" + IDENTIFIER + r"$"
 
 
@@ -27,7 +27,7 @@ class ActionNode(NodeBase):
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
     output_aliases: dict[str, str] = Field(
         default_factory=dict,
-        description="输出字段别名，如 {\"sessionId\": \"web\"}，后续可用 ${web} 引用",
+        description="输出字段别名，如 {\"sessionId\": \"web\"}，后续可用 {{web}} 引用",
     )
     timeout_seconds: float | None = Field(default=None, gt=0, le=3600)
     retry_count: int = Field(default=0, ge=0, le=10)
@@ -36,7 +36,7 @@ class ActionNode(NodeBase):
     expr_modes: dict[str, str] | None = Field(
         default=None,
         alias="_exprModes",
-        description="字段表达式模式：fx=变量引用, python=Python表达式",
+        description="字段表达式模式：python=Python表达式（变量引用不是模式，见 manifest 的 x-fx）",
     )
     element_refs: dict[str, str] | None = Field(
         default=None,

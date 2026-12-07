@@ -77,7 +77,7 @@ def _candidates(payload: dict) -> list[tuple[str, str]]:
 
     ★ 循环变量与错误变量的**引用形态不同**，这一点很容易写错（第一版本文件就写错了）：
     `validate_refs` 只有 ``root == "loop"`` 时才在 ``loop_vars`` 里找下一段，所以循环
-    变量必须写成 ``${loop.row}``；错误变量则是裸名 ``${err}``（``root in error_vars``）。
+    变量必须写成 ``{{loop.row}}``；错误变量则是裸名 ``{{err}}``（``root in error_vars``）。
     菜单插入的文本必须按这个口径拼，否则「点了插入 → 编译就红」。
     """
     pairs: list[tuple[str, str]] = []
@@ -140,7 +140,7 @@ def test_compiler_agrees_with_visible_scope(payload, catalog, granted):
         visible = set(case["variables"]) | set(case["loopVars"]) | set(case["errorVars"])
         for key, ref in candidates:
             document = copy.deepcopy(payload["workflow"])
-            _node_at(document["root"], case["path"])["with"]["value"] = "${" + ref + "}"
+            _node_at(document["root"], case["path"])["with"]["value"] = "{{" + ref + "}}"
             try:
                 _compile(document, catalog, granted)
                 compiled, error = True, ""

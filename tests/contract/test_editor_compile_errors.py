@@ -32,7 +32,12 @@ def _load_api():
     stub.api_method = lambda _name: (lambda fn: fn)
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
-    spec = importlib.util.spec_from_file_location("editor_api_compile_errors", API)
+    # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
+    # 直接以单文件加载会让 `from .scheduler import ...` 报「no known parent package」。
+    pkg = types.ModuleType("editor_api_compile_errors")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_compile_errors"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_compile_errors.api", API)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -86,7 +91,7 @@ LOCATABLE = [
     ),
     pytest.param(
         "unknown-reference",
-        _flow([_action("n9", "data.log", {"message": "${steps.nope.outputs.x}"})]),
+        _flow([_action("n9", "data.log", {"message": "{{steps.nope.outputs.x}}"})]),
         "n9",
         id="unknown-reference",
     ),
@@ -103,19 +108,18 @@ LOCATABLE = [
         id="unknown-command",
     ),
     pytest.param(
-        "fx-bad-tag",
+        "bad-reference",
         _flow(
             [
                 _action(
                     "n11",
                     "data.log",
-                    {"message": "hello [nope]"},
-                    _exprModes={"message": "fx"},
+                    {"message": "hello {{nope}}"},
                 )
             ]
         ),
         "n11",
-        id="fx-bad-tag",
+        id="bad-reference",
     ),
 ]
 

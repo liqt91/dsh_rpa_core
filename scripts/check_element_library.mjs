@@ -162,6 +162,11 @@ function makeContext() {
   const doc = {
     head: new El('head'),
     createElement: (tag) => new El(tag),
+    // 单行字符串参数走胶囊输入（`makeChipInput` → `renderChipValue` → createTextNode）。
+    // 少了这一个成员，`renderForm` 会在造控件时抛 TypeError，被 `selectCard` 的 catch
+    // 兜成「参数加载失败」，于是参数表整块空白——判据看到的是「字段里没有引用行」，
+    // 和真正的「引用行没渲染」长得一模一样（这条就是这么假红过一轮的）。
+    createTextNode: (text) => ({ nodeType: 3, nodeValue: String(text), parentNode: null }),
     querySelector: (sel) => (sel.startsWith('#') ? nodeById(sel.slice(1)) : null),
     querySelectorAll: (sel) => {
       if (sel === '.dockTab') return dockTabs

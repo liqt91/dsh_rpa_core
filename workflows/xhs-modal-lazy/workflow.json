@@ -19,7 +19,7 @@
         "id": "openHome",
         "command": "browser.navigate",
         "with": {
-          "browserType": "${inputs.browserType}",
+          "browserType": "{{inputs.browserType}}",
           "action": "goto",
           "url": "https://www.xiaohongshu.com/explore",
           "timeoutMs": 20000
@@ -33,7 +33,7 @@
         "id": "waitHome",
         "command": "browser.waitLoad",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "timeoutMs": 20000
         }
       },
@@ -42,8 +42,8 @@
         "id": "typeKeyword",
         "command": "browser.input",
         "with": {
-          "sessionId": "${webpage}",
-          "text": "${inputs.keyword}",
+          "sessionId": "{{webpage}}",
+          "text": "{{inputs.keyword}}",
           "mode": "type",
           "pressEnter": true,
           "keyIntervalMs": 120,
@@ -60,7 +60,7 @@
         "_comment": "检查搜索是否生效：URL 已进入搜索结果页或已出现帖子卡片",
         "command": "browser.executeScript",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "script": "const url = location.href; const cards = document.querySelectorAll('section.note-item, a[href*=\"/search_result/\"]').length; const ok = /search_result/.test(url) || (/keyword=/.test(url) && cards > 0); return ok ? '' : '1';",
           "timeoutMs": 15000
         },
@@ -73,7 +73,7 @@
         "id": "needFallback",
         "condition": {
           "op": "truthy",
-          "left": "${searchProbe}"
+          "left": "{{searchProbe}}"
         },
         "then": [
           {
@@ -82,11 +82,11 @@
             "_comment": "回车未生效时，在当前标签页按关键词打开搜索结果页",
             "command": "browser.executeScript",
             "with": {
-              "sessionId": "${webpage}",
+              "sessionId": "{{webpage}}",
               "script": "const kw = __RPA_ARGS__[0] || ''; location.href = 'https://www.xiaohongshu.com/search_result?keyword=' + encodeURIComponent(kw); return 'navigating';",
               "timeoutMs": 15000,
               "args": [
-                "${inputs.keyword}"
+                "{{inputs.keyword}}"
               ]
             }
           }
@@ -98,7 +98,7 @@
         "id": "waitResults",
         "command": "browser.waitLoad",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "timeoutMs": 20000
         }
       },
@@ -107,7 +107,7 @@
         "id": "waitItems",
         "command": "browser.waitFor",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "selector": "section.note-item, a[href*=\"/search_result/\"]",
           "state": "attached",
           "timeoutMs": 20000
@@ -119,7 +119,7 @@
         "_comment": "检测是否出现点点 AI 搜索提示框，决定是否关闭",
         "command": "browser.executeScript",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "script": "const nodes = Array.from(document.querySelectorAll('div,section,aside')); const hit = nodes.filter(n => /点点|问问点点|AI搜索|AI 搜索/i.test((n.innerText || '').slice(0, 300))) .filter(n => n.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]')).length; return hit ? '1' : '';",
           "timeoutMs": 15000
         },
@@ -132,7 +132,7 @@
         "id": "hasAiPanel",
         "condition": {
           "op": "truthy",
-          "left": "${aiPanelProbe}"
+          "left": "{{aiPanelProbe}}"
         },
         "then": [
           {
@@ -141,7 +141,7 @@
             "_comment": "关闭点点 AI 搜索提示框，避免遮挡结果列表",
             "command": "browser.executeScript",
             "with": {
-              "sessionId": "${webpage}",
+              "sessionId": "{{webpage}}",
               "script": "const nodes = Array.from(document.querySelectorAll('div,section,aside')); const panels = nodes.filter(n => /点点|问问点点|AI搜索|AI 搜索/i.test((n.innerText || '').slice(0, 300))) .filter(n => n.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]')); if (!panels.length) return ''; const panel = panels.sort((a, b) => a.innerText.length - b.innerText.length)[0]; const btn = panel.querySelector('[class*=\"close\"], [aria-label*=\"关闭\"], [class*=\"Close\"]'); (btn.closest('button') || btn).click(); return 'closed';",
               "timeoutMs": 15000
             }
@@ -155,7 +155,7 @@
         "_comment": "点击“筛选”，展开结果筛选面板",
         "command": "browser.click",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "selector": "xpath:(//*[normalize-space(.)='筛选' and not(.//*[normalize-space(.)='筛选'])])[1]",
           "timeoutMs": 15000
         }
@@ -174,7 +174,7 @@
         "_comment": "在筛选面板选择“最新”排序",
         "command": "browser.click",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "selector": "xpath:(//*[normalize-space(.)='最新' and not(.//*[normalize-space(.)='最新'])])[1]",
           "timeoutMs": 15000
         }
@@ -193,7 +193,7 @@
         "_comment": "在筛选面板选择“一天内”，缩小结果范围",
         "command": "browser.click",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "selector": "xpath:(//*[normalize-space(.)='一天内' and not(.//*[normalize-space(.)='一天内'])])[1]",
           "timeoutMs": 15000
         }
@@ -211,7 +211,7 @@
         "id": "waitReload",
         "command": "browser.waitFor",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "selector": "section.note-item",
           "state": "attached",
           "timeoutMs": 20000
@@ -222,8 +222,8 @@
         "id": "shotResults",
         "command": "browser.screenshot",
         "with": {
-          "sessionId": "${webpage}",
-          "savePath": "${inputs.shotPath}"
+          "sessionId": "{{webpage}}",
+          "savePath": "{{inputs.shotPath}}"
         }
       },
       {
@@ -232,7 +232,7 @@
         "_comment": "初始化本次采集的结果数组与已处理帖子集合",
         "command": "browser.executeScript",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "script": "sessionStorage.setItem('__rpa_xhs_rows__', '[]'); sessionStorage.setItem('__rpa_xhs_processed__', '[]'); return 'ready';",
           "timeoutMs": 15000
         }
@@ -261,7 +261,7 @@
         "type": "forRange",
         "id": "eachBatch",
         "start": 0,
-        "end": "${inputs.maxBatches}",
+        "end": "{{inputs.maxBatches}}",
         "step": 1,
         "item_var": "batch",
         "children": [
@@ -271,10 +271,10 @@
             "_comment": "扫描当前已加载帖子，按链接去重并排除已采集项",
             "command": "browser.executeScript",
             "with": {
-              "sessionId": "${webpage}",
+              "sessionId": "{{webpage}}",
               "script": "const limit = Math.max(1, Number(__RPA_ARGS__[0]) || 20); const normalize = raw => { let u; try { u = new URL(raw || '', location.href); } catch (e) { return ''; } if (!/^https?:$/.test(u.protocol) || !/(^|\\.)xiaohongshu\\.com$/.test(u.hostname) || !/^\\/(explore|search_result)\\/[0-9a-f]+/i.test(u.pathname)) return ''; u.search = ''; u.hash = ''; return u.origin + u.pathname; }; const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); const seen = new Set(); const rows = []; document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]').forEach(a => { const href = normalize(a.getAttribute('href')); if (!href || seen.has(href)) return; const card = a.closest('section.note-item, .note-item, [data-note-id], [data-id]') || a; if (a.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')) return; seen.add(href); const label = card.querySelector('.title, [class*=\"title\"], span'); const image = card.querySelector('img'); const cover = image ? (image.currentSrc || image.src || image.getAttribute('src') || '') : ''; rows.push({ href: href, title: (((label && label.innerText) || a.innerText || '').trim()).slice(0, 200), cover: cover }); }); const items = rows.filter(row => !processed.has(row.href)).slice(0, limit); return { items: items, loaded: rows.length, fresh: items.length, processed: processed.size };",
               "args": [
-                "${inputs.batchSizeText}"
+                "{{inputs.batchSizeText}}"
               ],
               "timeoutMs": 15000
             },
@@ -285,7 +285,7 @@
           {
             "type": "forEach",
             "id": "eachPost",
-            "items": "${postList.items}",
+            "items": "{{postList.items}}",
             "item_var": "post",
             "children": [
               {
@@ -294,10 +294,10 @@
                 "_comment": "按规范化链接找回当前卡片；捕获阶段拦默认导航，让页面自己开帖子弹层",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const expected = __RPA_ARGS__[0] || ''; const normalize = raw => { try { const u = new URL(raw || '', location.href); u.search = ''; u.hash = ''; return u.origin + u.pathname; } catch (e) { return ''; } }; const a = Array.from(document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]')).find(x => normalize(x.getAttribute('href')) === expected && !x.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')); if (!a) throw new Error('当前 DOM 找不到帖子或链接签名已变化：' + expected); const card = a.closest('section.note-item, .note-item') || a; card.scrollIntoView({ block: 'center', inline: 'nearest' }); const blockNav = e => { e.preventDefault(); a.removeEventListener('click', blockNav, true); }; a.addEventListener('click', blockNav, true); a.click(); return 'opened-modal:' + expected;",
                   "args": [
-                    "${loop.post.href}"
+                    "{{loop.post.href}}"
                   ],
                   "timeoutMs": 15000
                 }
@@ -308,7 +308,7 @@
                 "_comment": "点击后读页面可见文本，供风控判定；命中风控时弹层不会出现",
                 "command": "browser.getText",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "selector": "body",
                   "infoType": "text",
                   "timeoutMs": 5000
@@ -322,7 +322,7 @@
                 "id": "riskHit",
                 "condition": {
                   "op": "contains",
-                  "left": "${riskPageText}",
+                  "left": "{{riskPageText}}",
                   "right": "该笔记无法查看"
                 },
                 "then": [
@@ -349,7 +349,7 @@
                 "_comment": "记录打开弹层前的结果列表滚动位置（浏览器指令，不用脚本）",
                 "command": "browser.getScrollPosition",
                 "with": {
-                  "sessionId": "${webpage}"
+                  "sessionId": "{{webpage}}"
                 },
                 "output_aliases": {
                   "scrollY": "listScrollY"
@@ -360,7 +360,7 @@
                 "id": "waitPost",
                 "command": "browser.waitFor",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "selector": ".note-detail-mask #detail-title, [role=\"dialog\"] #detail-title, #note-container #detail-title",
                   "state": "visible",
                   "timeoutMs": 20000
@@ -380,11 +380,11 @@
                 "_comment": "在当前帖子弹层读取标题、正文、互动数、图片与视频地址",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const href = __RPA_ARGS__[0] || ''; const fallbackTitle = __RPA_ARGS__[1] || ''; const visible = n => !!n && n.getClientRects().length > 0; const roots = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).filter(visible); const root = roots.find(n => visible(n.querySelector('#detail-title, .note-content .title'))) || null; if (!root) throw new Error('帖子弹层未出现或详情结构已变化：' + href); const pick = list => { for (const s of list) { const n = root.querySelector(s); if (n && (n.innerText || '').trim()) return (n.innerText || '').trim(); } return ''; }; const num = list => pick(list).replace(/[^\\d.万亿kKwW]/g, '').trim(); const title = pick(['#detail-title', '.note-content .title', 'h1']) || fallbackTitle; const text = pick(['#detail-desc', '.note-content .desc', '.note-text']); const likes = num(['.like-wrapper .count', '[class*=\"like\"] .count']); const collects = num(['.collect-wrapper .count', '[class*=\"collect\"] .count']); const comments = num(['.chat-wrapper .count', '[class*=\"chat\"] .count']); const nodes = Array.from(root.querySelectorAll('.swiper-slide img, .media-container img, [class*=\"media\"] img, [class*=\"carousel\"] img, video, video source')); const seen = new Set(); const mediaList = []; const add = (type, url, poster) => { if (!url || !/^https?:\\/\\//.test(url)) return; const key = type + ':' + url; if (seen.has(key)) return; seen.add(key); mediaList.push({ type: type, url: url, poster: poster || '' }); }; nodes.forEach(n => { const video = n.tagName.toLowerCase() === 'video' ? n : n.closest('video'); if (n.tagName.toLowerCase() === 'img') { if (n.closest('[class*=\"avatar\"], [class*=\"author\"]')) return; add('image', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', ''); add('image', n.getAttribute('data-src') || n.getAttribute('data-original') || '', ''); return; } const poster = video ? (video.poster || '') : ''; add('video', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', poster); add('image', poster, ''); }); const imageList = mediaList.filter(x => x.type === 'image'); const videoList = mediaList.filter(x => x.type === 'video'); return JSON.stringify({ href: href, title: title, text: text, likes: likes, collects: collects, comments: comments, imageList: imageList, videoList: videoList, mediaList: mediaList, commentList: [] });",
                   "args": [
-                    "${loop.post.href}",
-                    "${loop.post.title}"
+                    "{{loop.post.href}}",
+                    "{{loop.post.title}}"
                   ],
                   "timeoutMs": 15000
                 },
@@ -398,7 +398,7 @@
                 "_comment": "弹层内第 1 次滚动评论区，触发评论懒加载",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
                   "timeoutMs": 15000
                 }
@@ -417,7 +417,7 @@
                 "_comment": "弹层内第 2 次滚动评论区，继续加载评论",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
                   "timeoutMs": 15000
                 }
@@ -436,7 +436,7 @@
                 "_comment": "弹层内第 3 次滚动评论区，补齐当前可见评论",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('评论区滚动时弹层不存在'); const sels = ['[class*=\"comments-container\"]', '[class*=\"comment-list\"]', '.comments', '#comments', '[class*=\"comments\"]']; let box = null; for (const s of sels) { const n = root.querySelector(s); if (n && n.scrollHeight > n.clientHeight + 20) { box = n; break; } } if (!box && root.scrollHeight > root.clientHeight + 20) box = root; if (!box) return 'no-scroll'; box.scrollTop = box.scrollHeight; return JSON.stringify({ top: Math.round(box.scrollTop), height: box.scrollHeight });",
                   "timeoutMs": 15000
                 }
@@ -455,7 +455,7 @@
                 "_comment": "从当前可见弹层读取评论作者与正文并去重",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const root = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).find(n => n.getClientRects().length && n.querySelector('#detail-title, .note-content .title')); if (!root) throw new Error('抓评论时弹层不存在'); const nodes = Array.from(root.querySelectorAll('.comment-item, .comment-item-inner, li[class*=\"comment\"]')).filter(n => !n.querySelector('.comment-item, .comment-item-inner, li[class*=\"comment\"]')); const seen = new Set(); const rows = []; nodes.forEach(n => { const label = n.querySelector('.author .name, [class*=\"author\"] .name, [class*=\"name\"]'); const content = n.querySelector('.content .note-text, .content .desc, .content, .note-text'); const author = ((label && label.innerText) || '').trim(); const text = (((content && content.innerText) || n.innerText || '').trim()).replace(/\\s+/g, ' ').slice(0, 500); const key = author + '\\u0000' + text; if (!text || seen.has(key)) return; seen.add(key); rows.push({ author: author, text: text }); }); return JSON.stringify(rows.slice(0, 200));",
                   "timeoutMs": 15000
                 },
@@ -469,12 +469,12 @@
                 "_comment": "保存当前帖子与评论，成功后才标记链接为已处理",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const post = JSON.parse(__RPA_ARGS__[0] || '{}'); const comments = JSON.parse(__RPA_ARGS__[1] || '[]'); const href = __RPA_ARGS__[2] || post.href || ''; if (!href) throw new Error('不能保存缺少稳定链接的帖子'); post.href = href; post.commentList = comments; const rows = JSON.parse(sessionStorage.getItem('__rpa_xhs_rows__') || '[]'); const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); if (processed.has(href)) return String(rows.length); rows.push(post); processed.add(href); sessionStorage.setItem('__rpa_xhs_rows__', JSON.stringify(rows)); sessionStorage.setItem('__rpa_xhs_processed__', JSON.stringify(Array.from(processed))); return JSON.stringify({ count: rows.length, processed: processed.size });",
                   "args": [
-                    "${postJson}",
-                    "${commentsJson}",
-                    "${loop.post.href}"
+                    "{{postJson}}",
+                    "{{commentsJson}}",
+                    "{{loop.post.href}}"
                   ],
                   "timeoutMs": 15000
                 }
@@ -485,7 +485,7 @@
                 "_comment": "关闭当前帖子弹层，优先点关闭按钮，否则发送 Esc",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const roots = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container')).filter(n => n.getClientRects().length); const buttons = []; roots.forEach(root => root.querySelectorAll('[class*=\"close\"], [aria-label*=\"关闭\"], button[title*=\"关闭\"]').forEach(n => { if (n.getClientRects().length) buttons.push(n); })); if (buttons.length) { const btn = buttons[0]; (btn.closest('button') || btn).click(); return 'close-clicked'; } const event = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }); document.dispatchEvent(event); if (document.body) document.body.dispatchEvent(event); return 'escape-sent';",
                   "timeoutMs": 15000
                 }
@@ -495,7 +495,7 @@
                 "id": "waitClose",
                 "command": "browser.waitFor",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "selector": ".note-detail-mask #detail-title, [role=\"dialog\"] #detail-title, #note-container #detail-title",
                   "state": "hidden",
                   "timeoutMs": 10000
@@ -507,10 +507,10 @@
                 "_comment": "弹层关闭后恢复结果列表原来的滚动位置（浏览器指令，不用脚本）",
                 "command": "browser.scroll",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "position": "point",
                   "x": 0,
-                  "y": "${listScrollY}"
+                  "y": "{{listScrollY}}"
                 }
               }
             ]
@@ -546,7 +546,7 @@
             "id": "needMoreResults",
             "condition": {
               "op": "eq",
-              "left": "${hasFreshPosts}",
+              "left": "{{hasFreshPosts}}",
               "right": false
             },
             "then": [
@@ -556,7 +556,7 @@
                 "_comment": "本批无新帖时记录当前滚动位置，准备加载下一批",
                 "command": "browser.getScrollPosition",
                 "with": {
-                  "sessionId": "${webpage}"
+                  "sessionId": "{{webpage}}"
                 },
                 "output_aliases": {
                   "scrollY": "pageScrollY"
@@ -567,7 +567,7 @@
                 "id": "scrollResults",
                 "command": "browser.scroll",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "position": "page",
                   "smooth": false,
                   "timeoutMs": 15000
@@ -587,11 +587,11 @@
                 "_comment": "滚屏后统计当前卡片与未采集链接，供停止条件判断",
                 "command": "browser.executeScript",
                 "with": {
-                  "sessionId": "${webpage}",
+                  "sessionId": "{{webpage}}",
                   "script": "const normalize = raw => { let u; try { u = new URL(raw || '', location.href); } catch (e) { return ''; } if (!/^https?:$/.test(u.protocol) || !/(^|\\.)xiaohongshu\\.com$/.test(u.hostname) || !/^\\/(explore|search_result)\\/[0-9a-f]+/i.test(u.pathname)) return ''; u.search = ''; u.hash = ''; return u.origin + u.pathname; }; const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); const seen = new Set(); const rows = []; document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]').forEach(a => { const href = normalize(a.getAttribute('href')); if (!href || seen.has(href)) return; seen.add(href); rows.push(href); }); const fresh = rows.filter(href => !processed.has(href)).length; const y = window.scrollY || document.documentElement.scrollTop || 0; const previous = Number(__RPA_ARGS__[0] == null ? '-1' : __RPA_ARGS__[0]); const height = document.documentElement.scrollHeight; const atBottom = y <= previous + 2 && y + window.innerHeight >= height - 8; return { loaded: rows.length, fresh: fresh, processed: processed.size, atBottom: atBottom, scrollY: y, scrollHeight: height };",
                   "timeoutMs": 15000,
                   "args": [
-                    "${pageScrollY}"
+                    "{{pageScrollY}}"
                   ]
                 }
               },
@@ -613,7 +613,7 @@
                 "id": "stopAtBottom",
                 "condition": {
                   "op": "gte",
-                  "left": "${staleBatches}",
+                  "left": "{{staleBatches}}",
                   "right": 3
                 },
                 "then": [
@@ -635,7 +635,7 @@
         "_comment": "汇总本次所有已保存帖子，供工作台落库与展示",
         "command": "browser.executeScript",
         "with": {
-          "sessionId": "${webpage}",
+          "sessionId": "{{webpage}}",
           "script": "const rows = JSON.parse(sessionStorage.getItem('__rpa_xhs_rows__') || '[]'); return JSON.stringify(rows);",
           "timeoutMs": 15000
         },
@@ -648,9 +648,9 @@
         "id": "saveRaw",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "xhs-products.json",
-          "text": "${itemsJson}"
+          "text": "{{itemsJson}}"
         }
       },
       {
@@ -658,7 +658,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${webpage}"
+          "sessionId": "{{webpage}}"
         }
       }
     ]

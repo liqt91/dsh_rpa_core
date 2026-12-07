@@ -31,6 +31,13 @@ from pathlib import Path
 from typing import Any, get_args
 
 from ppx_py import BridgeError, api_method
+# PPX 以 api.api 包加载；同目录模块必须相对导入，绝对导入会在启动时 ModuleNotFoundError。
+from .scheduler import (
+    ScheduleConflict,
+    ScheduleError,
+    ScheduleNotFound,
+    ScheduleScheduler,
+)
 
 
 def _find_repo_root() -> Path | None:
@@ -102,7 +109,7 @@ from rpa_core.gui.i18n import (  # noqa: E402
     load_op_labels,
 )
 from rpa_core.model.capture import ElementDescriptor  # noqa: E402
-from rpa_core.model.expr_tags import IDENTIFIER, has_tags  # noqa: E402
+from rpa_core.model.references import IDENTIFIER, REFERENCE_RE, has_refs  # noqa: E402
 from rpa_core.model.inputs import (  # noqa: E402
     InputDeclarationError,
     InputEntry,
@@ -451,11 +458,11 @@ def _is_reserved(key: str) -> bool:
 # 让用户手填等于给他一个改了也没用的假入口。
 _HIDDEN_FLAGS = ("hidden", "x-hidden")
 
-# 字段表达式模式：fx = `[变量]` 标签（可混排拼接），python = 子进程求值的表达式。
-# 声明与运行期口径都在 manifest 字段级（`x-fx` / `x-python`）；这里只做白名单与落盘。
-_EXPR_MODES = {"fx": "x-fx", "python": "x-python"}
+# 字段表达式模式：python = 子进程求值的表达式。M127 起没有 fx 态了——「能不能把变量
+# 与文本混排」由 manifest 的 `x-fx` 直接决定（运行期从命令声明派生，不从节点数据派生）。
+_EXPR_MODES = {"python": "x-python"}
 
-# 输出别名 = 流程里可见的变量名，运行期按 `${名}` 解析，所以与引用文法同源
+# 输出别名 = 流程里可见的变量名，运行期按 `{{名}}` 解析，所以与引用文法同源
 # （Unicode 字母/下划线开头，不含点号）。保留名常量与 compiler 共用一份：
 # 抄了就会有一边先改、另一边静默放过。
 _ALIAS_NAME = re.compile(IDENTIFIER)
@@ -470,13 +477,15 @@ def _clean_expr_modes(
 
     返回 ``(要写的模式, 拒绝项, 被撤销的字段)``。三条规则各有理由：
 
-    1. **只允许 fx / python**。别的字符串在运行期会被当成普通模式（`resolve_with_modes`
-       只认这两个），于是「我明明开了变量模式」变成一句无从查证的话。
-    2. **必须被字段声明**（`x-fx` / `x-python`）。入口的能力由 manifest 决定，
-       前端不该能造出一个声明里没有的模式；这条同时挡住手改 workflow.json。
-    3. **值里没有标签的 fx ⇒ 撤销**。这是「用户把最后一个标签删掉」的正常操作序列，
-       不该报错；但也绝不能留一个空 fx 态——运行期对没有标签的字符串原样返回，
-       看着能跑，下次打开面板却显示「fx 开着」，没人解释得清。
+    1. **只允许 python**。别的字符串在运行期会被当成普通模式（`resolve_inputs` 只认
+       ``"python"``），于是「我明明开了表达式模式」变成一句无从查证的话。
+    2. **必须被字段声明**（`x-python`）。入口的能力由 manifest 决定，前端不该能造出
+       一个声明里没有的模式；这条同时挡住手改 workflow.json。
+    3. **值被清空 ⇒ 撤销**。模式挂在值上，值没了就没有可求值的东西。
+
+    ★ fx 不在这张表里（M127）：能不能把变量与文本混排，由**命令声明**的 `x-fx`
+    决定，节点不再存这个状态——存了就会出现「写着 fx、值里其实一个引用都没有」这种
+    没人解释得清的中间态。
     """
     accepted: dict[str, str] = {}
     rejected: list[dict[str, str]] = []
@@ -497,9 +506,6 @@ def _clean_expr_modes(
             continue
         if key not in values:
             revoked.append(key)  # 值被清空 ⇒ 模式无处可挂
-            continue
-        if mode == "fx" and not has_tags(values[key]):
-            revoked.append(key)
             continue
         accepted[key] = mode
     return accepted, rejected, revoked
@@ -722,22 +728,21 @@ def _token_tag(
     """摘要 token 的**语法类别**：卡片按它上色，一眼看出这个值是死的还是活的。
 
     这是影刀 `SpanType` 的对应物，但分类轴不同——影刀分的是「图标 / 文本 / 带底色 /
-    可点击 / 截断」（纯视觉），我们分的是**值的来源**：元素引用、`${}` 变量、fx 的
-    `[...]`、Python 源码、枚举、字面量。排错时最想立刻知道的正是这个：这一步点的是
-    写死的选择器，还是运行期才定的变量。
+    可点击 / 截断」（纯视觉），我们分的是**值的来源**：元素引用、整串引用、混排、
+    Python 源码、枚举、字面量。排错时最想立刻知道的正是这个：这一步点的是写死的
+    选择器，还是运行期才定的变量。
 
-    判定次序有讲究：元素引用最先（它的值不在 `with_` 里，只是个名字），
-    然后是显式模式（`_exprModes` 是运行期唯一真值），最后才按文本形态猜。
+    判定次序：元素引用最先（它的值不在 `with_` 里，只是个名字），然后 python 模式
+    （`_exprModes` 只剩这一档），最后看值里有没有引用。
     """
     if element_refs and field in element_refs:
         return "element"
     mode = (modes or {}).get(field)
-    if mode == "fx":
-        return "expr"
     if mode == "python":
         return "python"
-    if isinstance(raw, str) and "${" in raw:
-        return "variable"
+    if isinstance(raw, str) and "{{" in raw:
+        # 整串一个引用 = 这格就是那个变量；与文本混排 = 拼出来的文本（只有 x-fx 字段能这么写）
+        return "variable" if REFERENCE_RE.fullmatch(raw) else "expr"
     if prop.get("x-enum-labels"):
         return "enum"
     return "plain"
@@ -771,7 +776,7 @@ def _field_token(
         "field": field,
         "label": label,
         # 类别取自**原始** with_ 值（raw），不是回填后的：被引用的字段回填的是元素名，
-        # 拿它去判「是不是 ${} 变量」会把元素误标成变量。
+        # 拿它去判「是不是变量引用」会把元素误标成变量。
         "tag": _token_tag(prop, field, raw, modes, element_refs),
         "text": f"{prefix}{text}",
         "fullText": f"{prefix}{full}",
@@ -868,7 +873,7 @@ def _compact(value: Any, limit: int = 18) -> str:
 
 
 def _condition_summary(condition: dict[str, Any]) -> str:
-    # 新插入的 if 条件左值留空（不能编造 ${inputs.xxx}，编译期会查引用是否存在），
+    # 新插入的 if 条件左值留空（不能编造 {{inputs.xxx}}，编译期会查引用是否存在），
     # 卡片上要直说「待设置」，别显示成 " truthy" 这种像坏了的样子。
     if condition.get("left") in (None, ""):
         return "待设置条件"
@@ -1091,6 +1096,7 @@ class _Flattener:
 @api_method("rpa.bootstrap")
 def bootstrap() -> dict[str, Any]:
     started = time.perf_counter()
+    _scheduler_instance().start()
     catalog = _catalog_snapshot()
     labels = _display_names()
     commands = [
@@ -1300,7 +1306,7 @@ def list_webpages(path: str, node_id: str) -> dict[str, Any]:
     判定「是不是网页对象」在 ``compiler._webpage_aliases`` 里，本函数不重复实现
     ——两处各写一份的话，一边放宽就会造出「下拉有、运行期说没有」的分裂。
 
-    返回的 ``ref`` 是**裸名**（如 ``webpage``），不带 ``${}``：语法由调用方决定，
+    返回的 ``ref`` 是**裸名**（如 ``webpage``），不带花括号：语法由调用方决定，
     与 ``variableScopes`` 同口径。
     """
     target = _flow_path(path)
@@ -1396,10 +1402,10 @@ def save_node_params(
     不在 `with` 里，解除后若没补上值，编译会如实报缺参数——这是该有的结果，不替
     用户猜一个选择器。
 
-    `expr_modes` 同样是**全量**（`{字段: "fx"|"python"}`）：传 None 表示不碰，传空
-    dict 表示该节点不再有任何表达式模式。整理规则见 `_clean_expr_modes`——无标签的
-    fx 与值被清空的字段一律**撤销**（并回报在 `modesCleared` 里），不给用户留一个
-    看着开着、实际不生效的模式。
+    `expr_modes` 同样是**全量**（`{字段: "python"}`）：传 None 表示不碰，传空 dict
+    表示该节点不再有 Python 表达式字段。整理规则见 `_clean_expr_modes`——值被清空的
+    字段一律**撤销**（并回报在 `modesCleared` 里），不给用户留一个看着开着、实际不
+    生效的模式。fx 不是模式：混排能力由 manifest 的 `x-fx` 决定（M127）。
 
     `aliases` 是**同一张表单**上的输出变量列（同样全量，空串 = 删别名）：传 None
     表示不碰 `output_aliases`。它与参数走同一次写盘、同一次编译——分成两个 RPC
@@ -1492,10 +1498,12 @@ def save_node_params(
         mode = active_modes.get(key, "")
         is_expr = bool(
             (mode == "python" and declared.get("x-python"))
-            or (mode == "fx" and declared.get("x-fx") and has_tags(text))
+            # x-fx 字段里只要出现引用就按表达式存：整串引用要保类型（array/object 参数），
+            # 混排要保住整段文本，都不能拿去按字面 JSON 强转。
+            or (declared.get("x-fx") and has_refs(text))
         )
         if is_expr:
-            # fx（含标签）与 python 模式存的是表达式公式本身，
+            # python 模式与含引用的 fx 字段存的是表达式公式本身，
             # 保留原字符串，不按字面类型（如 integer/object）强转
             next_with[key] = text
             continue
@@ -1703,7 +1711,7 @@ def _alias_owners(document: dict[str, Any], exclude: str) -> dict[str, str]:
         if not field:
             continue
         target = (action.get("with") or {}).get(field)
-        if isinstance(target, str) and target and not target.startswith("${"):
+        if isinstance(target, str) and target and "{{" not in target:
             owners.setdefault(target, action_id)
     return owners
 
@@ -1749,7 +1757,7 @@ def _rename_refs(
     （见 `model/workflow.py`）——新增吃表达式的字段时必须回到这里补一条，
     判据 `test_editor_rename.py` 按同一张表逐格验证。
 
-    语法按模式分：普通字段只改 `${...}`（`[..]` 在普通模式是**字面文本**，改了就是
+    语法只有一种：`{{...}}`（`[..]` 是**字面文本**，改了就是
     篡改数据）；fx 字段两种都改；python 字段按 NAME token 改裸标识符。
     """
     if not renames:
@@ -1780,25 +1788,23 @@ def _rename_refs(
                             continue
                         with_map[key], count = renamed
                     else:
-                        with_map[key], count = rename_value(value, renames, tags=mode == "fx")
+                        with_map[key], count = rename_value(value, renames)
                     record(node_id, key, count)
         elif kind in ("if", "while"):
             condition = node.get("condition")
             if isinstance(condition, dict):
                 for side in ("left", "right"):
-                    condition[side], count = rename_value(
-                        condition.get(side), renames, tags=False
-                    )
+                    condition[side], count = rename_value(condition.get(side), renames)
                     record(node_id, f"condition.{side}", count)
         elif kind == "forEach":
-            node["items"], count = rename_value(node.get("items"), renames, tags=False)
+            node["items"], count = rename_value(node.get("items"), renames)
             record(node_id, "items", count)
         elif kind == "forRange":
             for field in ("start", "end", "step"):
-                node[field], count = rename_value(node.get(field), renames, tags=False)
+                node[field], count = rename_value(node.get(field), renames)
                 record(node_id, field, count)
         elif kind == "return":
-            node["value"], count = rename_value(node.get("value"), renames, tags=False)
+            node["value"], count = rename_value(node.get("value"), renames)
             record(node_id, "value", count)
         for key in _NESTED:
             for child in node.get(key) or []:
@@ -1908,14 +1914,14 @@ def save_node_aliases(path: str, node_id: str, aliases: dict[str, str]) -> dict[
     五类闸门全部在写盘前做完，任何一条不过就一个字不写：
 
     - 键必须是 manifest `x-outputs` 里声明过、且**非 `hidden`** 的输出；
-    - 名字必须是 ASCII 标识符——运行期按 `${名}` / `[名]` 解析，中文名根本无法引用；
+    - 名字必须是 ASCII 标识符——运行期按 `{{名}}` 解析，中文名根本无法引用；
     - 不得占用内置作用域根名（inputs / steps / loop，与编译器同一份常量）；
     - 全流程不得重名。编译器也会拒重复别名，但那时文件已经写下去了：用户点完保存
       看到一句 `Duplicate alias`，还得自己回想刚才改的是哪一格。
     - 不得与循环/错误变量同名（`_lexical_var_owners`）：同名不报错，只是静默遮蔽。
 
     ★ **改名联动**：某个输出字段的别名从旧值改成新值时，全流程里指向旧名的引用
-    （`${旧}` / `[旧]` / py 源码里的裸标识符）跟着改，回执里 `renamed` 是改名对、
+    （`{{旧}}` / py 源码里的裸标识符）跟着改，回执里 `renamed` 是改名对、
     `refs` 是逐字段命中表。不联动的话「改个变量名」= 一片 `Unknown reference`，
     而用户根本没有「我得手改十处引用」这个心智负担。
     """
@@ -1988,7 +1994,7 @@ def save_flow_inputs(path: str, values: dict[str, str]) -> dict[str, Any]:
     这里不另写一套规则——否则编辑面与 compiler 的 ``validate_declaration`` 会分叉。
 
     顺序：SHA 闸门 → 权威声明校验 → 全量模型复校 → 编码比对 → 落盘 →
-    编译（``${inputs.x}`` 是否还在声明里由 compiler 查）→ 重开流程刷新 ``_flows``。
+    编译（``{{inputs.x}}`` 是否还在声明里由 compiler 查）→ 重开流程刷新 ``_flows``。
     任一步不过就**不写盘**；提交的是**整份声明**，不是补丁（漏传 = 删除该参数）。
     """
     started = time.perf_counter()
@@ -2553,13 +2559,13 @@ def delete_node(path: str, node_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 结构节点（if / forEach / try / return）：直接编辑 AST 结构字段
 #
-# 语义对齐 Qt 的 `ControlNodeForm`：字面量字段走 `parse_literal`（`${...}` 原样保留，
+# 语义对齐 Qt 的 `ControlNodeForm`：字面量字段走 `parse_literal`（`{{...}}` 原样保留，
 # 数字 / `[ { t f n " -` 开头尝试 JSON，失败回退原字符串）；JSON 字段留空 = 缺省；
 # 变量名字段必须是标识符，不合法就拒绝而不是静默保留旧值。
 # ---------------------------------------------------------------------------
 
 _LITERAL_HEADS = '[{tfn"-'
-# 与 rpa_core.model.expr_tags 的标识符约束同口径（循环/错误变量名）
+# 与 rpa_core.model.references 的标识符约束同口径（循环/错误变量名）
 NAME_PATTERN = re.compile(r"^" + IDENTIFIER + r"$")
 
 
@@ -2574,7 +2580,7 @@ def _parse_literal(text: str) -> Any:
     raw = text.strip()
     if raw == "":
         return ""
-    if raw.startswith("${"):
+    if raw.startswith("{{"):
         return raw
     if raw[0].isdigit() or raw[0] in _LITERAL_HEADS:
         try:
@@ -2607,8 +2613,8 @@ def _sf(
     if semantic == "json":
         if value is None:
             text = ""
-        elif isinstance(value, str) and value.startswith("${") and value.endswith("}"):
-            # 整串 ${...} 引用直接按原文展示，不必包一层 JSON 引号
+        elif isinstance(value, str) and value.startswith("{{") and value.endswith("}}"):
+            # 整串 {{...}} 引用直接按原文展示，不必包一层 JSON 引号
             text = value
         else:
             text = json.dumps(value, ensure_ascii=False)
@@ -2643,7 +2649,7 @@ def _condition_fields(cond: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         _sf("op", "条件操作符", "enum", cond.get("op"), enum=_op_options(), required=True),
         _sf("left", "左值", "literal", cond.get("left"), required=True, fx=True,
-            description="${steps.x.outputs.y} 或字面量"),
+            description="{{steps.x.outputs.y}} 或字面量"),
         _sf(
             "right", "右值", "literal", cond.get("right"), fx=True,
             description="引用 ${...} 或 JSON 字面量；留空则不设右值（op=truthy 时本就该留空）",
@@ -2780,8 +2786,8 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
         text = text_of[key].strip()
         if not text:
             return empty
-        if text.startswith("${") and text.endswith("}"):
-            # 支持不加双引号直接写 ${...} 变量引用（与 if.left / 普通指令参数同口径）
+        if text.startswith("{{") and text.endswith("}}"):
+            # 支持不加双引号直接写 {{...}} 变量引用（与 if.left / 普通指令参数同口径）
             return text
         try:
             return json.loads(text)
@@ -2808,11 +2814,11 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
             rejected.append({"key": key, "reason": f"{label}不能为空"})
             return 0
         parsed = _parse_literal(raw_text)
-        if isinstance(parsed, str) and parsed.startswith("${") and parsed.endswith("}"):
+        if isinstance(parsed, str) and parsed.startswith("{{") and parsed.endswith("}}"):
             return parsed
         if isinstance(parsed, bool) or not isinstance(parsed, int):
             rejected.append(
-                {"key": key, "reason": f"{label}必须是整数或 ${{...}} 引用：{raw_text}"}
+                {"key": key, "reason": f"{label}必须是整数或 " + "{{...}}" + f" 引用：{raw_text}"}
             )
             return 0
         if nonzero and parsed == 0:
@@ -3134,8 +3140,94 @@ def _purge_runs() -> None:
 atexit.register(_purge_runs)
 
 
+def _stop_scheduler() -> None:
+    if _scheduler is not None:
+        _scheduler.stop()
+
+
+atexit.register(_stop_scheduler)
+
+
+# M118-S3：调度器只随首次 bootstrap 启动，导入/单元测试不隐式起线程。
+_scheduler: ScheduleScheduler | None = None
+_scheduler_lock = threading.Lock()
+
+
+def _scheduler_instance() -> ScheduleScheduler:
+    global _scheduler
+    if _scheduler is None:
+        with _scheduler_lock:
+            if _scheduler is None:
+                _scheduler = ScheduleScheduler(WORKSPACE, start_run)
+    return _scheduler
+
+
+def _schedule_error(error: ScheduleError) -> dict[str, Any]:
+    if isinstance(error, ScheduleNotFound):
+        code = "SCHEDULE_NOT_FOUND"
+    elif isinstance(error, ScheduleConflict):
+        code = "SCHEDULE_CONFLICT"
+    else:
+        code = "SCHEDULE_INVALID"
+    return {"ok": False, "code": code, "error": str(error)}
+
+
+@api_method("rpa.listSchedules")
+def list_schedules() -> dict[str, Any]:
+    try:
+        tasks = _scheduler_instance().list()
+    except (ScheduleError, OSError) as exc:
+        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+    return {"ok": True, "schedules": tasks, "applicationOnly": True}
+
+
+@api_method("rpa.saveSchedule")
+def save_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
+    try:
+        scheduler = _scheduler_instance()
+        raw = dict(schedule or {})
+        identifier = raw.get("id")
+        if identifier:
+            task = scheduler.update(
+                str(identifier), raw, base_revision=int(raw.get("revision", -1))
+            )
+        else:
+            # 新任务 id 是文件路径的一部分，由服务端分配，前端不拿中文名当文件名。
+            import uuid
+            task = scheduler.create(raw, task_id=f"task-{uuid.uuid4().hex[:12]}")
+    except ValueError:
+        return {"ok": False, "code": "SCHEDULE_INVALID", "error": "revision 必须是整数"}
+    except (ScheduleError, OSError) as exc:
+        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+    return {"ok": True, "schedule": task}
+
+
+@api_method("rpa.deleteSchedule")
+def delete_schedule(id: str) -> dict[str, Any]:
+    try:
+        task = _scheduler_instance().delete(id)
+    except (ScheduleError, OSError) as exc:
+        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+    return {"ok": True, "deleted": task}
+
+
+@api_method("rpa.runScheduleNow")
+def run_schedule_now(id: str) -> dict[str, Any]:
+    try:
+        task = _scheduler_instance().run_now(id)
+    except (ScheduleError, OSError) as exc:
+        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+    if not task.get("ok", True):
+        return task
+    return {"ok": True, "runId": task.get("lastRunId"), "schedule": task}
+
+
 @api_method("rpa.startRun")
-def start_run(path: str, breakpoints: list[str] | None = None) -> dict[str, Any]:
+def start_run(
+    path: str,
+    breakpoints: list[str] | None = None,
+    show_float: bool = False,
+) -> dict[str, Any]:
     """起一个 `rpa-core run` 子进程。同一时刻只允许一个（点两次会起两个浏览器）。
 
     `breakpoints` 是节点 id 列表，原样转成 CLI 的 `--breakpoints a,b`——调试器事实源
@@ -3172,6 +3264,9 @@ def start_run(path: str, breakpoints: list[str] | None = None) -> dict[str, Any]
         "--workspace",
         str(WORKSPACE),
     ]
+    # 页面内调试不传；定时触发/后台立即运行是「离开编辑器也该看见」的正式运行。
+    if show_float:
+        argv.append("--float")
     ids = list(dict.fromkeys(str(item) for item in (breakpoints or []) if str(item)))
     if ids:
         argv.extend(["--breakpoints", ",".join(ids)])

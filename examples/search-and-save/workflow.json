@@ -17,59 +17,59 @@
         "id": "navigate",
         "command": "browser.navigate",
         "output_aliases": {"sessionId": "web"},
-        "with": {"url": "${inputs.url}", "browserType": "msedge"}
+        "with": {"url": "{{inputs.url}}", "browserType": "msedge"}
       },
       {
         "type": "action",
         "id": "setKeyword",
         "command": "data.setVar",
-        "with": {"varName": "keyword", "value": "${inputs.keyword}"}
+        "with": {"varName": "keyword", "value": "{{inputs.keyword}}"}
       },
       {
         "type": "action",
         "id": "input",
         "command": "browser.input",
-        "with": {"sessionId": "${web}", "selector": "#query", "text": "${keyword}"}
+        "with": {"sessionId": "{{web}}", "selector": "#query", "text": "{{keyword}}"}
       },
       {
         "type": "action",
         "id": "click",
         "command": "browser.click",
-        "with": {"sessionId": "${web}", "selector": "button[type=submit]"}
+        "with": {"sessionId": "{{web}}", "selector": "button[type=submit]"}
       },
       {
         "type": "action",
         "id": "wait",
         "command": "browser.waitFor",
-        "with": {"sessionId": "${web}", "selector": ".result"}
+        "with": {"sessionId": "{{web}}", "selector": ".result"}
       },
       {
         "type": "action",
         "id": "collect",
         "command": "browser.queryAll",
         "output_aliases": {"items": "results"},
-        "with": {"sessionId": "${web}", "selector": ".result"}
+        "with": {"sessionId": "{{web}}", "selector": ".result"}
       },
       {
         "type": "action",
         "id": "save",
         "command": "data.writeJson",
         "with": {
-          "workspace": "${inputs.workspace}",
-          "path": "${inputs.outputPath}",
-          "data": "${results}"
+          "workspace": "{{inputs.workspace}}",
+          "path": "{{inputs.outputPath}}",
+          "data": "{{results}}"
         }
       },
       {
         "type": "action",
         "id": "close",
         "command": "browser.close",
-        "with": {"sessionId": "${web}"}
+        "with": {"sessionId": "{{web}}"}
       },
       {
         "type": "return",
         "id": "return",
-        "value": "${results}"
+        "value": "{{results}}"
       }
     ]
   }

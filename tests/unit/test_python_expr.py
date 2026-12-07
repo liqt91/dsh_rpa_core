@@ -110,8 +110,11 @@ def _build_workflow(workspace):
                     "type": "action",
                     "id": "n2",
                     "command": "data.writeText",
-                    "with": {"workspace": str(workspace), "path": "fx.txt", "text": "结果是[nums]"},
-                    "_exprModes": {"text": "fx"},
+                    "with": {
+                        "workspace": str(workspace),
+                        "path": "fx.txt",
+                        "text": "结果是{{nums}}",
+                    },
                 },
                 {
                     "type": "action",
@@ -131,17 +134,16 @@ def _build_workflow(workspace):
                     "with": {
                         "workspace": str(workspace),
                         "path": "pyvar.txt",
-                        "text": "上一步的 total=[total]",
+                        "text": "上一步的 total={{total}}",
                     },
-                    "_exprModes": {"text": "fx"},
                 },
             ],
         },
     }
 
 
-def test_fx_and_python_modes_run_end_to_end(tmp_path):
-    """fx 拼接、py 求值、以及 py 赋值的变量被后续节点引用。"""
+def test_mixed_and_python_modes_run_end_to_end(tmp_path):
+    """混排拼接（x-fx 字段）、py 求值、以及 py 赋值的变量被后续节点引用。"""
     catalog = load_catalog(COMMANDS)
     plan = WorkflowCompiler(catalog).compile(
         Workflow.model_validate(_build_workflow(tmp_path)), {"workspace.write"}
@@ -191,18 +193,15 @@ def test_python_value_is_stringified_for_string_schema_field(tmp_path):
 
 
 def test_non_ascii_bracket_text_is_left_untouched():
-    """python 模式不解析 fx 标签：方括号文本（含中文）都按普通文本处理。"""
+    """python 模式不解析引用：方括号文本（含中文）都按普通文本处理。"""
     result = _eval_expression(_invoke({"text": "'值=[不存在]'"}))
     assert result.outputs["values"] == {"text": "值=[不存在]"}
 
 
-def test_unknown_tag_reference_fails_compile(tmp_path):
-    """fx 标签引用未定义变量时**编译期**就失败（M108 起）。
+def test_unknown_reference_fails_compile(tmp_path):
+    """引用未定义变量时**编译期**就失败。
 
-    在 M108 之前编译期完全不看 fx 标签（`_iter_references` 只认 `${}`），于是
-    `[nope]` 这种错要等流程跑到那个节点才变成运行期 `INVALID_REFERENCE`。现在编辑器
-    正式给出 fx 插入入口，手打标签成了主路径之一，编译期必须挡在最前面——报错里
-    带上字段名与标签原文，用户才知道是哪一条。
+    编译期必须挡在最前面——报错里带上字段名与引用名，用户才知道是哪一条。
     """
     from rpa_core.compiler.compiler import WorkflowCompileError
 
@@ -214,26 +213,25 @@ def test_unknown_tag_reference_fails_compile(tmp_path):
             "type": "action",
             "id": "n1",
             "command": "data.writeText",
-            "with": {"workspace": str(tmp_path), "path": "out.txt", "text": "值=[nope]"},
-            "_exprModes": {"text": "fx"},
+            "with": {"workspace": str(tmp_path), "path": "out.txt", "text": "值={{nope}}"},
         },
     }
     with pytest.raises(WorkflowCompileError) as exc:
         WorkflowCompiler(catalog).compile(Workflow.model_validate(workflow), {"workspace.write"})
     message = str(exc.value)
-    assert "[nope]" in message and "text" in message and "n1" in message
+    assert "nope" in message and "text" in message and "n1" in message
 
 
-def test_unknown_tag_reference_also_fails_at_runtime():
+def test_unknown_reference_also_fails_at_runtime():
     """运行期防线仍在：编译被绕过（手改 plan / 旧文件）时也不静默写字面量。
 
-    编译期校验只是把错误提前，不能成为唯一防线——`resolve_tags` 遇到取不到的变量
-    必须抛 `ReferenceError`，而不是把 `[nope]` 原样写进文件。
+    编译期校验只是把错误提前，不能成为唯一防线——`resolve_mixed` 遇到取不到的变量
+    必须抛 `ReferenceError`，而不是把 `{{nope}}` 原样写进文件。
     """
-    from rpa_core.runtime.resolver import ReferenceError, resolve_tags
+    from rpa_core.runtime.resolver import ReferenceError, resolve_mixed
 
     with pytest.raises(ReferenceError):
-        resolve_tags("值=[nope]", {"variables": {}})
+        resolve_mixed("值={{nope}}", {"variables": {}})
 
 
 @pytest.mark.parametrize("missing", ["__builtins__"])
@@ -294,7 +292,7 @@ def test_python_expr_reads_builtin_scopes_without_polluting_assigned_variables()
 
 
 def test_python_variables_take_precedence_over_builtin_scopes():
-    """与内置作用域同名时，用户流程变量优先覆盖（与 fx/${} _lookup 同口径）。"""
+    """与内置作用域同名时，用户流程变量优先覆盖（与引用 _lookup 同口径）。"""
     result = _eval_expression(
         _invoke(
             {"text": "loop + 1"},
@@ -306,8 +304,8 @@ def test_python_variables_take_precedence_over_builtin_scopes():
     assert result.outputs["values"] == {"text": 100}
 
 
-def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
-    """端到端：forEach 内读 loop / inputs / try-catch error，integer 用 fx 纯标签保留类型。"""
+def test_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
+    """端到端：forEach 内读 loop / inputs / try-catch error，integer 用整串引用保留类型。"""
     catalog = load_catalog(COMMANDS)
     workflow = {
         "id": "fx-typed-and-py-builtins",
@@ -321,14 +319,13 @@ def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
                     "type": "action",
                     "id": "lim",
                     "command": "data.limit",
-                    "with": {"items": [10, 20, 30], "count": "[inputs.take]"},
-                    "_exprModes": {"count": "fx"},
+                    "with": {"items": [10, 20, 30], "count": "{{inputs.take}}"},
                     "output_aliases": {"items": "topItems"},
                 },
                 {
                     "type": "forEach",
                     "id": "loop1",
-                    "items": "${topItems}",
+                    "items": "{{topItems}}",
                     "item_var": "row",
                     "children": [
                         {
@@ -337,10 +334,10 @@ def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
                             "command": "data.writeText",
                             "with": {
                                 "workspace": str(tmp_path),
-                                "path": "row_[loop.row].txt",
+                                "path": "row_{{loop.row}}.txt",
                                 "text": 'f"{inputs.take}:{loop.index}:{loop.row}"',
                             },
-                            "_exprModes": {"path": "fx", "text": "python"},
+                            "_exprModes": {"text": "python"},
                         }
                     ],
                 },
@@ -390,8 +387,8 @@ def test_fx_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
     assert err_text.startswith("INVALID_INPUT:")
 
 
-def test_loop_index_compiles_in_fx_and_plain_modes_inside_foreach_only(tmp_path):
-    """loop.index 在 forEach 内可编译运行（${} 与 [fx]），在循环外必须编译失败。"""
+def test_loop_index_compiles_inside_foreach_only(tmp_path):
+    """loop.index 在 forEach 内可编译运行（整串与混排），在循环外必须编译失败。"""
     from rpa_core.compiler.compiler import WorkflowCompileError
 
     catalog = load_catalog(COMMANDS)
@@ -408,7 +405,7 @@ def test_loop_index_compiles_in_fx_and_plain_modes_inside_foreach_only(tmp_path)
                     "type": "action",
                     "id": "s1",
                     "command": "data.setVar",
-                    "with": {"varName": "curIdx", "value": "${loop.index}"},
+                    "with": {"varName": "curIdx", "value": "{{loop.index}}"},
                 },
                 {
                     "type": "action",
@@ -416,10 +413,9 @@ def test_loop_index_compiles_in_fx_and_plain_modes_inside_foreach_only(tmp_path)
                     "command": "data.writeText",
                     "with": {
                         "workspace": str(tmp_path),
-                        "path": "idx_[loop.index].txt",
-                        "text": "[curIdx]",
+                        "path": "idx_{{loop.index}}.txt",
+                        "text": "{{curIdx}}",
                     },
-                    "_exprModes": {"path": "fx", "text": "fx"},
                 },
             ],
         },
@@ -446,7 +442,7 @@ def test_loop_index_compiles_in_fx_and_plain_modes_inside_foreach_only(tmp_path)
             "type": "action",
             "id": "w1",
             "command": "data.log",
-            "with": {"message": "${loop.index}"},
+            "with": {"message": "{{loop.index}}"},
         },
     }
     with pytest.raises(WorkflowCompileError, match="loop\\.index"):

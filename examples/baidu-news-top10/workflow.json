@@ -26,8 +26,8 @@
         "id": "waitForResults",
         "command": "browser.waitFor",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
-          "selector": "${inputs.resultSelector}",
+          "sessionId": "{{steps.openHome.outputs.sessionId}}",
+          "selector": "{{inputs.resultSelector}}",
           "timeoutMs": 15000
         }
       },
@@ -36,8 +36,8 @@
         "id": "grabTitles",
         "command": "browser.queryAll",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}",
-          "selector": "${inputs.resultSelector}"
+          "sessionId": "{{steps.openHome.outputs.sessionId}}",
+          "selector": "{{inputs.resultSelector}}"
         }
       },
       {
@@ -45,7 +45,7 @@
         "id": "limitTitles",
         "command": "data.limit",
         "with": {
-          "items": "${steps.grabTitles.outputs.items}",
+          "items": "{{steps.grabTitles.outputs.items}}",
           "count": 10
         }
       },
@@ -54,9 +54,9 @@
         "id": "saveTitles",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "baidu-top10.txt",
-          "lines": "${steps.limitTitles.outputs.items}"
+          "lines": "{{steps.limitTitles.outputs.items}}"
         }
       },
       {
@@ -64,7 +64,7 @@
         "id": "close",
         "command": "browser.close",
         "with": {
-          "sessionId": "${steps.openHome.outputs.sessionId}"
+          "sessionId": "{{steps.openHome.outputs.sessionId}}"
         }
       }
     ]

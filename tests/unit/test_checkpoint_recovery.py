@@ -308,7 +308,7 @@ def test_foreach_resume_executes_remaining_iterations(tmp_path, monkeypatch):
         "root": {
             "type": "forEach",
             "id": "loop",
-            "items": "${inputs.items}",
+            "items": "{{inputs.items}}",
             "children": [{"type": "action", "id": "step", "command": "test.action", "with": {}}],
         },
     }

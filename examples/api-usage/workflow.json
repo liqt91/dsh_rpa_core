@@ -14,7 +14,7 @@
         "id": "writeHello",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "hello.txt",
           "text": "hello from rpa_core"
         }
@@ -24,7 +24,7 @@
         "id": "writeBye",
         "command": "data.writeText",
         "with": {
-          "workspace": "${inputs.workspace}",
+          "workspace": "{{inputs.workspace}}",
           "path": "bye.txt",
           "text": "run finished"
         }

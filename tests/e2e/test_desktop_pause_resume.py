@@ -84,7 +84,7 @@ POST_PAUSE_NODES = {
 
 def build_workflow() -> dict:
     """暂停点刻意设在 `typeGreeting` 之后（见模块 docstring 的第 2、3 条断言）。"""
-    sid = "${steps.attachMain.outputs.sessionId}"
+    sid = "{{steps.attachMain.outputs.sessionId}}"
     return {
         "schema_version": "1.0",
         "id": "desktop-pause-resume",
@@ -98,7 +98,7 @@ def build_workflow() -> dict:
                     "type": "action",
                     "id": "attachMain",
                     "command": "desktop.attachWindow",
-                    "with": {"title": "${inputs.title}", "timeoutMs": 5000},
+                    "with": {"title": "{{inputs.title}}", "timeoutMs": 5000},
                 },
                 {
                     "type": "action",
@@ -124,7 +124,7 @@ def build_workflow() -> dict:
                     "command": "desktop.input",
                     "with": {
                         "sessionId": sid,
-                        "elementId": "${steps.findInput.outputs.elementId}",
+                        "elementId": "{{steps.findInput.outputs.elementId}}",
                         "text": TYPED_TEXT,
                         "keyIntervalMs": KEY_INTERVAL_MS,
                     },
@@ -135,7 +135,7 @@ def build_workflow() -> dict:
                     "command": "desktop.click",
                     "with": {
                         "sessionId": sid,
-                        "elementId": "${steps.findCount.outputs.elementId}",
+                        "elementId": "{{steps.findCount.outputs.elementId}}",
                     },
                 },
                 {
@@ -153,7 +153,7 @@ def build_workflow() -> dict:
                     "command": "desktop.getText",
                     "with": {
                         "sessionId": sid,
-                        "elementId": "${steps.findCountLabel.outputs.elementId}",
+                        "elementId": "{{steps.findCountLabel.outputs.elementId}}",
                     },
                 },
                 # 「同一窗口」的读侧探针：点提交 → fixture 把**输入框当前内容**抄进
@@ -173,7 +173,7 @@ def build_workflow() -> dict:
                     "command": "desktop.click",
                     "with": {
                         "sessionId": sid,
-                        "elementId": "${steps.findSubmit.outputs.elementId}",
+                        "elementId": "{{steps.findSubmit.outputs.elementId}}",
                     },
                 },
                 {
@@ -188,10 +188,10 @@ def build_workflow() -> dict:
                     "command": "desktop.getText",
                     "with": {
                         "sessionId": sid,
-                        "elementId": "${steps.findResult.outputs.elementId}",
+                        "elementId": "{{steps.findResult.outputs.elementId}}",
                     },
                 },
-                {"type": "return", "id": "done", "value": "${steps.readCount.outputs.value}"},
+                {"type": "return", "id": "done", "value": "{{steps.readCount.outputs.value}}"},
             ],
         },
     }
@@ -388,8 +388,8 @@ def test_pause_resume_workflow_shape_is_deterministic():
     # 暂停点之后的 `click` 必须引用暂停**之前**两个节点的产物，
     # 否则这个用例就测不到会话/元素还原（改动流程的人应该在这里被拦下）。
     click_node = next(child for child in children if child["id"] == "clickCount")
-    assert click_node["with"]["sessionId"] == "${steps.attachMain.outputs.sessionId}"
-    assert click_node["with"]["elementId"] == "${steps.findCount.outputs.elementId}"
+    assert click_node["with"]["sessionId"] == "{{steps.attachMain.outputs.sessionId}}"
+    assert click_node["with"]["elementId"] == "{{steps.findCount.outputs.elementId}}"
     order = [child["id"] for child in children]
     assert order.index("findCount") < order.index("typeGreeting") < order.index("clickCount")
     # 「同一窗口」的探针必须在**点提交之前**把输入框填好，且提交要在续跑段里

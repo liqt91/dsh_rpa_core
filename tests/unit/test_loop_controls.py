@@ -44,9 +44,9 @@ def test_for_range_iterates_with_step_and_loop_index(tmp_path):
         "root": {
             "type": "forRange",
             "id": "fr1",
-            "start": "${inputs.start}",
-            "end": "${inputs.end}",
-            "step": "${inputs.step}",
+            "start": "{{inputs.start}}",
+            "end": "{{inputs.end}}",
+            "step": "{{inputs.step}}",
             "item_var": "idx",
             "children": [
                 {
@@ -55,10 +55,9 @@ def test_for_range_iterates_with_step_and_loop_index(tmp_path):
                     "command": "data.writeText",
                     "with": {
                         "workspace": str(tmp_path),
-                        "path": "r_[loop.index].txt",
-                        "text": "[loop.idx]",
+                        "path": "r_{{loop.index}}.txt",
+                        "text": "{{loop.idx}}",
                     },
-                    "_exprModes": {"path": "fx", "text": "fx"},
                 }
             ],
         },
@@ -101,14 +100,14 @@ def test_break_and_continue_affect_innermost_loop_only(tmp_path):
                                 {
                                     "type": "if",
                                     "id": "skipOne",
-                                    "condition": {"op": "eq", "left": "${loop.n}", "right": 1},
+                                    "condition": {"op": "eq", "left": "{{loop.n}}", "right": 1},
                                     "then": [{"type": "continue", "id": "c1"}],
                                     "else": [],
                                 },
                                 {
                                     "type": "if",
                                     "id": "stopThree",
-                                    "condition": {"op": "gte", "left": "${loop.n}", "right": 3},
+                                    "condition": {"op": "gte", "left": "{{loop.n}}", "right": 3},
                                     "then": [{"type": "break", "id": "b1"}],
                                     "else": [],
                                 },
@@ -118,10 +117,9 @@ def test_break_and_continue_affect_innermost_loop_only(tmp_path):
                                     "command": "data.writeText",
                                     "with": {
                                         "workspace": str(tmp_path),
-                                        "path": "[loop.outerItem]_[loop.n].txt",
+                                        "path": "{{loop.outerItem}}_{{loop.n}}.txt",
                                         "text": "ok",
                                     },
-                                    "_exprModes": {"path": "fx"},
                                 },
                             ],
                         }
@@ -153,7 +151,7 @@ def test_while_loop_terminates_on_condition_and_guards_max_iterations(tmp_path):
                 {
                     "type": "while",
                     "id": "wloop",
-                    "condition": {"op": "lt", "left": "${cnt}", "right": 3},
+                    "condition": {"op": "lt", "left": "{{cnt}}", "right": 3},
                     "max_iterations": 10,
                     "children": [
                         {
@@ -162,10 +160,9 @@ def test_while_loop_terminates_on_condition_and_guards_max_iterations(tmp_path):
                             "command": "data.writeText",
                             "with": {
                                 "workspace": str(tmp_path),
-                                "path": "w_[loop.index].txt",
-                                "text": "[cnt]",
+                                "path": "w_{{loop.index}}.txt",
+                                "text": "{{cnt}}",
                             },
-                            "_exprModes": {"path": "fx", "text": "fx"},
                         },
                         {
                             "type": "action",

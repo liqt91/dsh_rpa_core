@@ -1,0 +1,653 @@
+{
+  "kind": "browser",
+  "selector": {
+    "css": "div.filter > div.filter-panel > div.filter-container > div.filters-wrapper > div.filters:nth-of-type(3) > div.tag-container > div.tags:nth-of-type(3)",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [
+          "ai-layout-active"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "html",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [
+          "ai-layout-active"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "body",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "app",
+        "classes": [
+          "ai-layout-active"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#app",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "global",
+        "classes": [
+          "layout",
+          "ai-layout",
+          "limit"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#global",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "main-container"
+        ],
+        "usedClasses": [
+          "main-container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.main-container",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "main-content",
+          "with-side-bar",
+          "with-side-bar-collapse"
+        ],
+        "usedClasses": [
+          "main-content"
+        ],
+        "nthOfType": null,
+        "fragment": "div.main-content",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "ai-feeds-page"
+        ],
+        "usedClasses": [
+          "ai-feeds-page"
+        ],
+        "nthOfType": null,
+        "fragment": "div.ai-feeds-page",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search-layout-wrapper"
+        ],
+        "usedClasses": [
+          "search-layout-wrapper"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search-layout-wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search-layout"
+        ],
+        "usedClasses": [
+          "search-layout"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search-layout",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search-layout__top"
+        ],
+        "usedClasses": [
+          "search-layout__top"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search-layout__top",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "filter"
+        ],
+        "usedClasses": [
+          "filter"
+        ],
+        "nthOfType": null,
+        "fragment": "div.filter",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "filter-panel"
+        ],
+        "usedClasses": [
+          "filter-panel"
+        ],
+        "nthOfType": null,
+        "fragment": "div.filter-panel",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "filter-container"
+        ],
+        "usedClasses": [
+          "filter-container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.filter-container",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "filters-wrapper"
+        ],
+        "usedClasses": [
+          "filters-wrapper"
+        ],
+        "nthOfType": null,
+        "fragment": "div.filters-wrapper",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "filters"
+        ],
+        "usedClasses": [
+          "filters"
+        ],
+        "nthOfType": 3,
+        "fragment": "div.filters:nth-of-type(3)",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "tag-container"
+        ],
+        "usedClasses": [
+          "tag-container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.tag-container",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "tags"
+        ],
+        "usedClasses": [
+          "tags"
+        ],
+        "nthOfType": 3,
+        "fragment": "div.tags:nth-of-type(3)",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "path",
+        "selector": "div.filters:nth-of-type(3) > div.tag-container > div.tags:nth-of-type(3)",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "pruned",
+        "selector": "div.filter-panel div.filters:nth-of-type(3) div.tags:nth-of-type(3)",
+        "matchedCount": 1,
+        "penalty": 14
+      },
+      {
+        "kind": "path",
+        "selector": "div.filters > div.tag-container > div.tags",
+        "matchedCount": 35,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.tag-container > div.tags:nth-of-type(3)",
+        "matchedCount": 5,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.tags:nth-of-type(3)",
+        "matchedCount": 5,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.tag-container > div.tags",
+        "matchedCount": 35,
+        "penalty": 20
+      },
+      {
+        "kind": "attribute",
+        "selector": "div:nth-of-type(3)",
+        "matchedCount": 25,
+        "penalty": 10
+      },
+      {
+        "kind": "path",
+        "selector": "div.tags",
+        "matchedCount": 35,
+        "penalty": 20
+      }
+    ],
+    "editState": {
+      "levels": [
+        {
+          "tag": "html",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "ai-layout-active",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "body",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "ai-layout-active",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "app"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "ai-layout-active",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "global"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "layout",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "ai-layout",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "limit",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "main-container",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "main-content",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "with-side-bar",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "with-side-bar-collapse",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "ai-feeds-page",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "search-layout-wrapper",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "search-layout",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "search-layout__top",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "filter",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "filter-panel",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "filter-container",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "filters-wrapper",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "filters",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": true,
+            "value": "3"
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "tag-container",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "tags",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": true,
+            "value": "3"
+          }
+        }
+      ]
+    }
+  },
+  "verifyCount": 1,
+  "name": "筛选-一天内（未选中）",
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": "shots/0976e6c0ba59b7e9.png",
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "div",
+    "id": null,
+    "classes": [
+      "tags"
+    ],
+    "text": "一天内",
+    "rect": {
+      "left": 1277,
+      "top": 440,
+      "width": 96,
+      "height": 40
+    },
+    "role": null,
+    "accessibleName": "一天内",
+    "placeholder": null,
+    "label": null,
+    "containerText": "不限 一天内 一天内 一周内 一周内 半年内 半年内",
+    "url": "https://www.xiaohongshu.com/search_result_ai?keyword=%25E4%25B8%25AD%25E4%25BF%25A1%25E8%25AF%2581%25E5%2588%25B8&source=web_explore_feed",
+    "title": "中信证券 - 小红书搜索"
+  },
+  "capturedAt": "2026-12-04T06:52:30.640138Z"
+}

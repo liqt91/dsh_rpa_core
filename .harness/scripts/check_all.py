@@ -68,10 +68,11 @@ if "--with-desktop-e2e" in sys.argv:
 # 等），因为它们的事实源在 manifest 与 Python 侧解析，不需要浏览器语义。
 PURE_FUNCTION_SCRIPTS = (
     "check_capture_helpers.mjs",
-    # 参数表单的表达式模式（M108）：fx 按钮只在声明 x-fx 的字段出现、点一下真的
-    # 走 rpa.variableScopes（键名与桥层签名逐字一致）、菜单项真的把 [ref] 插进光标处、
-    # 标签删光真的撤销 fx 态、保存真的提交整份 expr_modes。
-    # 这四段只在浏览器里跑——Python 侧读源码只能证明「写了 addEventListener」。
+    # 参数表单的变量引用（M108；M127 换到 `{{…}}` 语法并取消 fx 态）：fx 按钮只在声明
+    # x-fx 的字段出现、点一下真的走 rpa.variableScopes（键名与桥层签名逐字一致）、
+    # 菜单项真的把 `{{ref}}` 插进光标处且不再写任何模式、胶囊只认 `{{…}}`（手打的
+    # `${…}` 与 `a[title]` 都是纯文本）、保存真的提交整份 expr_modes。
+    # 这几段只在浏览器里跑——Python 侧读源码只能证明「写了 addEventListener」。
     "check_param_form_ui.mjs",
     # 卡片摘要 token（M116-S2）：Python 侧只证明 tokens 算对，证明不了浏览器里
     # 真渲染成可点按钮、点击经 selectCard 带 focusField、焦点落到折叠分组里的控件。

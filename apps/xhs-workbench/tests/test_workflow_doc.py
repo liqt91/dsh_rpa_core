@@ -88,7 +88,7 @@ def test_container_nodes_are_descended_into_not_listed() -> None:
                 {
                     "type": "if",
                     "id": "branch",
-                    "condition": {"op": "truthy", "left": "${inputs.flag}"},
+                    "condition": {"op": "truthy", "left": "{{inputs.flag}}"},
                     "then": [
                         {"type": "action", "id": "inner", "command": "browser.click", "with": {}},
                     ],

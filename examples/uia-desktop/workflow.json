@@ -17,7 +17,7 @@
         "id": "attachMain",
         "command": "desktop.attachWindow",
         "with": {
-          "title": "${inputs.title}",
+          "title": "{{inputs.title}}",
           "timeoutMs": 5000
         }
       },
@@ -26,7 +26,7 @@
         "id": "findInput",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "locator": {"automationId": "queryInput", "controlType": "Edit"}
         }
       },
@@ -35,9 +35,9 @@
         "id": "typeGreeting",
         "command": "desktop.input",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
-          "elementId": "${steps.findInput.outputs.elementId}",
-          "text": "${inputs.greeting}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
+          "elementId": "{{steps.findInput.outputs.elementId}}",
+          "text": "{{inputs.greeting}}"
         }
       },
       {
@@ -45,7 +45,7 @@
         "id": "findSubmit",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "locator": {"automationId": "submitButton", "controlType": "Button"}
         }
       },
@@ -54,8 +54,8 @@
         "id": "submit",
         "command": "desktop.click",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
-          "elementId": "${steps.findSubmit.outputs.elementId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
+          "elementId": "{{steps.findSubmit.outputs.elementId}}"
         }
       },
       {
@@ -63,7 +63,7 @@
         "id": "findResult",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "locator": {"automationId": "resultText"}
         }
       },
@@ -72,8 +72,8 @@
         "id": "readResult",
         "command": "desktop.getText",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
-          "elementId": "${steps.findResult.outputs.elementId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
+          "elementId": "{{steps.findResult.outputs.elementId}}"
         }
       },
       {
@@ -81,7 +81,7 @@
         "id": "findDialogButton",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "locator": {"automationId": "dialogButton", "controlType": "Button"}
         }
       },
@@ -90,8 +90,8 @@
         "id": "openDialog",
         "command": "desktop.click",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
-          "elementId": "${steps.findDialogButton.outputs.elementId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
+          "elementId": "{{steps.findDialogButton.outputs.elementId}}"
         }
       },
       {
@@ -99,7 +99,7 @@
         "id": "attachDialog",
         "command": "desktop.attachWindow",
         "with": {
-          "title": "${inputs.dialogTitle}",
+          "title": "{{inputs.dialogTitle}}",
           "timeoutMs": 5000
         }
       },
@@ -108,7 +108,7 @@
         "id": "findDialogInput",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "locator": {"automationId": "dialogInput", "controlType": "Edit"}
         }
       },
@@ -117,9 +117,9 @@
         "id": "typeReply",
         "command": "desktop.input",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
-          "elementId": "${steps.findDialogInput.outputs.elementId}",
-          "text": "${inputs.dialogReply}"
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
+          "elementId": "{{steps.findDialogInput.outputs.elementId}}",
+          "text": "{{inputs.dialogReply}}"
         }
       },
       {
@@ -127,7 +127,7 @@
         "id": "findAccept",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "locator": {"automationId": "acceptButton", "controlType": "Button"}
         }
       },
@@ -136,8 +136,8 @@
         "id": "acceptDialog",
         "command": "desktop.click",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}",
-          "elementId": "${steps.findAccept.outputs.elementId}"
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
+          "elementId": "{{steps.findAccept.outputs.elementId}}"
         }
       },
       {
@@ -145,7 +145,7 @@
         "id": "closeDialogSession",
         "command": "desktop.closeSession",
         "with": {
-          "sessionId": "${steps.attachDialog.outputs.sessionId}"
+          "sessionId": "{{steps.attachDialog.outputs.sessionId}}"
         }
       },
       {
@@ -153,7 +153,7 @@
         "id": "findResultAgain",
         "command": "desktop.findElement",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "locator": {"automationId": "resultText"}
         }
       },
@@ -162,8 +162,8 @@
         "id": "readFinal",
         "command": "desktop.getText",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}",
-          "elementId": "${steps.findResultAgain.outputs.elementId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}",
+          "elementId": "{{steps.findResultAgain.outputs.elementId}}"
         }
       },
       {
@@ -171,13 +171,13 @@
         "id": "closeMainSession",
         "command": "desktop.closeSession",
         "with": {
-          "sessionId": "${steps.attachMain.outputs.sessionId}"
+          "sessionId": "{{steps.attachMain.outputs.sessionId}}"
         }
       },
       {
         "type": "return",
         "id": "done",
-        "value": "${steps.readFinal.outputs.value}"
+        "value": "{{steps.readFinal.outputs.value}}"
       }
     ]
   }

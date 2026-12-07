@@ -77,7 +77,7 @@ def test_probe_batch_reads_scroll_from_args(rel: str) -> None:
     script = node["with"]["script"]
     assert "sessionStorage.getItem('__rpa_xhs_scroll_y__')" not in script
     assert "__RPA_ARGS__[0] == null ? '-1' : __RPA_ARGS__[0]" in script
-    assert node["with"]["args"] == ["${pageScrollY}"]
+    assert node["with"]["args"] == ["{{pageScrollY}}"]
 
 
 @pytest.mark.parametrize("rel", FLOW_FILES)
@@ -86,7 +86,7 @@ def test_fallback_nav_stays_in_current_tab(rel: str) -> None:
     node = _node(_load(rel), "fallbackNav")
     assert node["command"] == "browser.executeScript"
     assert "location.href =" in node["with"]["script"]
-    assert node["with"]["args"] == ["${inputs.keyword}"]
+    assert node["with"]["args"] == ["{{inputs.keyword}}"]
 
 
 def test_all_three_flows_share_same_root() -> None:

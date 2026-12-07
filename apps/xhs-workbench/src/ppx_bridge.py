@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import threading
+import types
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -127,7 +128,12 @@ def _load_api():
         src = str(REPO_ROOT / "src")
         if src not in sys.path:
             sys.path.insert(0, src)
-        spec = importlib.util.spec_from_file_location("xhs_ppx_api", PPX_API_PATH)
+        # api 目录是多模块包（api.py + scheduler.py）：给个假父包，`from .scheduler import`
+        # 才不会因为「没有已知父包」在装载阶段就炸。
+        pkg = types.ModuleType("xhs_ppx_api")
+        pkg.__path__ = [str(PPX_API_PATH.parent)]
+        sys.modules["xhs_ppx_api"] = pkg
+        spec = importlib.util.spec_from_file_location("xhs_ppx_api.api", PPX_API_PATH)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _apply_sandbox(module)
