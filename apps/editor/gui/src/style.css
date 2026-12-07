@@ -419,6 +419,27 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   color: var(--info); cursor: pointer; font-size: 11.5px;
 }
 .field .varPick:disabled { color: var(--faint); cursor: default; }
+/* 引用胶囊：单行字符串参数用 contenteditable 承载，`${…}` 渲染成块（影刀口径）。
+   尺寸与原生 input 对齐，否则同一个面板里两种输入框看着不齐。 */
+.field .chipInput {
+  width: 100%; box-sizing: border-box; min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+  font: 12px/1.5 Consolas, "Microsoft YaHei", monospace;
+  white-space: pre-wrap; word-break: break-all; cursor: text;
+}
+.field .chipInput:focus { outline: none; border-color: var(--info); }
+.field .chipInput:empty::before {
+  content: attr(data-placeholder); color: var(--faint); pointer-events: none;
+}
+.field .chipInput.isOff { opacity: .55; cursor: not-allowed; }
+.field .chipInput .varChip {
+  display: inline-block; margin: 0 1px; padding: 0 6px;
+  border-radius: 4px; background: var(--sunken); color: var(--tag-var);
+  font-weight: 600; line-height: 1.45;
+  user-select: none; cursor: default;
+}
 .field input:focus, .field select:focus, .field textarea:focus {
   outline: none; border-color: var(--info);
 }

@@ -62,6 +62,23 @@
   ③ 编译期仍不校验「这个引用是不是网页对象」（`${inputs.keyword}` 填进 `sessionId`
   编译通过、运行期才报 `SESSION_NOT_FOUND`）——类型约束是下一步。
 
+- [ ] **参数框胶囊：真机复验 + 两处刻意不做**（`planned`，2026-12-07）——
+  已落地：单行字符串字段的输入控件换成 contenteditable，`${…}` 渲染成
+  `contenteditable="false"` 的 `span.varChip`；`control.value` 上挂了 getter/setter
+  做序列化，所以 `currentValues` / `syncSlot` / `applyVarPick` / `buildVarPick`
+  整条链路零改动。只在**外部设值**时重渲染（切模式 / 下拉落值 / fx 插入），打字期间
+  不碰 DOM（否则中文输入法会在 composition 中途被拆掉），手写的 `${}` 靠 `blur` 归一化。
+  刻意不做两处：① **fx 的 `[x]` 仍是字面文本**——`[title]` / `arr[0]` 与 CSS 属性
+  选择器语法撞车，按已知变量名去猜会误伤选择器（M57 的既定取舍）；② **多行字段**仍是
+  textarea——回车在 contenteditable 里会派生成 `<div>` 或 `<br>` 两种形状，序列化是另一套问题。
+  **待真机验（判据覆盖不到）**：a) 光标在胶囊**中间**点击落点、b) 退格能否整体删掉胶囊、
+  c) 胶囊落在末尾时光标有没有地方落（代码里插了一个空文本节点兜底，行为要实测）、
+  d) 中文输入法在胶囊前打字是否正常、e) 暗色主题下 `--sunken` 底 + `--tag-var` 字的对比度、
+  f) 340px 侧栏里长变量名（如 `limitedTitles`）是否把格子撑破。
+  ★ 判据盲区：`check_param_form_ui.mjs` 的替身没有 Range/Selection，光标类断言在胶囊上
+  验不了，所以那条 fx 插入判据刻意改用多行字段（`FIELD.multiline = true`），否则会验成
+  「追加到末尾」的假通过。
+
 - [ ] **网页对象输出收敛：真机复验 + 运行期回带清理**（`planned`，2026-12-07）——
   已按影刀口径收敛：只有 `browser.navigate` / `browser.attach` / `desktop.attachWindow`
   声明 `sessionId` 输出（标签「保存网页对象到 / 窗口实例」，`primary: true`），
@@ -142,6 +159,13 @@
   `--check` 报不一致时用 `_dirty_manifests()` 列出 `commands/` 下未提交的 manifest。
   **这个文件是 plugin-only 独占域**，所以修复提交在那条分支（`acb5a14`，与
   `workflow-format.md` 的「键名用别名」一节、2 条契约判据同一笔），本分支不留。
+
+- [ ] **`assembly.md` 的「变量名文法」更新要回落到 plugin-only**（`planned`，2026-12-07 分支闸抓到）——
+  `9aeeac8` 把 `workbuddy-suite/skills/workflow-studio/references/assembly.md` 里
+  「`inputs` 名字必须匹配 `[A-Za-z_]\w*`」改成「Unicode 标识符 `[^\W\d]\w*`（中文合法）」，
+  内容与 `model/expr_tags.IDENTIFIER` 的实现一致、是**正确**的更新，但落在 xhs-workbench ⇒ 越界。
+  已按内容还原到 split_point（`5e0cbf0`，分支闸转绿），**代价是文档暂时退回了旧文法**。
+  正解：在 plugin-only 分支重做这一行，别在本分支再提交。
 
 - [ ] **`commands-reference.md` 的 xhs 侧改动还没回落到 plugin-only**（`planned`，2026-11-30 分支闸抓到）——
   上一笔 `268e4d2` 把 `workbuddy-suite/skills/workflow-studio/references/commands-reference.md`

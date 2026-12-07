@@ -154,6 +154,9 @@ class El {
   }
 }
 function matches(node, sel) {
+  // 文本节点（胶囊容器里的文本片段）不参与选择器：真实 DOM 的 `children` 只含元素，
+  // shim 把 childNodes 并进了同一个数组，这里补一道形状判断。
+  if (!node || node.nodeType === 3 || !node.dataset) return false
   // 复合类选择器（`.exprBtn.fx`）必须全含：只判第一个类会让「fx 按钮」判据恒真——
   // Py 按钮的类是 `exprBtn py`，一样能过 ⇒ 那就成了假判据。
   //
@@ -189,6 +192,9 @@ let deleteResponse = null
 let webpageResponse = null
 const doc = {
   createElement: (tag) => new El(tag),
+  // 胶囊渲染要往容器里铺文本片段：真实 DOM 是 Text 节点（nodeType 3），
+  // shim 里给一个同形状的对象即可（只有 nodeType / nodeValue 被读到）。
+  createTextNode: (text) => ({ nodeType: 3, nodeValue: String(text), parentNode: null }),
   querySelector: (sel) => (sel.startsWith('#') ? nodeById(sel.slice(1)) : null),
   querySelectorAll: () => [],
   addEventListener() {},
@@ -267,6 +273,10 @@ const FIELD = {
   key: 'msg',
   label: '日志内容',
   type: 'string',
+  // ★ 刻意用多行字段：胶囊控件（单行 string）走 contenteditable，光标插入依赖
+  //   Range/Selection，而本替身没有这套 API ⇒ 光标类断言在胶囊上验不了（只能真机验）。
+  //   这些判据守的是「fx / Py / 下拉」的通用路径，所以让字段留在 textarea 上。
+  multiline: true,
   typeSource: 'declared',
   semantic: 'param',
   declared: true,
@@ -278,7 +288,7 @@ const FIELD = {
   hasDefault: false,
   enum: [],
   description: '',
-  multiline: false,
+  // 与上面 `multiline: true` 一处即可：这里重复声明会把上面的值覆盖掉（曾经踩过）。
   fx: true,
   python: false,
   mode: '',
@@ -1240,6 +1250,67 @@ checkAsync('网页对象：一个都没有时明说「先加打开网页」，�
   const first = control.children[0].textContent
   assert(first.includes('没有可选对象'), `空清单的提示不对：${first}`)
   assert(control.value === '', `空清单时不该默认选中什么：${control.value}`)
+})
+
+/* ---- 引用胶囊：切分/序列化/渲染 -------------------------------------------
+ * 编辑层（光标、退格删块、输入法）只能真机验——这里守的是「值不会丢、形状对」。
+ */
+check('胶囊切分：文本与引用分段，引用记 ref 不记原文', () => {
+  const parts = run("splitRefs('x${a}y${b}z')")
+  assert(parts.length === 5, `段数不对：${JSON.stringify(parts)}`)
+  assert(parts[0].type === 'text' && parts[0].value === 'x', parts[0])
+  assert(parts[1].type === 'ref' && parts[1].ref === 'a', parts[1])
+  assert(parts[4].type === 'text' && parts[4].value === 'z', parts[4])
+})
+
+check('胶囊切分：未闭合与空花括号不被当成引用', () => {
+  const broken = run("splitRefs('a${b')")
+  assert(broken.length === 1 && broken[0].type === 'text', JSON.stringify(broken))
+  const empty = run("splitRefs('${}')")
+  assert(empty.length === 1 && empty[0].ref === '', JSON.stringify(empty))
+})
+
+check('胶囊往返：splitRefs → joinRefs 逐字节复原', () => {
+  const cases = ['', 'plain', '${a}', 'x${a}y${b}z', '${a.b.c}', 'a${b', '${}', '${ inputs.x }', '前${中文名}后']
+  for (const text of cases) {
+    const back = run(`joinRefs(splitRefs(${JSON.stringify(text)}))`)
+    assert(back === text, `往返不一致：${JSON.stringify(text)} → ${JSON.stringify(back)}`)
+  }
+})
+
+check('胶囊渲染：每个引用成一个 data-ref 块，文本仍可读', () => {
+  const host = run("(() => { const h = document.createElement('div'); renderChipValue(h, '前${a.b}后'); return h })()")
+  assert(host.children.length === 3, `节点数不对：${host.children.length}`)
+  assert(host.children[0].nodeType === 3, '首段应是文本节点')
+  const chip = host.children[1]
+  assert(chip.classList.contains('varChip'), '中段应是胶囊')
+  assert(chip.dataset.ref === 'a.b', `胶囊 ref 不对：${chip.dataset.ref}`)
+  assert(chip.getAttribute('contenteditable') === 'false', '胶囊必须不可编辑')
+  assert(chip.textContent === 'a.b', `胶囊显示文本不对：${chip.textContent}`)
+})
+
+check('胶囊序列化：渲染结果读回原文（含多引用与中文变量名）', () => {
+  const text = run(
+    "(() => { const h = document.createElement('div'); renderChipValue(h, '前${中文}中${a.b}后'); return readChipValue(h) })()",
+  )
+  assert(text === '前${中文}中${a.b}后', `读回不一致：${text}`)
+})
+
+check('胶囊控件：value 访问器读写一致，dataset.key 可被表单找到', () => {
+  const round = run(
+    "(() => { const c = makeChipInput({ key: 'kw', valueText: '${x}y', hasDefault: false }); const first = c.value; c.value = 'z${w}'; return [first, c.value, c.dataset.key, c.chipInput === true] })()",
+  )
+  assert(round[0] === '${x}y', `初始值不对：${round[0]}`)
+  assert(round[1] === 'z${w}', `回写不对：${round[1]}`)
+  assert(round[2] === 'kw', `dataset.key 丢了（currentValues 会漏这个键）：${round[2]}`)
+  assert(round[3] === true, 'chipInput 标记丢了（insertAtCaret 会走错分支）')
+})
+
+check('胶囊适用面：只有单行字符串走胶囊，多行/非字符串仍用原生控件', () => {
+  assert(run("chipEligible({type: 'string'})") === true, 'string 单行应走胶囊')
+  assert(run("chipEligible({type: ''})") === true, '未声明类型的单行按 string 处理')
+  assert(run("chipEligible({type: 'string', multiline: true})") === false, '多行不该走胶囊')
+  assert(run("chipEligible({type: 'number'})") === false, '数字不该走胶囊')
 })
 
 for (const task of tasks) {

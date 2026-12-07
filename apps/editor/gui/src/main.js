@@ -1188,12 +1188,177 @@ function onScopeOutside(event) {
 
 /** 在光标处插入一段文本：fx 菜单与「选变量」下拉共用一份光标口径，否则两处插法会漂。 */
 function insertAtCaret(control, snippet) {
+  if (control && control.chipInput) {
+    insertChipAtCaret(control, snippet)
+    return
+  }
   const start = typeof control.selectionStart === 'number' ? control.selectionStart : control.value.length
   const end = typeof control.selectionEnd === 'number' ? control.selectionEnd : start
   control.value = control.value.slice(0, start) + snippet + control.value.slice(end)
   const caret = start + snippet.length
   if (typeof control.setSelectionRange === 'function') control.setSelectionRange(caret, caret)
   if (typeof control.focus === 'function') control.focus()
+}
+
+/* ---- 引用胶囊（chip） -----------------------------------------------------
+ * 影刀口径：参数框里的变量是一个「块」，前后还能写文本。这里用 contenteditable 容器
+ * 承载——文本片段是文本节点，引用是 `contenteditable="false"` 的 span。
+ *
+ * ★ 只认 `${…}`，**不认 fx 的 `[x]`**：`[x]` 与 CSS 属性选择器（`a[title]`、
+ *   `arr[0]`）语法撞车，M57 就是为此把 fx 定成「字面文本 + 显式态」的。按已知
+ *   变量清单去猜 `[x]` 是不是变量会误伤选择器，收益不抵风险。
+ * ★ 真值仍从 `control.value` 读（容器上挂了 getter/setter 做序列化），所以
+ *   `currentValues()` / `syncSlot` / `applyVarPick` 整条链路一行都不用改。
+ * ★ 只在「外部设值」时重渲染（切模式 / 下拉落值 / 插入）；用户打字期间不碰 DOM，
+ *   否则中文输入法会在 composition 中途被拆掉。手打的 `${x}` 靠失焦归一化。
+ */
+const REF_SPLIT_RE = /\$\{([^}]*)\}/g
+
+/** 文本 → 段列表：`a${x}b` → `[{text:a},{ref:x},{text:b}]`。 */
+function splitRefs(text) {
+  const source = String(text ?? '')
+  const re = new RegExp(REF_SPLIT_RE.source, 'g')
+  const out = []
+  let last = 0
+  let match
+  while ((match = re.exec(source))) {
+    if (match.index > last) out.push({ type: 'text', value: source.slice(last, match.index) })
+    out.push({ type: 'ref', ref: match[1] })
+    last = match.index + match[0].length
+  }
+  if (last < source.length) out.push({ type: 'text', value: source.slice(last) })
+  return out
+}
+
+/** 段列表 → 文本；与 `splitRefs` 互为逆运算（`joinRefs(splitRefs(s)) === s` 恒成立）。 */
+function joinRefs(parts) {
+  return parts.map((part) => (part.type === 'ref' ? `\${${part.ref}}` : part.value)).join('')
+}
+
+/** 造一个胶囊：`data-ref` 是序列化时唯一的取值来源（不靠解析显示文本）。 */
+function makeChip(ref) {
+  const chip = mk('span', 'varChip', ref)
+  chip.dataset.ref = ref
+  chip.setAttribute('contenteditable', 'false')
+  chip.title = `变量「${ref}」：整块选中/删除，不能逐字改（要换请在右侧重选）`
+  return chip
+}
+
+/** 渲染：把文本值铺成「文本节点 + 胶囊」，旧内容清空。 */
+function renderChipValue(host, text) {
+  const nodes = splitRefs(text).map((part) =>
+    part.type === 'ref' ? makeChip(part.ref) : document.createTextNode(part.value),
+  )
+  if (typeof host.replaceChildren === 'function') host.replaceChildren(...nodes)
+  else {
+    while (host.firstChild) host.removeChild(host.firstChild)
+    for (const node of nodes) host.append(node)
+  }
+}
+
+/** 序列化：容器里的节点拼回 `${…}` 文本。 */
+function readChipValue(host) {
+  const nodes = host.childNodes ? Array.from(host.childNodes) : host.children || []
+  let out = ''
+  for (const node of nodes) {
+    if (node.nodeType === 3) {
+      out += node.nodeValue == null ? '' : node.nodeValue
+      continue
+    }
+    if (node.classList && node.classList.contains('varChip')) {
+      out += `\${${node.dataset.ref}}`
+      continue
+    }
+    if (node.tagName === 'BR') {
+      out += '\n'
+      continue
+    }
+    out += node.textContent || ''
+  }
+  return out
+}
+
+/** 哪些字段用胶囊输入：单行字符串。多行（textarea）不做——换行序列化是另一套问题。 */
+function chipEligible(field) {
+  if (field.multiline) return false
+  const type = field.type || 'string'
+  return type === 'string'
+}
+
+/**
+ * 造一个「带胶囊的单行输入」。
+ *
+ * 对外表现成一个普通控件：有 `.value`、`dataset.key`、`focus()`，所以 `buildControl`
+ * 之后的绑定（dirty / depends / 表达式模式）都不用分叉。`chipInput` 标记给
+ * `insertAtCaret` 用——那条路径要走 Range 而不是 `selectionStart`。
+ */
+function makeChipInput(field) {
+  const host = mk('div', 'chipInput')
+  host.dataset.key = field.key
+  host.setAttribute('contenteditable', 'true')
+  host.setAttribute('role', 'textbox')
+  host.setAttribute('spellcheck', 'false')
+  host.chipInput = true
+  if (field.hasDefault) host.dataset.placeholder = `未设置 · ${defaultHint(field)}`
+  else host.dataset.placeholder = '未设置'
+  Object.defineProperty(host, 'value', {
+    get() {
+      return readChipValue(host)
+    },
+    set(next) {
+      renderChipValue(host, next == null ? '' : next)
+    },
+  })
+  host.value = field.valueText
+  return host
+}
+
+/** 在胶囊输入里插到光标处：`${ref}` 插成胶囊，其它文本原样插。 */
+function insertChipAtCaret(host, snippet) {
+  const match = /^\$\{([^}]*)\}$/.exec(snippet)
+  // 插入后统一补一个空文本节点：胶囊落在末尾时没有它，光标就没地方落（Chromium 行为）。
+  const node = match ? makeChip(match[1]) : document.createTextNode(snippet)
+  const selection =
+    typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null
+  if (!selection || typeof document.createRange !== 'function') {
+    // 没有 Selection API（判据替身 / 极旧内核）：追加到末尾。宁可位置不准，也不能吞掉输入。
+    host.append(node)
+    if (typeof host.focus === 'function') host.focus()
+    return
+  }
+  let range = null
+  if (selection.rangeCount > 0) {
+    const candidate = selection.getRangeAt(0)
+    if (candidate && host.contains(candidate.startContainer)) range = candidate
+  }
+  if (!range) {
+    range = document.createRange()
+    range.selectNodeContents(host)
+    range.collapse(false)
+  }
+  range.deleteContents()
+  range.insertNode(node)
+  const tail = document.createTextNode('')
+  if (node.parentNode) node.parentNode.insertBefore(tail, node.nextSibling)
+  range.setStartAfter(node)
+  range.collapse(true)
+  selection.removeAllRanges()
+  selection.addRange(range)
+  if (typeof host.focus === 'function') host.focus()
+}
+
+/** 失焦归一化：把用户手打的 `${x}` 变成胶囊（打字期间不动，避免打断输入法）。 */
+function normalizeChips(host) {
+  const text = readChipValue(host)
+  if (!REF_SPLIT_RE.test(text)) {
+    REF_SPLIT_RE.lastIndex = 0
+    return
+  }
+  REF_SPLIT_RE.lastIndex = 0
+  const before = host.childNodes ? host.childNodes.length : (host.children || []).length
+  renderChipValue(host, text)
+  const after = host.childNodes ? host.childNodes.length : (host.children || []).length
+  if (after !== before) host._chipRerendered = true
 }
 
 /** 在光标处插入变量：struct 模式插 `${ref}`；Py 模式插裸引用 `ref`；普通/fx 模式插 `[ref]` 并切入 fx 态。 */
@@ -1348,7 +1513,8 @@ function buildVarPick(field, control) {
   if (field && (field.fx || field.python)) return null
   // 只挂在能写字符串的控件上：枚举/布尔本身就是 `<select>`，元素引用态是隐藏 input，
   // 自定义控件自己管值——给它们配下拉只会多一个点不动的入口。
-  if (control.tagName !== 'INPUT' && control.tagName !== 'TEXTAREA') return null
+  // 胶囊控件是 contenteditable（tagName 是 DIV）但语义就是字符串输入，按标记放行。
+  if (!control.chipInput && control.tagName !== 'INPUT' && control.tagName !== 'TEXTAREA') return null
   if (control.type === 'hidden') return null
   // 数字字段写入 `${ref}` 会在校验层被当成字符串：宁可少给一个入口，也不给一个
   // 「选完必红」的入口。数字若要引用变量，仍可走 fx（M57 的口径）。
@@ -1434,6 +1600,13 @@ function bindExprBehaviour(field, control, parts) {
     }
     syncSlot(key, control.value, exprModes[key] || '')
   })
+  if (control.chipInput) {
+    // 打字期间不动 DOM（会打断输入法）；失焦时把手写的 `${x}` 归一化成胶囊。
+    control.addEventListener('blur', () => {
+      normalizeChips(control)
+      refreshDirty()
+    })
+  }
 }
 
 function buildControl(field) {
@@ -1576,6 +1749,10 @@ function buildControl(field) {
     } else if (field.type === 'json') {
       control.placeholder = 'JSON 值；留空表示缺省'
     }
+  } else if (chipEligible(field)) {
+    // 单行字符串走胶囊输入：`${…}` 渲染成块。多行仍用 textarea——回车在
+    // contenteditable 里会派生成 `<div>`/`<br>` 两种形状，序列化是另一套问题。
+    control = makeChipInput(field)
   } else {
     control = document.createElement('input')
     control.type = 'text'
@@ -1844,6 +2021,11 @@ function applyDepends() {
     // fx / Py 模式的这一格内容由求值决定，静态条件管不到它
     const off = blocked && !field.mode
     control.disabled = off
+    // contenteditable 没有 disabled：只设 `control.disabled` 会「看着灰、还能打字」。
+    if (control.chipInput) {
+      control.setAttribute('contenteditable', off ? 'false' : 'true')
+      control.classList.toggle('isOff', off)
+    }
     // 下拉要跟着置灰：能点但落不进值，比灰着更像坏了。
     const pick = wrap.querySelector('.varPick')
     if (pick) pick.disabled = off

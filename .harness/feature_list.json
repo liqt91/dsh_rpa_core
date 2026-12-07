@@ -621,6 +621,11 @@
       "id": "expr-ref-form",
       "title": "变量引用形态收口：steps.<id>.outputs.* 全清零（xhs 9 + baidu 4 个输出起别名），inputs.*/loop.* 因是作用域根无法省；补 queryAll.attributeName 声明",
       "passes": true
+    },
+    {
+      "id": "param-var-chip",
+      "title": "参数框引用做成胶囊（影刀 chip）：单行字段换 contenteditable，${…} 渲染成不可逐字编辑的块，value 访问器保持原链路",
+      "passes": true
     }
   ]
 }
