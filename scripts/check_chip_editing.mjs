@@ -15,4 +15,18 @@ assert(source.includes("childCompatible = !numeric || child.returns === 'number'
 assert(source.includes("row.append(mk('span', 'scopeType'"), '变量树没有右侧类型标签')
 assert(source.includes("clipboard.setData('text/plain', text)"), '复制/剪切没有把引用写进剪贴板')
 assert(source.includes("host.addEventListener('copy'"), '没有接管胶囊复制')
-console.log('CHIP EDITING CHECK PASSED (7 source contracts)')
+// 2026-12-08 三处回归的源码契约（真机手感仍要人验）：
+// ① 变量树平铺——不再有展开按钮/折叠容器
+assert(!source.includes("'scopeExpand'"), '变量树还留着展开按钮（应平铺列出方法）')
+assert(!source.includes("'scopeChildren'"), '变量树还留着折叠容器（应平铺列出方法）')
+// ② 插入点走字符偏移：Range 会随 blur 重渲染失效，退化后常落在 host 的 offset 0（行首）
+assert(source.includes('host.caretRange'), '插入点没有记字符偏移')
+assert(
+  source.includes('chipRangeFromOffsets(host, host.caretRange.start'),
+  '插入时没有按字符偏移重建 Range',
+)
+assert(source.includes('host.savedRange = chipRangeFromOffsets(host, caret.start, caret.end)'), 'blur 重渲染后没有按偏移恢复光标')
+// ③ 块级容器必须递归序列化：textContent 会把胶囊压成不带花括号的纯文本
+assert(!source.includes("out += node.textContent || ''"), '块级容器仍在用 textContent 序列化（胶囊会退化成纯文本）')
+assert(source.includes('out = serializeChipNodes(chipChildren(node), out)'), '序列化没有递归进块级容器')
+console.log('CHIP EDITING CHECK PASSED (18 source contracts)')

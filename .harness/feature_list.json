@@ -676,6 +676,11 @@
       "id": "brace-ref-syntax",
       "title": "引用语法统一成 {{变量}} 并取消 fx 态（M127）：手打的 ${x} 与 a[title] 退化成纯文本，只有插入的胶囊才是引用；混排能力改由 manifest 的 x-fx 派生，非 x-fx 字段与表达式位出现混排都是编译错",
       "passes": true
+    },
+    {
+      "id": "chip-flat-tree-and-caret",
+      "title": "胶囊三修：fx 树平铺（方法直接缩进列出，不再点开）、插入点改字符偏移（blur 重渲染后不再插到行首）、块级容器递归序列化（粘贴的胶囊不再退化成纯文本）",
+      "passes": true
     }
   ]
 }

@@ -1279,11 +1279,26 @@ function renderChipValue(host, text) {
   }
 }
 
-/** 序列化：容器里的节点拼回 `{{…}}` 文本；多行字段把 `<div>` / `<br>` 统一成 `\n`。 */
+/** 序列化：容器里的节点拼回 `{{…}}` 文本；多行字段把 `<div>` / `<br>` 统一成 `\n`。
+ *
+ * ★ 必须**递归**，不能对块级容器用 `textContent`：`textContent` 只给胶囊的显示字
+ *   （`webpage.get_url()`），会把 `{{…}}` 和 `data-ref` 一起吃掉。真机上粘贴出来的
+ *   胶囊一旦落在 `<div>` 里，失焦时按 textContent 读回就变成纯文本——胶囊看着还在，
+ *   值已经不是引用了。
+ */
 function readChipValue(host) {
-  const nodes = host.childNodes ? Array.from(host.childNodes) : host.children || []
-  let out = ''
-  for (const node of nodes) {
+  return serializeChipNodes(chipChildren(host), '')
+}
+
+/** 子节点：真 DOM 用 `childNodes`（含文本节点），最小 DOM 替身只给 `children`。 */
+function chipChildren(node) {
+  if (node.childNodes && node.childNodes.length) return Array.from(node.childNodes)
+  return Array.from(node.children || [])
+}
+
+/** `out` 是已产出的文本：块级元素前要不要补 `\n` 取决于它，所以必须带进来。 */
+function serializeChipNodes(nodes, out) {
+  for (const node of nodes || []) {
     if (node.nodeType === 3) {
       out += node.nodeValue == null ? '' : node.nodeValue
       continue
@@ -1297,13 +1312,14 @@ function readChipValue(host) {
       continue
     }
     // contenteditable 里回车会派生成 <div>（Chromium）或 <br>；两者都归一成 \n
-    if (node.tagName === 'DIV') {
-      // <div> 前面要补换行（除非它是第一个节点）
+    if (node.tagName === 'DIV' || node.tagName === 'P') {
+      // 块首补换行（除非它就在开头或上一行已经换过）
       if (out && !out.endsWith('\n')) out += '\n'
-      out += node.textContent || ''
+      out = serializeChipNodes(chipChildren(node), out)
       continue
     }
-    out += node.textContent || ''
+    // 其它元素（b/span/code…）：继续往下钻，别用 textContent 把胶囊压成纯文本
+    out = serializeChipNodes(chipChildren(node), out)
   }
   return out
 }
@@ -1333,6 +1349,10 @@ function makeChipInput(field) {
   host.setAttribute('spellcheck', 'false')
   host.chipInput = true
   host.savedRange = null
+  // 光标的**字符偏移**口径（与序列化文本同一套）。`savedRange` 存的是 DOM 指针，
+  // 一重渲染就指向已摘掉的节点；fx 按钮又会夺焦点触发 blur 重渲染，于是插入点丢失
+  // ——实测退化成「插到行首」。偏移在重排后仍然有效，所以以它为准。
+  host.caretRange = { start: 0, end: 0 }
   host.undoStack = []
   host.redoStack = []
   host.lastEditValue = field.valueText
@@ -1343,7 +1363,11 @@ function makeChipInput(field) {
       return readChipValue(host)
     },
     set(next) {
-      renderChipValue(host, next == null ? '' : next)
+      const text = next == null ? '' : String(next)
+      renderChipValue(host, text)
+      // 外部整格设值：旧光标位置没有意义，收回末尾（再由 restoreChip 按快照改）
+      host.savedRange = null
+      host.caretRange = { start: text.length, end: text.length }
     },
   })
   host.value = field.valueText
@@ -1351,18 +1375,24 @@ function makeChipInput(field) {
   // ---- 编辑交互（M127 补回：50a1705 的 blur 被误删，且退格/粘贴/选中从没做过）----
 
   // 失焦归一化：手打的 `{{x}}` 变成胶囊。打字期间不动 DOM（会断中文输入法）。
+  // ★ 重渲染会换掉全部节点，旧 Range 随之作废——所以先记字符偏移，重排后按偏移重建，
+  //   否则「点 fx 插入」会插到行首（重排后 Selection 常被压成 host 的 offset 0）。
   host.addEventListener('blur', () => {
     const text = readChipValue(host)
     // 有 `{{` 才需要重渲染；纯文本不动（避免无谓的光标跳动）
-    if (REF_TEST_RE.test(text)) {
-      renderChipValue(host, text)
-      refreshDirty()
-    }
+    if (!REF_TEST_RE.test(text)) return
+    const caret = host.caretRange || { start: text.length, end: text.length }
+    renderChipValue(host, text)
+    host.caretRange = caret
+    host.savedRange = chipRangeFromOffsets(host, caret.start, caret.end)
+    refreshDirty()
   })
 
   host.addEventListener('mouseup', () => rememberChipRange(host))
   host.addEventListener('keyup', () => rememberChipRange(host))
   host.addEventListener('focus', () => rememberChipRange(host))
+  // 输入法拼字不发 keyup（composition 期间 keydown 也给 229），DOM 改完再记一次
+  host.addEventListener('input', () => rememberChipRange(host))
 
   host.addEventListener('beforeinput', (event) => {
     if (event.inputType === 'historyUndo') {
@@ -1529,6 +1559,10 @@ function rememberChipRange(host) {
   const range = selection.getRangeAt(0)
   if (range && host.contains(range.startContainer) && host.contains(range.endContainer)) {
     host.savedRange = range.cloneRange()
+    // 同时记偏移：`savedRange` 只在这一版 DOM 里有效，偏移能活过重渲染
+    const start = chipOffset(host, range.startContainer, range.startOffset)
+    const end = range.collapsed ? start : chipOffset(host, range.endContainer, range.endOffset)
+    host.caretRange = { start, end }
   }
 }
 
@@ -1540,56 +1574,91 @@ function chipOffset(host, node, offset) {
   return readChipValue({ childNodes: range.cloneContents().childNodes }).length
 }
 
+/**
+ * 字符偏移 → DOM Range。偏移口径与 `readChipValue` 必须逐格对齐，否则胶囊/换行各算
+ * 几格一旦有分歧，插入点就整体漂移。
+ *
+ * ★ 不能只按「文本节点长度」累加：胶囊占的是 `{{ref}}` 那么长、`<br>` 与块级容器各
+ *   占一格换行。这里把 DOM 走一遍，产出与序列化同序的 atom 列表（每个 atom 记它在
+ *   序列化文本里的区间），再按区间落到具体的 node/offset 上。
+ */
+function chipAtoms(nodes, state, out) {
+  for (const node of nodes || []) {
+    if (node.nodeType === 3) {
+      const value = node.nodeValue || ''
+      out.push({ kind: 'text', node, start: state.len, end: state.len + value.length })
+      state.len += value.length
+      if (value) state.lastChar = value.slice(-1)
+      continue
+    }
+    if (node.classList && node.classList.contains('varChip')) {
+      const size = readChipValue({ childNodes: [node] }).length
+      out.push({ kind: 'chip', node, start: state.len, end: state.len + size })
+      state.len += size
+      state.lastChar = '}'
+      continue
+    }
+    if (node.tagName === 'BR') {
+      out.push({ kind: 'br', node, start: state.len, end: state.len + 1 })
+      state.len += 1
+      state.lastChar = '\n'
+      continue
+    }
+    if (node.tagName === 'DIV' || node.tagName === 'P') {
+      // 块首那一格换行是**虚拟**的：它不属于任何 <br>，落到容器本身
+      if (state.len > 0 && state.lastChar !== '\n') {
+        out.push({ kind: 'br', synth: true, node, start: state.len, end: state.len + 1 })
+        state.len += 1
+        state.lastChar = '\n'
+      }
+      chipAtoms(chipChildren(node), state, out)
+      continue
+    }
+    chipAtoms(chipChildren(node), state, out)
+  }
+  return out
+}
+
 function chipRangeFromOffsets(host, start, end = start) {
   const range = document.createRange()
-  let passed = 0
-  let startSet = false
-  const visit = (node) => {
-    const length = node.nodeType === 3 ? node.nodeValue.length : 0
-    if (node.nodeType === 3) {
-      if (!startSet && passed + length >= start) {
-        range.setStart(node, start - passed)
-        startSet = true
+  const atoms = chipAtoms(host.childNodes, { len: 0, lastChar: '' }, [])
+  const place = (offset, isStart) => {
+    const setBefore = isStart ? 'setStartBefore' : 'setEndBefore'
+    const setAfter = isStart ? 'setStartAfter' : 'setEndAfter'
+    for (const atom of atoms) {
+      if (offset > atom.end) continue
+      if (atom.kind === 'text') {
+        range[isStart ? 'setStart' : 'setEnd'](atom.node, Math.max(0, offset - atom.start))
+        return
       }
-      if (passed + length >= end) {
-        range.setEnd(node, end - passed)
-        return true
+      if (atom.kind === 'chip') {
+        if (offset <= atom.start) range[setBefore](atom.node)
+        else range[setAfter](atom.node)
+        return
       }
-      passed += length
-    } else if (node.classList && node.classList.contains('varChip')) {
-      const size = readChipValue({ childNodes: [node] }).length
-      if (!startSet && start <= passed) {
-        range.setStartBefore(node)
-        startSet = true
+      // br / 虚拟换行：offset 落在它前面就贴近它；悬在虚拟换行之后要往下钻到块内容里
+      if (offset <= atom.start) {
+        range[setBefore](atom.node)
+        return
       }
-      if (end <= passed) {
-        range.setEndBefore(node)
-        return true
-      }
-      passed += size
-    } else {
-      for (const child of Array.from(node.childNodes || [])) {
-        if (visit(child)) return true
-      }
+      if (atom.synth) continue
+      range[setAfter](atom.node)
+      return
     }
-    return false
+    range[isStart ? 'setStart' : 'setEnd'](host, host.childNodes.length)
   }
-  for (const child of Array.from(host.childNodes || [])) {
-    if (visit(child)) break
-  }
-  if (!startSet) range.setStart(host, host.childNodes.length)
-  if (passed < end) range.setEnd(host, host.childNodes.length)
+  place(Math.max(0, start), true)
+  place(Math.max(start, end), false)
   return range
 }
 
 function snapshotChip(host) {
-  let start = host.value.length
-  let end = start
-  if (host.savedRange) {
-    start = chipOffset(host, host.savedRange.startContainer, host.savedRange.startOffset)
-    end = chipOffset(host, host.savedRange.endContainer, host.savedRange.endOffset)
-  }
-  return { text: readChipValue(host), start, end }
+  // 偏移优先：savedRange 只对「当前这版 DOM」有效，快照要活到重渲染之后
+  const caret = host.caretRange
+  const text = readChipValue(host)
+  const start = caret ? Math.min(caret.start, text.length) : text.length
+  const end = caret ? Math.min(Math.max(caret.end, start), text.length) : text.length
+  return { text, start, end }
 }
 
 function pushChipUndo(host) {
@@ -1605,6 +1674,8 @@ function restoreChip(host, snap) {
   host.value = snap.text
   host.lastEditValue = snap.text
   host.savedRange = null
+  host.caretRange = { start: snap.start, end: snap.end }
+  if (typeof host.focus === 'function') host.focus()
   if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
     const selection = window.getSelection()
     const range = chipRangeFromOffsets(host, snap.start, snap.end)
@@ -1613,7 +1684,6 @@ function restoreChip(host, snap) {
     host.savedRange = range
   }
   refreshDirty()
-  if (typeof host.focus === 'function') host.focus()
 }
 
 function undoChip(host) {
@@ -1648,12 +1718,18 @@ function insertChipAtCaret(host, snippet) {
     return
   }
   let range = null
-  // fx 按钮会夺走焦点/选区：优先用输入框失去焦点前保存的 Range。
-  if (host.savedRange && host.contains(host.savedRange.startContainer)) {
+  // ★ 首选「字符偏移」：fx 按钮会夺走焦点，blur 之后还要重渲染一遍（DOM 全换），
+  //   存 Range 等于存了一个指向旧 DOM 的指针；退化后的 Selection 又常在 host 的
+  //   offset 0 上，于是「插入变量」插到了行首。
+  if (host.caretRange) {
+    const caret = chipRangeFromOffsets(host, host.caretRange.start, host.caretRange.end)
+    // 偏移可能大于当前内容（外部改过值）：落到末尾而不是抛错
+    range = caret
+  } else if (host.savedRange && host.contains(host.savedRange.startContainer)) {
     range = host.savedRange
   } else if (selection.rangeCount > 0) {
     const candidate = selection.getRangeAt(0)
-    if (candidate && host.contains(candidate.startContainer)) range = candidate
+    if (candidate && host.contains(candidate.startContainer) && candidate.startContainer !== host) range = candidate
   }
   if (!range) {
     range = document.createRange()
@@ -1666,13 +1742,17 @@ function insertChipAtCaret(host, snippet) {
   if (node.parentNode) node.parentNode.insertBefore(tail, node.nextSibling)
   range.setStartAfter(node)
   range.collapse(true)
+  // ★ 先拿焦点再落选区：反过来的话，focus() 可能把刚设好的光标压回开头
+  //   （这也是「插到最前面」的一种来源）
+  if (typeof host.focus === 'function') host.focus()
   if (selection) {
     selection.removeAllRanges()
     selection.addRange(range)
   }
   host.savedRange = range.cloneRange()
   host.lastEditValue = readChipValue(host)
-  if (typeof host.focus === 'function') host.focus()
+  // 插入后把偏移同步到新光标处（下一次插入接着往后走，而不是回到原位）
+  rememberChipRange(host)
 }
 
 /** 在光标处插入变量：Py 模式插裸引用，其余一律插成胶囊 `{{ref}}`（不再切任何模式）。 */
@@ -1750,47 +1830,32 @@ async function openScopeMenu(anchor, field, control) {
       row.append(mk('span', 'scopeType', scopeTypeLabel(item.type)))
       row.title = inPy ? `插入变量 ${item.ref}` : '插入 {{' + item.ref + '}}'
       row.addEventListener('click', () => {
-        if (numeric && objectOnly) return // 只能点展开箭头，不插对象本身
-        if (!compatible) return // 数字区域里非数字项置灰，仍允许展开看子节点
+        if (numeric && objectOnly) return // 对象本身不能塞进数字参数，只能用它的数字方法
+        if (!compatible) return // 数字区域里非数字项置灰（子项仍可点）
         insertTag(control, item.ref)
         closeScopeMenu()
         refreshDirty()
       })
       menu.append(row)
-      // 影刀 fx：对象变量展开属性/方法。方法来自后端类型声明，前端不反射或猜名字。
-      if (item.children && item.children.length) {
-        const children = mk('div', 'scopeChildren')
-        children.hidden = true
-        const toggle = mk('button', 'scopeExpand', '▸')
-        toggle.type = 'button'
-        toggle.title = `展开${item.name}的方法`
-        toggle.setAttribute('aria-label', `展开${item.name}的方法`)
-        toggle.setAttribute('aria-expanded', 'false')
-        row.append(toggle)
-        toggle.addEventListener('click', (event) => {
-          event.stopPropagation()
-          children.hidden = !children.hidden
-          toggle.textContent = children.hidden ? '▸' : '▾'
-          toggle.setAttribute('aria-expanded', String(!children.hidden))
+      // ★ 树**平铺**：属性/方法直接缩进挂在变量下面，不再点一下才展开。
+      //   层级只有两层（变量 → 方法），一展开反而要多点一次才知道里面有什么；
+      //   方法来自后端类型声明，前端不反射或猜名字。
+      for (const child of item.children || []) {
+        const childCompatible = !numeric || child.returns === 'number'
+        const childRow = mk('button', 'scopeItem scopeMethod' + (!childCompatible ? ' scopeDisabled' : ''))
+        childRow.type = 'button'
+        childRow.setAttribute('role', 'option')
+        childRow.setAttribute('aria-disabled', String(!childCompatible))
+        childRow.append(mk('span', 'scopeName', child.name))
+        childRow.append(mk('span', 'scopeType', scopeTypeLabel(child.returns)))
+        childRow.title = inPy ? `插入 ${child.ref}` : '插入 {{' + child.ref + '}}'
+        childRow.addEventListener('click', () => {
+          if (!childCompatible) return
+          insertTag(control, child.ref)
+          closeScopeMenu()
+          refreshDirty()
         })
-        for (const child of item.children) {
-          const childCompatible = !numeric || child.returns === 'number'
-          const childRow = mk('button', 'scopeItem scopeMethod' + (!childCompatible ? ' scopeDisabled' : ''))
-          childRow.type = 'button'
-          childRow.setAttribute('role', 'option')
-          childRow.setAttribute('aria-disabled', String(!childCompatible))
-          childRow.append(mk('span', 'scopeName', child.name))
-          childRow.append(mk('span', 'scopeType', scopeTypeLabel(child.returns)))
-          childRow.title = inPy ? `插入 ${child.ref}` : '插入 {{' + child.ref + '}}'
-          childRow.addEventListener('click', () => {
-            if (!childCompatible) return
-            insertTag(control, child.ref)
-            closeScopeMenu()
-            refreshDirty()
-          })
-          children.append(childRow)
-        }
-        menu.append(children)
+        menu.append(childRow)
       }
     }
   }

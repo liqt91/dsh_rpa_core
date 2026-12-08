@@ -513,17 +513,13 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   font: 11.5px/1.5 Consolas, "Microsoft YaHei", monospace; cursor: pointer;
 }
 .scopeItem:hover { background: var(--sunken); }
-.scopeExpand {
-  flex: 0 0 14px; padding: 0; border: none; background: none; color: var(--faint);
-  font: 11px/1.5 Consolas, monospace; cursor: pointer;
-}
-.scopeChildren { padding-left: 12px; }
-.scopeMethod { color: var(--tag-var); }
+/* 变量树是平铺的（见 openScopeMenu）：方法缩进一层直接列在变量下面，没有展开箭头 */
+.scopeMethod { padding-left: 18px; color: var(--tag-var); }
+.scopeMethod::before { content: '└'; color: var(--faint); }
 .scopeName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scopeType { flex: 0 0 auto; margin-left: auto; color: var(--faint); font-size: 10px; }
 .scopeDisabled { color: var(--faint); cursor: default; opacity: .52; }
 .scopeDisabled:hover { background: none; }
-.scopeDisabled .scopeExpand { opacity: 1; cursor: pointer; }
 .scopeOrigin { color: var(--faint); font-size: 10.5px; }
 .scopeEmpty {
   padding: 6px 8px; max-width: 240px;

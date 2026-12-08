@@ -60,7 +60,6 @@ class El {
     this.attrs = {}
     this.handlers = {}
     this.className = ''
-    this.textContent = ''
     this.value = ''
     this.disabled = false
     this.parentNode = null
@@ -81,6 +80,22 @@ class El {
         else this.classList.remove(c)
       },
     }
+    // ★ textContent 必须与真实 DOM 同形：赋值 = 换成一个**文本子节点**，读取 = 拼接
+    //   子节点文本。原来它只是个普通属性，于是「div.textContent = 'x{{y}}'」在真机里
+    //   有文本节点、在替身里没有子节点——递归序列化那条分支永远走不到（假绿）。
+    Object.defineProperty(this, 'textContent', {
+      configurable: true,
+      get() {
+        return this.children
+          .map((child) => (child.nodeType === 3 ? child.nodeValue || '' : child.textContent || ''))
+          .join('')
+      },
+      set(value) {
+        this.children = []
+        const text = value == null ? '' : String(value)
+        if (text) this.append({ nodeType: 3, nodeValue: text, parentNode: null })
+      },
+    })
   }
   append(...nodes) {
     for (const node of nodes) {
@@ -462,25 +477,28 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 {{ref}} 插进光标�
   assert(!run('exprModes["msg"]'), `插入变量写了表达式模式：${run('exprModes["msg"]')}`)
 })
 
-checkAsync('行为层：对象 fx 展开只读方法，选中后插入方法胶囊', async () => {
+checkAsync('行为层：对象方法平铺在变量下面，点一次就插入方法胶囊', async () => {
   const form = primeForm({ ...FIELD, value: '', valueText: '', set: false })
   form.querySelector('.exprBtn.fx').dispatch('click')
   await tick()
   const menu = form.querySelector('.scopeMenu')
   const control = form.querySelector('[data-key="msg"]')
-  const webpageRow = Array.from(menu.querySelectorAll('.scopeItem')).find((node) =>
-    node.querySelector('.scopeName')?.textContent === 'webpage',
+  const rows = Array.from(menu.querySelectorAll('.scopeItem'))
+  const webpageRow = rows.find((node) => node.querySelector('.scopeName')?.textContent === 'webpage')
+  assert(webpageRow, '菜单里没有 webpage 变量')
+  assert(!webpageRow.querySelector('.scopeExpand'), '对象变量还留着展开按钮（方法应平铺）')
+  // 平铺：方法行与变量行是同层兄弟（menu.children 里直接列着），层级只靠 .scopeMethod 缩进
+  assert(!menu.querySelector('.scopeChildren'), '方法还被包在折叠容器里（应平铺）')
+  const methods = rows.filter((node) => node.classList.contains('scopeMethod'))
+  const flat = Array.from(menu.children).filter((node) => node.classList && node.classList.contains('scopeMethod'))
+  assert(methods.length > 0, '对象方法没有平铺出来')
+  assert(flat.length === methods.length, `方法行不是菜单的同层兄弟（${flat.length}/${methods.length}）`)
+  assert(
+    methods.some((node) => (node.title || '').includes('webpage.get_url()')),
+    'webpage.get_url() 没平铺在菜单里',
   )
-  const toggle = webpageRow.querySelector('.scopeExpand')
-  assert(toggle, '对象变量没有展开入口')
-  const children = Array.from(menu.querySelectorAll('.scopeChildren')).find((node) =>
-    Array.from(node.querySelectorAll('.scopeMethod')).some((child) => child.title.includes('webpage.get_url()')),
-  )
-  assert(children.hidden === true, '对象方法默认应折叠')
-  toggle.dispatch('click')
-  assert(children.hidden === false, '展开按钮没有显示方法')
-  assert(control.value === '', '点展开不该插入变量')
-  const method = children.querySelector('.scopeMethod')
+  assert(control.value === '', '弹出菜单不该插入任何东西')
+  const method = methods.find((node) => (node.title || '').includes('webpage.get_url()'))
   assert(method.querySelector('.scopeName').textContent === '该网页的地址', '方法中文名不对')
   method.dispatch('click')
   assert(control.value === '{{webpage.get_url()}}', `方法胶囊落值不对：${control.value}`)
@@ -1192,12 +1210,14 @@ checkAsync('变量树：数字字段保留普通变量，非数字项置灰并�
   assert(stringItem.classList.contains('scopeDisabled'), 'string 在数字字段里没置灰')
   stringItem.dispatch('click')
   assert(form.querySelector('[data-key="msg"]').value === '', '置灰变量仍被插入')
-  const expand = stringItem.querySelector('.scopeExpand')
-  assert(expand, '置灰的字符串变量没有展开按钮——用户看不到它的 number 派生值')
-  expand.dispatch('click')
+  // 平铺：方法行本来就在菜单里，不再有展开按钮（数字字段仍能直接点它的 number 方法）
+  assert(!stringItem.querySelector('.scopeExpand'), '还留着展开按钮（方法应平铺）')
   const methodRows = Array.from(menu.querySelectorAll('.scopeMethod'))
+  assert(
+    methodRows.some((row) => (row.title || '').includes('alpha.len()')),
+    '字符串变量没有平铺出 len 方法行',
+  )
   const lenRow = methodRows.find((row) => (row.title || '').includes('alpha.len()'))
-  assert(lenRow, '字符串变量没有 len 方法行')
   assert(
     !methodRows.some((row) => /alpha\.get_(url|title)/.test(row.title || '')),
     '字符串变量挂上了网页对象的方法（编译能过，运行期把会话 ID 当 URL）',
@@ -1446,6 +1466,36 @@ check('胶囊序列化：多行字段的 <div> 与 <br> 都归一成换行', () 
     })()`,
   )
   assert(text === '第一行\n第二行\n第三行{{x}}', `多行序列化不对：${JSON.stringify(text)}`)
+})
+
+check('胶囊序列化：块级容器里的胶囊仍是 {{…}}，不退化成纯文本', () => {
+  // 2026-12-08 真机回归：粘贴出来的胶囊落在 <div> 里（Chromium 粘贴/回车都会包块），
+  // 失焦时按 `textContent` 读回只剩胶囊的显示字 ⇒ 引用被悄悄改成纯文本。
+  const text = run(`(() => {
+    const h = document.createElement('div')
+    const d = document.createElement('div')
+    d.append(document.createTextNode('前'), makeChip('webpage.get_url()'), document.createTextNode('后'))
+    h.append(d)
+    return readChipValue(h)
+  })()`)
+  assert(text === '前{{webpage.get_url()}}后', `块内胶囊丢了引用：${JSON.stringify(text)}`)
+})
+
+check('胶囊偏移：atom 表与序列化逐格对齐（文本/胶囊/换行/块）', () => {
+  // `chipRangeFromOffsets` 靠这张表把字符偏移落回 DOM。只要它与 readChipValue 的
+  // 口径有一格分歧，插入点就会整体漂一位（实测表现是插到行首/末尾）。
+  const [text, atoms] = run(`(() => {
+    const h = document.createElement('div')
+    const d = document.createElement('div')
+    d.append(document.createTextNode('行二'))
+    h.append(document.createTextNode('ab'), makeChip('x.y'), document.createElement('br'), d)
+    const atoms = chipAtoms(h.children, { len: 0, lastChar: '' }, [])
+    return [readChipValue(h), atoms.map((a) => [a.kind, a.start, a.end])]
+  })()`)
+  assert(text === 'ab{{x.y}}\n行二', `序列化基准不对：${JSON.stringify(text)}`)
+  const last = atoms[atoms.length - 1]
+  assert(last[2] === text.length, `atom 表长度 ${last[2]} 与序列化长度 ${text.length} 不一致`)
+  assert(atoms[1][0] === 'chip' && atoms[1][2] - atoms[1][1] === '{{x.y}}'.length, '胶囊在图里占的格数不是 {{ref}} 的长度')
 })
 
 check('胶囊往返：多行含 {{}} 的值渲染后再读回，一字节不少', () => {
