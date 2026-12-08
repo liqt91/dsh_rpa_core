@@ -967,8 +967,13 @@ class Orchestrator:
         #   声明在 manifest 里意味着「这个参数能同时写变量和文本」，与是谁填的无关。
         properties = dict((manifest.input_schema or {}).get("properties") or {})
         mixed_keys = {key for key in plain_inputs if (properties.get(key) or {}).get("x-fx")}
+        code_keys = {
+            key
+            for key in plain_inputs
+            if (properties.get(key) or {}).get("x-code") == "javascript"
+        }
         try:
-            command_inputs = resolve_inputs(plain_inputs, mixed_keys, scopes)
+            command_inputs = resolve_inputs(plain_inputs, mixed_keys, scopes, code_keys)
         except ResolverReferenceError as exc:
             raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc), details=context) from exc
         if mixed_keys:

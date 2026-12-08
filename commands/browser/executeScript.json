@@ -38,8 +38,9 @@
         "type": "string",
         "minLength": 1,
         "x-multiline": true,
-        "description": "要执行的 JavaScript 代码（支持 return 返回结果）",
-        "x-fx": true
+        "description": "要执行的 JavaScript 代码（支持 return 返回结果）；{{变量}} 会替换为带引号的字符串或 JSON 字面量。网页对象得到的是会话 ID，不是 DOM 对象",
+        "x-fx": true,
+        "x-code": "javascript"
       },
       "args": {
         "type": "array",

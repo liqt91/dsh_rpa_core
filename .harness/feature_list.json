@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "js-script-reference-literal",
+      "title": "执行 JS 脚本中的 {{变量}} 按 JavaScript/JSON 字面量解析，字符串自动带引号；网页对象在 JS 中得到会话 ID，不冒充 DOM 对象",
+      "passes": true
+    },
+    {
       "id": "brace-ref-syntax",
       "title": "引用语法统一成 {{变量}} 并取消 fx 态（M127）：手打的 ${x} 与 a[title] 退化成纯文本，只有插入的胶囊才是引用；混排能力改由 manifest 的 x-fx 派生，非 x-fx 字段与表达式位出现混排都是编译错",
       "passes": true

@@ -19,6 +19,7 @@ __all__ = [
     "resolve",
     "resolve_inputs",
     "resolve_mixed",
+    "resolve_js",
 ]
 
 
@@ -111,20 +112,43 @@ def resolve_mixed(value: Any, scopes: dict[str, Any]) -> Any:
     return value
 
 
+def resolve_js(value: Any, scopes: dict[str, Any]) -> Any:
+    """解析 JavaScript 代码字段：``{{path}}`` 替换为**字面量表达式**，不是裸文本。
+
+    字符串必须带引号，数字/布尔/null 与列表/对象按 JSON 写入。网页对象的引用在这里
+    得到的是会话 ID（例如 ``console.log("uuid")``），不是浏览器里的 DOM 对象。
+    本函数不执行代码；脚本仍在扩展的受限入口里运行。
+    """
+    if isinstance(value, str):
+        return INLINE_REFERENCE_RE.sub(
+            lambda found: json.dumps(_lookup(found.group(1), scopes), ensure_ascii=False),
+            value,
+        )
+    if isinstance(value, list):
+        return [resolve_js(item, scopes) for item in value]
+    if isinstance(value, dict):
+        return {key: resolve_js(item, scopes) for key, item in value.items()}
+    return value
+
+
 def resolve_inputs(
     inputs: dict[str, Any],
     mixed_keys: set[str] | frozenset[str] | None,
     scopes: dict[str, Any],
+    code_keys: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
-    """按字段能力解析节点参数：``mixed_keys`` 里的字段允许混排，其余只认整串引用。
+    """按字段声明解析参数：普通字段认整串，x-fx 混排，代码字段写 JS 字面量。
 
-    ``mixed_keys`` 由**调用方**从 manifest 的 ``x-fx`` 派生（见 orchestrator）——
-    运行期不再有「fx 状态」这一层：能力写在命令声明里，不在节点数据里。
+    ``mixed_keys`` 由调用方从 manifest 的 ``x-fx`` 派生；``code_keys`` 从 ``x-code``
+    派生。运行期不再有「fx 状态」这一层：能力写在命令声明里，不在节点数据里。
     """
     mixed = mixed_keys or set()
+    code = code_keys or set()
     resolved: dict[str, Any] = {}
     for key, value in inputs.items():
-        if key in mixed:
+        if key in code:
+            resolved[key] = resolve_js(value, scopes)
+        elif key in mixed:
             resolved[key] = resolve_mixed(value, scopes)
         else:
             resolved[key] = resolve(value, scopes)

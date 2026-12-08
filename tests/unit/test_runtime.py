@@ -1,11 +1,11 @@
 import asyncio
 import json
 
-from rpa_core.catalog import load_catalog
+from rpa_core.catalog import CommandCatalog, load_catalog
 from rpa_core.compiler import WorkflowCompiler
 from rpa_core.executors import ExecutorRegistry
 from rpa_core.executors.base import CommandExecutor
-from rpa_core.model.command import CommandResult
+from rpa_core.model.command import CommandResult, EffectKind, EffectRecord
 from rpa_core.model.workflow import Workflow
 from rpa_core.runtime import Orchestrator
 
@@ -165,6 +165,74 @@ def test_orchestrator_resolves_output_name_subfield_reference(tmp_path):
     assert consumer_events, "consumer stepCompleted event missing"
     # EchoExecutor 返回 consumer 收到的 ref（={{web}} 别名解析值）
     assert consumer_events[-1]["payload"]["outputs"]["value"] == "sess-abc"
+
+
+def test_javascript_reference_reaches_executor_as_literal(tmp_path):
+    """真实编排链：manifest 的 x-code 声明必须让执行器收到合法 JS 字面量。"""
+    catalog = load_catalog("commands")
+    # 加一个流程内用的纯数据命令；它仍走共享 EchoExecutor，不替换浏览器命令的真实声明。
+    produce = _manifest("data.produce", {
+        "type": "object",
+        "properties": {"sessionId": {"type": "string"}},
+    })
+    (tmp_path / "produce.json").write_text(json.dumps(produce), encoding="utf-8")
+    base_catalog = load_catalog("commands")
+    catalog = CommandCatalog(
+        {**base_catalog, "data.produce": load_catalog(tmp_path)["data.produce"]},
+        base_catalog.digest,
+    )
+    manifest = catalog["browser.executeScript"]
+    script_schema = manifest.input_schema["properties"]["script"]
+    assert script_schema["x-code"] == "javascript"
+
+    class ScriptEchoExecutor(CommandExecutor):
+        seen: list[str] = []
+
+        async def execute(self, invocation, cancellation):
+            self.seen.append(invocation.inputs["script"])
+            return CommandResult.success(
+                outputs={"result": "ok", "sessionId": "07be-abc"},
+                effects=[EffectRecord.committed(
+                    invocation, kind=EffectKind.UNSAFE_WRITE, resource="browser.session:script"
+                )],
+            )
+
+    raw = {
+        "id": "js-reference-test",
+        "name": "js-reference-test",
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "producer",
+                    "command": "data.produce",
+                    "output_aliases": {"sessionId": "webpage"},
+                    "with": {"sessionId": "07be-abc"},
+                },
+                {
+                    "type": "action",
+                    "id": "consumer",
+                    "command": "browser.executeScript",
+                    "with": {"script": "console.log(123)\nconsole.log({{webpage}})"},
+                },
+            ],
+        },
+    }
+    plan = WorkflowCompiler(catalog).compile(Workflow.model_validate(raw), {"browser.control"})
+
+    async def run():
+        runner = Orchestrator(
+            catalog,
+            ExecutorRegistry({"echo": EchoExecutor(), "browser.playwright": ScriptEchoExecutor()}),
+            tmp_path / "runs",
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "succeeded", result.error
+    assert ScriptEchoExecutor.seen == ['console.log(123)\nconsole.log("07be-abc")']
 
 
 def test_orchestrator_var_write_reassignment(tmp_path):

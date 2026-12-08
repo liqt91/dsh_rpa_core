@@ -6,6 +6,7 @@ from rpa_core.runtime.resolver import (
     evaluate,
     resolve,
     resolve_inputs,
+    resolve_js,
     resolve_mixed,
 )
 
@@ -154,14 +155,34 @@ def test_numeric_prefixed_name_is_not_an_identifier():
     assert resolve_mixed("值={{1变量}}", scopes) == "值={{1变量}}"
 
 
+def test_js_reference_is_a_literal_not_bare_text():
+    """代码字段里的引用要能被 JavaScript 直接解析；网页对象在本实现里是会话 ID。"""
+    scopes = {
+        "variables": {
+            "webpage": "07be-abc",
+            "rows": [{"名称": "中文", "n": 2}],
+        }
+    }
+    assert resolve_js("console.log({{webpage}})", scopes) == 'console.log("07be-abc")'
+    assert resolve_js("return {{rows}}", scopes) == 'return [{"名称": "中文", "n": 2}]'
+    # 普通混排字段保持原口径，不因为新增代码语义而带引号。
+    assert resolve_mixed("值={{webpage}}", scopes) == "值=07be-abc"
+
+
 def test_resolve_inputs_dispatches_by_declared_capability():
     """混排能力来自命令声明（x-fx），不是节点里的模式：同一份值，两种解析结果。"""
-    inputs = {"msg": "x{{inputs.keyword}}y", "url": "{{inputs.keyword}}"}
-    assert resolve_inputs(inputs, {"msg"}, MIXED_SCOPES) == {
+    inputs = {
+        "msg": "x{{inputs.keyword}}y",
+        "url": "{{inputs.keyword}}",
+        "script": "console.log({{inputs.keyword}})",
+    }
+    assert resolve_inputs(inputs, {"msg"}, MIXED_SCOPES, {"script"}) == {
         "msg": "x新闻y",
         "url": "新闻",
+        "script": 'console.log("新闻")',
     }
     assert resolve_inputs(inputs, None, MIXED_SCOPES) == {
         "msg": "x{{inputs.keyword}}y",
         "url": "新闻",
+        "script": "console.log({{inputs.keyword}})",
     }
