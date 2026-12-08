@@ -135,9 +135,20 @@ class El {
     this.handlers[type] = (this.handlers[type] || []).filter((f) => f !== fn)
   }
   dispatch(type) {
-    for (const fn of this.handlers[type] || []) {
-      fn({ target: this, preventDefault() {}, stopPropagation() {} })
+    // 按 DOM 口径：同一个事件对象依次交给监听器，监听器能 preventDefault。
+    // 早先每个监听器各收一个新对象，`defaultPrevented` 无处可读——「按 fx 不夺焦点」
+    // 这类契约就只能靠源码字符串判断（假判据）。
+    const event = {
+      type,
+      target: this,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+      stopPropagation() {},
     }
+    for (const fn of this.handlers[type] || []) fn(event)
+    return event
   }
   focus() { this.focused = true }
   select() {}
@@ -165,7 +176,10 @@ class El {
   }
   contains(node) {
     if (node === this) return true
-    return this.children.some((child) => child.contains && child.contains(node))
+    // 文本节点也要算「在里面」：真实 DOM 的 contains 对 Text 返回 true，而
+    // `rememberChipRange` 正是拿光标所在的文本节点去问的——这里若只认元素，
+    // 「失焦时别覆盖光标」那条判据会恒绿（压根进不了记录分支）。
+    return this.children.some((child) => child === node || (child.contains && child.contains(node)))
   }
 }
 /** 最小 Range：只实现 `chipRangeFromOffsets` 用到的那几个落点方法。
@@ -201,6 +215,53 @@ class MiniRange {
   }
   setEndAfter(node) {
     this.setEnd(node.parentNode, this.indexOf(node) + 1)
+  }
+  /** 折叠判定：真 DOM 是属性，`chipOffset` 的两个调用点都读它。 */
+  get collapsed() {
+    return this.startContainer === this.endContainer && this.startOffset === this.endOffset
+  }
+  cloneRange() {
+    const copy = new MiniRange()
+    copy.startContainer = this.startContainer
+    copy.startOffset = this.startOffset
+    copy.endContainer = this.endContainer
+    copy.endOffset = this.endOffset
+    return copy
+  }
+  selectNodeContents(node) {
+    this.startContainer = node
+    this.startOffset = 0
+    this.endContainer = node
+    this.endOffset = (node.childNodes || node.children || []).length
+  }
+  /** 只服务 `chipOffset`：范围起点恒是 `selectNodeContents(host)`，所以按文档序往下走、
+   * 在 end 边界处截断，产出与 DocumentFragment 同形（读 `childNodes`）的结果。
+   * 不做跨层节点合并——那层能力本判据用不到，写了也只会多一个会撒谎的替身。 */
+  cloneContents() {
+    const out = []
+    const take = (node) => {
+      if (node === this.endContainer) {
+        if (node.nodeType === 3) {
+          const text = (node.nodeValue || '').slice(0, this.endOffset)
+          if (text) out.push({ nodeType: 3, nodeValue: text })
+        } else {
+          out.push(...(node.childNodes || node.children || []).slice(0, this.endOffset))
+        }
+        return true
+      }
+      if (node.nodeType === 3) {
+        out.push(node)
+        return false
+      }
+      for (const kid of node.childNodes || node.children || []) {
+        if (take(kid)) return true
+      }
+      return false
+    }
+    for (const kid of this.startContainer.childNodes || this.startContainer.children || []) {
+      if (take(kid)) break
+    }
+    return { nodeType: 11, childNodes: out }
   }
 }
 
@@ -253,6 +314,9 @@ const doc = {
   activeElement: null,
 }
 const winHandlers = {}
+// 文档选区：null = 没有选区（绝大多数用例不关心）。用例要用时自己塞一个假选区进来，
+// 这样「失焦时别照抄文档选区」这条能真跑，而不是只靠源码字符串。
+const shim = { selection: null }
 const sandbox = {
   document: doc,
   ppx: {
@@ -308,11 +372,13 @@ const sandbox = {
     confirm: () => true,
     innerWidth: 1280,
     innerHeight: 800,
+    getSelection: () => shim.selection,
     addEventListener(type, fn) { (winHandlers[type] ||= []).push(fn) },
     removeEventListener(type, fn) {
       winHandlers[type] = (winHandlers[type] || []).filter((f) => f !== fn)
     },
   },
+  __shim: shim,
   CSS: { escape: (s) => s },
   URL,
   Date,
@@ -1572,6 +1638,71 @@ check('胶囊偏移：字符偏移按 atom 表落回具体的 DOM 节点/位置'
   } finally {
     doc.createRange = saved
   }
+})
+
+check('胶囊光标：输入框失焦后不许照抄文档选区（「插到行首」的真正来源）', () => {
+  // 2026-12-08 真机第二次复现：光标放中间 → 点 fx → 选变量，胶囊还是落在行首。
+  // 根因不在「没存光标」，而在**存完又被盖掉**：点 fx 让 contenteditable 失焦，
+  // Chromium 此时把文档选区收回到宿主开头（offset 0），而控件在 `selectionchange`
+  // 和 `insertTag` 里都会再记一次——照抄这份退化选区，光标就被钉在 0 上了。
+  const savedCreate = doc.createRange
+  const savedActive = doc.activeElement
+  const savedSelection = shim.selection
+  doc.createRange = () => new MiniRange()
+  try {
+    const host = run(`(() => {
+      const h = document.createElement('div')
+      h.chipInput = true
+      h.append(document.createTextNode('abcdef'))
+      return h
+    })()`)
+    ctx.__host = host
+    const text = host.children[0]
+    const caretAt = (offset) => {
+      const range = new MiniRange()
+      range.setStart(text, offset)
+      range.setEnd(text, offset)
+      shim.selection = { rangeCount: 1, getRangeAt: () => range, removeAllRanges() {}, addRange() {} }
+    }
+
+    // ① 正例：输入框自己握着焦点 ⇒ 偏移照常记下来
+    doc.activeElement = host
+    caretAt(4)
+    host.caretRange = { start: 0, end: 0 }
+    run('rememberChipRange(__host)')
+    assert(host.caretRange.start === 4, `输入框有焦点时没记下光标：${host.caretRange.start}`)
+
+    // ② 反例：焦点已到 fx 按钮上，文档选区被收成 host 开头 ⇒ 不许覆盖
+    doc.activeElement = new El('button')
+    caretAt(0)
+    run('rememberChipRange(__host)')
+    assert(
+      host.caretRange.start === 4,
+      `失焦后的退化选区把光标盖成了行首（${host.caretRange.start}）——插入变量就会落在这里`,
+    )
+  } finally {
+    doc.createRange = savedCreate
+    doc.activeElement = savedActive
+    shim.selection = savedSelection
+    ctx.__host = undefined
+  }
+})
+
+checkAsync('胶囊光标：fx 按钮与菜单项按下不夺焦点（夺了输入框就丢光标）', async () => {
+  // 第二层：连「失焦」都别发生。按钮一旦默认拿到焦点，输入框就 blur、光标随之消失，
+  // 后面再怎么补也只是在猜位置。
+  const form = primeForm(FIELD)
+  const fxBtn = form.querySelector('.exprBtn.fx')
+  assert(fxBtn.dispatch('mousedown').defaultPrevented, '按下 fx 没拦 mousedown：输入框会先失焦')
+  assert(fxBtn.dispatch('click').defaultPrevented === false, 'click 不该被拦——菜单要靠它弹出来')
+  fxBtn.dispatch('click')
+  await tick()
+  const menu = form.querySelector('.scopeMenu')
+  const row = Array.from(menu.querySelectorAll('.scopeItem')).find((node) =>
+    node.querySelector('.scopeName')?.textContent === 'alpha',
+  )
+  assert(row, '菜单里没有 alpha 行')
+  assert(row.dispatch('mousedown').defaultPrevented, '点菜单项没拦 mousedown：插入前光标就被夺走了')
 })
 
 check('胶囊往返：多行含 {{}} 的值渲染后再读回，一字节不少', () => {

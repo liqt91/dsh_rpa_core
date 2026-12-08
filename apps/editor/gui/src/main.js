@@ -1554,6 +1554,12 @@ function makeChipInput(field) {
 
 function rememberChipRange(host) {
   if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return
+  // ★ 只认「输入框自己拿着焦点」时的选区。
+  //   点 fx / 点菜单项会让 contenteditable 失焦，而 Chromium 在编辑宿主失焦时会把
+  //   文档选区收回到宿主开头（offset 0）——此时 `selectionchange` 仍会把 anchorNode
+  //   报在宿主里，照抄下来就等于把光标钉在行首。这不是「没存光标」，是存完又被盖掉。
+  const active = typeof document !== 'undefined' ? document.activeElement : null
+  if (active && active !== host) return
   const selection = window.getSelection()
   if (!selection || !selection.rangeCount) return
   const range = selection.getRangeAt(0)
@@ -1829,6 +1835,8 @@ async function openScopeMenu(anchor, field, control) {
       row.append(mk('span', 'scopeName', item.name))
       row.append(mk('span', 'scopeType', scopeTypeLabel(item.type)))
       row.title = inPy ? `插入变量 ${item.ref}` : '插入 {{' + item.ref + '}}'
+      // 菜单项同样不夺焦点：点它的时候输入框还握着光标，插入点才准
+      row.addEventListener('mousedown', (event) => event.preventDefault())
       row.addEventListener('click', () => {
         if (numeric && objectOnly) return // 对象本身不能塞进数字参数，只能用它的数字方法
         if (!compatible) return // 数字区域里非数字项置灰（子项仍可点）
@@ -1849,6 +1857,7 @@ async function openScopeMenu(anchor, field, control) {
         childRow.append(mk('span', 'scopeName', child.name))
         childRow.append(mk('span', 'scopeType', scopeTypeLabel(child.returns)))
         childRow.title = inPy ? `插入 ${child.ref}` : '插入 {{' + child.ref + '}}'
+        childRow.addEventListener('mousedown', (event) => event.preventDefault())
         childRow.addEventListener('click', () => {
           if (!childCompatible) return
           insertTag(control, child.ref)
@@ -2000,6 +2009,10 @@ function bindExprBehaviour(field, control, parts) {
     })
   }
   if (parts.fxBtn) {
+    // ★ 按下不夺焦点：按钮一旦拿到焦点，输入框就 blur、光标位置随之丢掉。
+    //   对 contenteditable 来说「焦点还在」是光标还活着的唯一前提，所以这里拦掉
+    //   mousedown 的默认行为（保留 click 事件，菜单照常弹）。
+    parts.fxBtn.addEventListener('mousedown', (event) => event.preventDefault())
     parts.fxBtn.addEventListener('click', () => {
       // Py 模式下保持 Py 态，fx 按钮直接充当向 Python 表达式光标处插入变量名/点路径的入口
       openScopeMenu(parts.fxBtn, field, control)

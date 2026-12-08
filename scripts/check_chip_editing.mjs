@@ -29,4 +29,22 @@ assert(source.includes('host.savedRange = chipRangeFromOffsets(host, caret.start
 // ③ 块级容器必须递归序列化：textContent 会把胶囊压成不带花括号的纯文本
 assert(!source.includes("out += node.textContent || ''"), '块级容器仍在用 textContent 序列化（胶囊会退化成纯文本）')
 assert(source.includes('out = serializeChipNodes(chipChildren(node), out)'), '序列化没有递归进块级容器')
-console.log('CHIP EDITING CHECK PASSED (18 source contracts)')
+// ④ 光标「存完又被盖掉」：输入框失焦时 Chromium 把文档选区收回宿主开头，此时不许记
+assert(
+  source.includes('if (active && active !== host) return'),
+  '失焦时仍会照抄文档选区（光标会被盖成行首）',
+)
+// ⑤ 连失焦都别发生：fx 按钮与菜单项按下不夺焦点
+assert(
+  source.includes("parts.fxBtn.addEventListener('mousedown', (event) => event.preventDefault())"),
+  'fx 按钮按下会夺焦点，输入框先 blur',
+)
+assert(
+  source.includes("row.addEventListener('mousedown', (event) => event.preventDefault())"),
+  '变量行按下会夺焦点，插入前光标就没了',
+)
+assert(
+  source.includes("childRow.addEventListener('mousedown', (event) => event.preventDefault())"),
+  '方法行按下会夺焦点，插入前光标就没了',
+)
+console.log('CHIP EDITING CHECK PASSED (23 source contracts)')
