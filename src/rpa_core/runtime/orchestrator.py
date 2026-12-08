@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 
 from rpa_core.catalog import CommandCatalog
 from rpa_core.compiler import ExecutionPlan
+from rpa_core.compiler.compiler import _webpage_aliases
 
 # ExecutorRegistry 仅作为类型标注引用（由 __future__.annotations 延迟求值），
 # 实际运行时由 cli.py 在 run() 内部导入后传入。避免 import orchestrator →
@@ -237,6 +238,8 @@ class Orchestrator:
         self._workspace_dir = workspace_dir
         # 元素引用读取器（M46/B1）：按 flow_dir/elements 惰性建一次，整个 run 复用
         self._element_reader_cache = None
+        # 网页对象别名的类型来源是 manifest，不靠变量名或值形状猜。
+        self._webpage_names: set[str] = set()
 
     def resume(
         self,
@@ -323,6 +326,16 @@ class Orchestrator:
         events = EventWriter(self.artifacts_root / run_id, run_id)
         started = datetime.now(UTC)
         scopes = checkpoint["scopes"]
+        # resume 是从 AST 重建对象类型，不能把已序列化的会话 ID 错认成普通字符串变量。
+        def restore_webpage_names(current) -> None:
+            if isinstance(current, ActionNode):
+                self._webpage_names.update(_webpage_aliases(current, self.catalog))
+                return
+            for field in ("children", "then", "else", "catch"):
+                for child in getattr(current, field, None) or []:
+                    restore_webpage_names(child)
+
+        restore_webpage_names(plan.workflow.root)
         completed = set(checkpoint["completedSteps"])
         try:
             await events.initialize()
@@ -899,6 +912,8 @@ class Orchestrator:
             inputs={
                 "expressions": fields,
                 "variables": {key: value for key, value in variables.items()},
+                # Py 模式的网页对象只包含这些**声明产出的别名**，不能把所有字符串都当对象。
+                "webpageAliases": sorted(self._webpage_names),
                 "builtins": builtins,
             },
             deadline_monotonic=time.monotonic() + PYTHON_EVAL_TIMEOUT_SECONDS,
@@ -1230,6 +1245,8 @@ class Orchestrator:
         for field, alias in output_aliases.items():
             if field in result.outputs:
                 scopes.setdefault("variables", {})[alias] = result.outputs[field]
+        # 网页对象类型绑定到**产出声明**，不是任意恰好装着 UUID 的字符串。
+        self._webpage_names.update(_webpage_aliases(node, self.catalog))
         # 变量写入命令（manifest x-var-write）：varName 输入即目标变量名，运行值写入
         # scopes.variables。与 output_aliases 不同，这里允许覆盖同名变量（重赋值），
         # 因此编译期不对其做重复别名拦截。

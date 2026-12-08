@@ -19,6 +19,7 @@ from rpa_core.model.command import (
 from rpa_core.model.errors import ErrorCode
 from rpa_core.workers import board_store as _board
 from rpa_core.workers import data_table as _table
+from rpa_core.workers.webpage import WebPage
 
 _TEMPLATE_PLACEHOLDER = re.compile(r"\{([A-Za-z_]\w*)\}")
 
@@ -180,6 +181,9 @@ def _wrap_attr_dict(value: Any) -> Any:
 
 def _jsonable(value: Any) -> Any:
     """把求值结果收敛为 JSON 可序列化形态，避免子进程回传失败。"""
+    if isinstance(value, WebPage):
+        # 对象边界：返回给流程存储的是会话 ID，不是 repr，更不能带 RPC 客户端跨进程序列化。
+        return value.session_id
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, dict):
@@ -215,6 +219,12 @@ def _eval_expression(invocation: CommandInvocation) -> CommandResult:
     expressions = invocation.inputs.get("expressions") or {}
     variables = invocation.inputs.get("variables") or {}
     builtins = invocation.inputs.get("builtins") or {}
+    # 普通/JS 引用仍拿到会话 ID；这里只替换 Py 命名空间里的对象绑定。
+    webpage_aliases = set(invocation.inputs.get("webpageAliases") or [])
+    variables = {
+        key: WebPage(value) if key in webpage_aliases and isinstance(value, str) else value
+        for key, value in variables.items()
+    }
     before = copy.deepcopy(variables)
     builtins_snapshot = {
         key: _wrap_attr_dict(copy.deepcopy(value))

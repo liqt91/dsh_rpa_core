@@ -54,6 +54,14 @@
 > `model/references.py` 的 ★★ 注释里。判据：`tests/contract/test_reference_syntax.py`
 > （命令与字段从 catalog 现算，不写死字段名）+ `tests/unit/test_resolver.py` +
 > `scripts/check_param_form_ui.mjs` 的胶囊段。
+> ⑧ **网页对象的方法只在 Py 模式**（2026-12-08）：`workers/webpage.py` 的 `WebPage`
+> 包装会话 ID，提供 `get_url/get_title/get_html/get_text/reload/back/forward/stop_loading/
+> wait_load/activate`；读取方法实时走现有扩展 RPC，不缓存页面信息。普通参数与 JS 字段里
+> `{{webpage}}` 仍是**会话 ID**，不是 DOM 对象。**函数不能跨进程序列化成安全 JS 值**：
+> 方法可能发 RPC、产生副作用；JS 只能接收已取回的字符串/数字/布尔/null/数组/对象。
+> `executeScript.script` 的 `x-code: javascript` 因此只负责把引用值写成 JS 字面量，
+> 不自动调用 Python 方法。影刀官方文档也把网页对象列为 Python 侧 `xbot.web.Browser`，
+> JS 的传值另走「待传入参数」，没有「网页对象方法直接变成 JS 函数」的证据。
 
 ---
 

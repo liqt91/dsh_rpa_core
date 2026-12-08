@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "python-webpage-object",
+      "title": "Py 模式网页对象：WebPage 封装会话 ID 与读取/导航方法（影刀式 get_url/get_title 等）；普通/JS 引用只传安全值，方法不跨进程",
+      "passes": true
+    },
+    {
       "id": "js-script-reference-literal",
       "title": "执行 JS 脚本中的 {{变量}} 按 JavaScript/JSON 字面量解析，字符串自动带引号；网页对象在 JS 中得到会话 ID，不冒充 DOM 对象",
       "passes": true
