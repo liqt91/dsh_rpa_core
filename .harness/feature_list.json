@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "fx-variable-tree",
+      "title": "fx 树状展示变量与方法，右侧统一标类型；数字字段非数字项置灰但可展开，number 方法可插入",
+      "passes": true
+    },
+    {
       "id": "chip-clipboard-numeric",
       "title": "数字 fx 支持普通变量与 number 方法；胶囊 copy/cut 写 {{ref}} 文本，paste 恢复；含撤销",
       "passes": true

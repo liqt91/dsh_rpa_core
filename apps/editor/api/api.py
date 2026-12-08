@@ -1245,6 +1245,34 @@ def _is_in_loop(node: Any, target_id: str, in_loop: bool = False) -> bool:
 
 
 @api_method("rpa.variableScopes")
+def _variable_type_items(workflow: Workflow, node_id: str) -> dict[str, str]:
+    """变量静态类型：设置变量读 varType，输出别名读产出 manifest 的 output_schema。"""
+    result: dict[str, str] = {}
+    def walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "action":
+            with_map = dict(node.get("with") or {})
+            if "varName" in with_map and "varType" in with_map:
+                name = str(with_map.get("varName") or "")
+                if name:
+                    result[name] = str(with_map.get("varType") or "string")
+            manifest = _catalog_snapshot().get(str(node.get("command") or ""))
+            output_props = dict((getattr(manifest, "output_schema", None) or {}).get("properties") or {})
+            for key, alias in dict(node.get("output_aliases") or {}).items():
+                declared = dict(output_props.get(key) or {})
+                typ = declared.get("type")
+                if isinstance(typ, list):
+                    typ = next((item for item in typ if item != "null"), "unknown")
+                result[str(alias)] = str(typ or "unknown")
+        for child_key in ("children", "then", "else", "catch"):
+            for child in node.get(child_key) or []:
+                walk(child)
+    walk(workflow.root.model_dump(by_alias=True))
+    return result
+
+
+@api_method("rpa.variableScopes")
 def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
     """该节点上能插入的变量清单。唯一权威是 `compiler.visible_scope`。
 
@@ -1278,8 +1306,9 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
             "groups": [],
         }
     origins = dict(scope.sources)
+    value_types = _variable_type_items(workflow, node_id)
     loop_items = [
-        {"name": name, "ref": f"loop.{name}", "origin": "循环"}
+        {"name": name, "ref": f"loop.{name}", "origin": "循环", "type": "unknown"}
         for name in scope.loop_vars
     ]
     has_loop_scope = scope.loop_vars or _is_in_loop(document.get("root") or {}, node_id)
@@ -1289,7 +1318,7 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
         (
             "流程参数",
             [
-                {"name": name, "ref": f"inputs.{name}", "origin": "流程输入"}
+                {"name": name, "ref": f"inputs.{name}", "origin": "流程输入", "type": "unknown"}
                 for name in workflow.inputs
             ],
         ),
@@ -1300,6 +1329,7 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
                     "name": name,
                     "ref": name,
                     "origin": origins.get(name, ""),
+                    "type": "webPage" if name in scope.webpages else value_types.get(name, "unknown"),
                     # 影刀 fx：树随对象类型展开；只列声明为只读的零参方法。
                     **(
                         {
@@ -1314,7 +1344,7 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
                                 for method, decl in method_declarations("webPage").items()
                             ],
                         }
-                        if name in scope.webpages
+                        if name in scope.webpages or value_types.get(name) == "string"
                         else {}
                     ),
                 }
@@ -1324,7 +1354,7 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
         ("循环变量", loop_items),
         (
             "错误变量",
-            [{"name": name, "ref": name, "origin": "catch"} for name in scope.error_vars],
+            [{"name": name, "ref": name, "origin": "catch", "type": "object"} for name in scope.error_vars],
         ),
     ]
     groups = [{"label": label, "items": items} for label, items in candidates if items]

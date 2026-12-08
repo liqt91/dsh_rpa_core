@@ -1686,6 +1686,11 @@ function insertTag(control, ref) {
   if (!inStruct && key) syncSlot(key, control.value, exprModes[key] || '')
 }
 
+function scopeTypeLabel(type) {
+  return ({ string: 'string', number: 'number', integer: 'number', boolean: 'boolean',
+    object: 'object', array: 'array', webPage: 'webPage', unknown: 'unknown' })[type || 'unknown'] || 'unknown'
+}
+
 /**
  * 变量清单只取一次（同一节点内）。`fx` 菜单、`Py` 插入、「选变量」下拉三处消费同一份缓存：
  * 三次各拉一遍不仅慢，缓存不同步还会让「下拉里有、菜单里没有」这种假分歧出现。
@@ -1735,16 +1740,18 @@ async function openScopeMenu(anchor, field, control) {
     menu.append(mk('div', 'scopeGroup', group.label))
     for (const item of group.items) {
       const numeric = field.type === 'integer' || field.type === 'number'
-      // 普通变量保留（值可能本来就是数字）；对象本身不能填进数字，但可展开返回数字的方法。
-      const objectOnly = item.type === 'webPage' || (item.children && item.children.length)
-      const row = mk('button', 'scopeItem' + (numeric && objectOnly ? ' scopeObjectOnly' : ''))
+      const objectOnly = item.type === 'webPage' || item.type === 'object' || (item.children && item.children.length)
+      const compatible = !numeric || item.type === 'number' || item.type === 'unknown'
+      const row = mk('button', 'scopeItem' + (!compatible ? ' scopeDisabled' : ''))
       row.type = 'button'
       row.setAttribute('role', 'option')
+      row.setAttribute('aria-disabled', String(!compatible))
       row.append(mk('span', 'scopeName', item.name))
-      if (item.origin) row.append(mk('span', 'scopeOrigin', item.origin))
+      row.append(mk('span', 'scopeType', scopeTypeLabel(item.type)))
       row.title = inPy ? `插入变量 ${item.ref}` : '插入 {{' + item.ref + '}}'
       row.addEventListener('click', () => {
         if (numeric && objectOnly) return // 只能点展开箭头，不插对象本身
+        if (!compatible) return // 数字区域里非数字项置灰，仍允许展开看子节点
         insertTag(control, item.ref)
         closeScopeMenu()
         refreshDirty()
@@ -1767,13 +1774,16 @@ async function openScopeMenu(anchor, field, control) {
           toggle.setAttribute('aria-expanded', String(!children.hidden))
         })
         for (const child of item.children) {
-          if (numeric && child.returns && child.returns !== 'number') continue
-          const childRow = mk('button', 'scopeItem scopeMethod')
+          const childCompatible = !numeric || child.returns === 'number'
+          const childRow = mk('button', 'scopeItem scopeMethod' + (!childCompatible ? ' scopeDisabled' : ''))
           childRow.type = 'button'
           childRow.setAttribute('role', 'option')
+          childRow.setAttribute('aria-disabled', String(!childCompatible))
           childRow.append(mk('span', 'scopeName', child.name))
+          childRow.append(mk('span', 'scopeType', scopeTypeLabel(child.returns)))
           childRow.title = inPy ? `插入 ${child.ref}` : '插入 {{' + child.ref + '}}'
           childRow.addEventListener('click', () => {
+            if (!childCompatible) return
             insertTag(control, child.ref)
             closeScopeMenu()
             refreshDirty()

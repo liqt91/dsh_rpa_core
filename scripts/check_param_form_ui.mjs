@@ -222,7 +222,9 @@ const sandbox = {
             {
               label: '变量',
               items: [
-                { name: 'alpha', ref: 'alpha', origin: 'set1' },
+                { name: 'alpha', ref: 'alpha', origin: 'set1', type: 'string', children: [
+                  { name: '长度', ref: 'alpha.len()', kind: 'method', returns: 'number' },
+                ] },
                 {
                   name: 'webpage', ref: 'webpage', origin: 'open', type: 'webPage',
                   children: [{
@@ -466,9 +468,14 @@ checkAsync('行为层：对象 fx 展开只读方法，选中后插入方法胶�
   await tick()
   const menu = form.querySelector('.scopeMenu')
   const control = form.querySelector('[data-key="msg"]')
-  const toggle = menu.querySelector('.scopeExpand')
+  const webpageRow = Array.from(menu.querySelectorAll('.scopeItem')).find((node) =>
+    node.querySelector('.scopeName')?.textContent === 'webpage',
+  )
+  const toggle = webpageRow.querySelector('.scopeExpand')
   assert(toggle, '对象变量没有展开入口')
-  const children = menu.querySelector('.scopeChildren')
+  const children = Array.from(menu.querySelectorAll('.scopeChildren')).find((node) =>
+    Array.from(node.querySelectorAll('.scopeMethod')).some((child) => child.title.includes('webpage.get_url()')),
+  )
   assert(children.hidden === true, '对象方法默认应折叠')
   toggle.dispatch('click')
   assert(children.hidden === false, '展开按钮没有显示方法')
@@ -1168,6 +1175,35 @@ checkAsync('入口层：select 固定选项不混对象变量，不开 fx/Py', a
   assert(!form.querySelector('.exprBar'), 'select 不该多一个 fx/Py 按钮组')
 })
 
+checkAsync('变量树：数字字段保留普通变量，非数字项置灰并右标类型', async () => {
+  const form = primeForm({
+    ...FIELD, type: 'integer', value: '', valueText: '', set: false,
+    python: true, fx: true,
+  })
+  form.querySelector('.exprBtn.fx').dispatch('click')
+  await tick()
+  const menu = form.querySelector('.scopeMenu')
+  const items = menu.querySelectorAll('.scopeItem')
+  const root = Array.from(items).filter((item) => !item.classList.contains('scopeMethod'))
+  assert(root.length === 3, `普通变量被错误隐藏：${root.length}`)
+  const labels = Array.from(root, (item) => item.querySelector('.scopeType').textContent)
+  assert(labels.every((label) => label), '变量树没有类型标签')
+  const stringItem = root.find((item) => item.querySelector('.scopeType').textContent === 'string')
+  assert(stringItem.classList.contains('scopeDisabled'), 'string 在数字字段里没置灰')
+  stringItem.dispatch('click')
+  assert(form.querySelector('[data-key="msg"]').value === '', '置灰变量仍被插入')
+  const expand = stringItem.querySelector('.scopeExpand')
+  if (expand) {
+    expand.dispatch('click')
+    const children = menu.querySelectorAll('.scopeMethod')
+    assert(children.length, '置灰对象不能展开看方法')
+    for (const child of children) {
+      assert(child.querySelector('.scopeType').textContent, '方法没有返回类型')
+    }
+  }
+  run('closeScopeMenu()')
+})
+
 checkAsync('入口层：有 fx 的字段渲染时不预拉清单，点 fx 只拉一次', async () => {
   const form = primeForm({ ...FIELD, value: '', valueText: '' })
   await tick()
@@ -1179,7 +1215,10 @@ checkAsync('入口层：有 fx 的字段渲染时不预拉清单，点 fx 只拉
   // 替身只支持单类/复合类选择器，后代选择器写不得（写了会静默零命中）。
   const menu = form.querySelector('.scopeMenu')
   assert(menu, '点 fx 没弹菜单')
-  assert(menu.querySelectorAll('.scopeItem').length === 4, '菜单项（含方法子项）没出来')
+  const titles = Array.from(menu.querySelectorAll('.scopeItem'), (item) => item.title)
+  for (const ref of ['inputs.who', 'alpha', 'webpage', 'webpage.get_url()', 'alpha.len()']) {
+    assert(titles.some((title) => title.includes(ref)), `菜单缺 ${ref}`)
+  }
   run('closeScopeMenu()')
 })
 

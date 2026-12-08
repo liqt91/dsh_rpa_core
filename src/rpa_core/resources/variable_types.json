@@ -1,6 +1,20 @@
 {
   "version": 1,
   "types": {
+    "string": {
+      "label": "字符串",
+      "methods": {
+        "len": {
+          "label": "长度",
+          "returns": "number",
+          "readOnly": true
+        }
+      }
+    },
+    "number": {
+      "label": "数字",
+      "methods": {}
+    },
     "webPage": {
       "label": "网页对象",
       "methods": {

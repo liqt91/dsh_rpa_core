@@ -519,7 +519,11 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 .scopeChildren { padding-left: 12px; }
 .scopeMethod { color: var(--tag-var); }
-.scopeName { flex: 1 1 auto; }
+.scopeName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scopeType { flex: 0 0 auto; margin-left: auto; color: var(--faint); font-size: 10px; }
+.scopeDisabled { color: var(--faint); cursor: default; opacity: .52; }
+.scopeDisabled:hover { background: none; }
+.scopeDisabled .scopeExpand { opacity: 1; cursor: pointer; }
 .scopeOrigin { color: var(--faint); font-size: 10.5px; }
 .scopeEmpty {
   padding: 6px 8px; max-width: 240px;
