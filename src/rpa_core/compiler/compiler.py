@@ -7,6 +7,7 @@ from jsonschema import Draft202012Validator
 from rpa_core.catalog import CommandCatalog
 from rpa_core.model.command import ReplayPolicy
 from rpa_core.model.editor_caps import declared_capabilities
+from rpa_core.model.field_value import is_python_value, python_source
 from rpa_core.model.inputs import (
     RESERVED_INPUT_NAMES as RESERVED_ALIAS_ROOTS,
 )
@@ -77,6 +78,9 @@ def _iter_references(value: Any):
     ★ 出现 ``{{`` 却拼不出一个合法路径 ⇒ 报错。这类写法只可能来自手滑（``{{a-b}}``、
     ``{{ }}``），静默当字面量会让人以为引用生效了。
     """
+    if is_python_value(value):
+        # Py 正文不是引用路径，后续走 AST 的变量/赋值分析，不进 {{}} 扫描。
+        return
     if isinstance(value, str):
         match = _REFERENCE.fullmatch(value)
         if match:
@@ -96,8 +100,22 @@ def _iter_references(value: Any):
             yield from _iter_references(item)
 
 
+def _iter_all_strings(value: Any):
+    """连 Py 值也扫出来；普通 `_iter_strings` 刻意跳过 Py 正文。"""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _iter_all_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _iter_all_strings(item)
+
+
 def _iter_strings(value: Any):
     """展平出一段参数值里的全部字符串（与 `_iter_references` 同一套递归口径）。"""
+    if is_python_value(value):
+        return
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
@@ -269,10 +287,9 @@ def _declared_names(node: ActionNode, catalog: CommandCatalog) -> list[str]:
         target = node.with_.get(var_write["field"])
         if isinstance(target, str) and target and _INLINE.search(target) is None:
             names.append(target)
-    modes = node.expr_modes or {}
-    for key, value in node.with_.items():
-        if modes.get(key) == "python" and isinstance(value, str) and value.strip():
-            names.extend(_python_assigned_names(value))
+    for value in node.with_.values():
+        if is_python_value(value) and python_source(value):
+            names.extend(_python_assigned_names(python_source(value)))
     return names
 
 
@@ -546,7 +563,20 @@ class WorkflowCompiler:
             properties = dict((manifest.input_schema or {}).get("properties") or {})
             for key, value in node.with_.items():
                 declared = declared_capabilities(dict(properties.get(key) or {}))
-                for text in _iter_strings(value):
+                caps = declared
+                for text in _iter_all_strings(value):
+                    if is_python_value(text):
+                        if not caps["x-python"]:
+                            raise WorkflowCompileError(
+                                f"参数 `{key}`（节点 {node.id}）的控件不支持 Python 表达式"
+                            )
+                        try:
+                            ast.parse(python_source(text))
+                        except SyntaxError as exc:
+                            raise WorkflowCompileError(
+                                f"参数 `{key}`（节点 {node.id}）的 Python 表达式语法错：{exc.msg}"
+                            ) from exc
+                        continue
                     whole = _REFERENCE.fullmatch(text) or _METHOD_REFERENCE.fullmatch(text)
                     if whole:
                         try:

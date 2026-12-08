@@ -123,9 +123,8 @@ def _build_workflow(workspace):
                     "with": {
                         "workspace": str(workspace),
                         "path": "py.txt",
-                        "text": "total = sum(nums)\ntotal * 10",
+                        "text": "{{py: total = sum(nums)\ntotal * 10}}",
                     },
-                    "_exprModes": {"text": "python"},
                 },
                 {
                     "type": "action",
@@ -173,8 +172,7 @@ def test_python_value_is_stringified_for_string_schema_field(tmp_path):
             "type": "action",
             "id": "n1",
             "command": "data.writeText",
-            "with": {"workspace": str(tmp_path), "path": "out.txt", "text": "2 ** 5"},
-            "_exprModes": {"text": "python"},
+            "with": {"workspace": str(tmp_path), "path": "out.txt", "text": "{{py: 2 ** 5}}"},
         },
     }
     plan = WorkflowCompiler(catalog).compile(
@@ -231,8 +229,7 @@ def test_spin_python_expression_produces_integer(tmp_path):
             "type": "action",
             "id": "wait",
             "command": "browser.waitFor",
-            "with": {"selector": "#ok", "timeoutMs": "1000 + 250"},
-            "_exprModes": {"timeoutMs": "python"},
+            "with": {"selector": "#ok", "timeoutMs": "{{py: 1000 + 250}}"},
         },
     }
     plan = WorkflowCompiler(load_catalog(COMMANDS)).compile(
@@ -370,9 +367,8 @@ def test_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
                             "with": {
                                 "workspace": str(tmp_path),
                                 "path": "row_{{loop.row}}.txt",
-                                "text": 'f"{inputs.take}:{loop.index}:{loop.row}"',
+                                "text": '{{py: f"{inputs.take}:{loop.index}:{loop.row}"}}',
                             },
-                            "_exprModes": {"text": "python"},
                         }
                     ],
                 },
@@ -395,9 +391,8 @@ def test_typed_integer_and_py_builtin_scopes_end_to_end(tmp_path):
                             "with": {
                                 "workspace": str(tmp_path),
                                 "path": "err.txt",
-                                "text": 'f"{error.code}:{error.message}"',
+                                "text": '{{py: f"{error.code}:{error.message}"}}',
                             },
-                            "_exprModes": {"text": "python"},
                         }
                     ],
                 },

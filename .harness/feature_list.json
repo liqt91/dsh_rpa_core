@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "field-value-model",
+      "title": "字段值模型统一：Py 以 {{py:...}} 落在 with，删除 _exprModes；编译/运行/重开/改名同源，受限引用与完整表达式分层",
+      "passes": true
+    },
+    {
       "id": "editor-capability-model",
       "title": "fx/Py 由 x-editor 与控件能力表派生，文本/数字/多行统一入口；select 变量选项入下拉，旧 x-fx/x-python 有禁令",
       "passes": true

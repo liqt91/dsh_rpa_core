@@ -459,9 +459,8 @@ def test_compile_defers_value_validation_to_runtime():
                             "with": {
                                 "url": "https://x",
                                 "browserType": "msedge",
-                                "timeoutMs": "len('abc') * 1000",
+                                "timeoutMs": "{{py: len('abc') * 1000}}",
                             },
-                            "_exprModes": {"timeoutMs": "python"},
                         },
                     ],
                 },

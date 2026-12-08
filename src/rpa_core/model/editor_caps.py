@@ -65,7 +65,20 @@ def declared_capabilities(schema: dict[str, Any]) -> dict[str, Any]:
     不是前向兼容层——新字段不得再写这两个开关。
     """
     if schema.get("x-editor"):
-        return derive_capabilities(schema)
+        derived = derive_capabilities(schema)
+        if schema.get("enum") or schema.get("x-enum-source"):
+            derived["x-python"] = False
+        return derived
+    if schema.get("enum") or schema.get("x-enum-source"):
+        # 枚举/对象选择是封闭输入：即使迁移前残留了声明，也不能开 Py。
+        return {
+            "x-editor": "select",
+            "x-fx": False,
+            "x-python": False,
+            "x-fx-mode": "options",
+            "x-multiline": False,
+            "x-variable-options": bool(schema.get("x-variable-options")),
+        }
     return {
         "x-editor": editor_name(schema),
         "x-fx": bool(schema.get("x-fx")),

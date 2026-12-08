@@ -140,7 +140,9 @@ def _set_var(node_id="set1", value="x", modes=None) -> dict:
         "with": {"varName": "msg", "value": value},
     }
     if modes:
-        node["_exprModes"] = modes
+        for key in modes:
+            if key in node["with"]:
+                node["with"][key] = "{{py: " + str(node["with"][key]) + "}}"
     return node
 
 
@@ -206,7 +208,7 @@ def test_rename_supports_chinese_alias_across_all_reference_sites(editor):
     assert _find(document, "set1")["with"]["value"] == "{{新名}}"
     assert _find(document, "set2")["with"]["value"] == "前{{新名}}后"
     # Python 标识符按 tokenize 改，字符串字面量不动
-    assert _find(document, "set3")["with"]["value"] == "新名 + '旧名'"
+    assert _find(document, "set3")["with"]["value"] == "{{py: 新名 + '旧名'}}"
     assert _find(document, "log1")["with"]["message"] == "{{新名.字段}}"
     assert receipt["compile"]["ok"], receipt["compile"]
 
@@ -236,7 +238,7 @@ def test_rename_rewrites_python_identifiers_but_not_string_literals(editor):
     assert receipt["ok"], receipt
     code = _find(_document(editor), "set1")["with"]["value"]
     # 标识符改；字符串字面量与注释不碰（正则改法会把它们一起改掉）
-    assert code == "new + 'old'  # old", code
+    assert code == "{{py: new + 'old'  # old}}", code
 
 
 def test_python_field_with_syntax_error_is_reported_not_silently_misnamed(editor):
@@ -252,7 +254,8 @@ def test_python_field_with_syntax_error_is_reported_not_silently_misnamed(editor
     receipt = _rename(editor, rel, "dt1", value="new")
 
     assert receipt["ok"], receipt
-    assert _find(_document(editor), "set1")["with"]["value"] == "def (:", "语法错的 py 源码被改了"
+    code = _find(_document(editor), "set1")["with"]["value"]
+    assert code == "{{py: def (:}}", "语法错的 py 源码被改了"
     assert receipt["pySkipped"] == [{"nodeId": "set1", "field": "value"}], receipt["pySkipped"]
     # 结构化引用照旧要改：不能因为有个改不动的 py 字段就整单放弃
     assert _find(_document(editor), "log1")["with"]["message"] == "{{new}}"

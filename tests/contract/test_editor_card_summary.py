@@ -414,8 +414,7 @@ def test_token_tags_name_where_the_value_comes_from(editor):
                 "type": "action",
                 "id": "lg2",
                 "command": "data.log",
-                "with": {"message": "len(rows)"},
-                "_exprModes": {"message": "python"},
+                "with": {"message": "{{py: len(rows)}}"},
             },
         ],
     )

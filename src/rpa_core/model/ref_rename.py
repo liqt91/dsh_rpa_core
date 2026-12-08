@@ -46,7 +46,7 @@ def rename_text(value: str, renames: dict[str, str]) -> tuple[str, int]:
 
     def _ref(match: re.Match[str]) -> str:
         nonlocal hits
-        path = match.group(1)
+        path = match.group("method") or match.group("path")
         new = _swap_head(path, renames)
         if new == path:
             return match.group(0)

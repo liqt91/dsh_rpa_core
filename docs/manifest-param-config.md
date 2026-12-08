@@ -76,6 +76,14 @@
 > select 用 `x-variable-options: true` 在同一下拉加变量，代码可插引用但没有 Py 切换。
 > `sessionId`、元素、正则、图片与运行时注入字段刻意不给通用文本入口。保存与运行期读
 > 同一派生声明。**本轮不改值模型**：`_exprModes` 的 Py 持久化仍是现状，影刀 Kind 机制另议。
+> ⑪ **Py 已进入值模型**（2026-12-08 下午，第二项已铺开）：`model/field_value.py`
+> 把值分为 literal/text/variable/mixed/python；Python 源码以 `{{py: <源码>}}` 存进 `with`，
+> 回读由值恢复 Py，**`ActionNode._exprModes` 已删除**，不再双写模式。`{{path}}` 与
+> `{{object.read_method()}}` 仍是受限引用，`{{py:...}}` 才是 worker 求值的完整表达式；
+> 两者不混为同一个权限层级。编译器校验 Py 语法与控件能力，orchestrator 只剥标记后交
+> worker；改名按 token 改源码，API 重开时剥标记给编辑器。旧 `_exprModes` 文件按
+> extra=forbid 明确拒绝，不写迁移层。判据：`tests/contract/test_field_value.py` +
+> `test_editor_param_form.py` + `test_editor_rename.py` + `test_reference_syntax.py`。
 
 ---
 

@@ -60,7 +60,9 @@ def has_refs(value: Any) -> bool:
     编辑器用它决定「这格要不要按表达式存」，保存层用它决定「不做类型强转」；
     两边必须是同一份判据，否则会出现「界面显示是引用、存盘却按字面整型解析」。
     """
-    return isinstance(value, str) and REFERENCE_TOKEN_RE.search(value) is not None
+    if not isinstance(value, str) or (value.startswith("{{py:") and value.endswith("}}")):
+        return False
+    return REFERENCE_TOKEN_RE.search(value) is not None
 
 
 def iter_refs(value: Any):
@@ -70,6 +72,8 @@ def iter_refs(value: Any):
     ``row``。编译期靠它做可见性校验。
     """
     if isinstance(value, str):
+        if value.startswith("{{py:") and value.endswith("}}"):
+            return
         for match in REFERENCE_TOKEN_RE.finditer(value):
             yield match.group("method") or match.group("path")
     elif isinstance(value, list):

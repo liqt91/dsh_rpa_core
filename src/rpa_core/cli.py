@@ -43,9 +43,9 @@ def _load_workflow(path: Path) -> Workflow:
     """流程反序列化的**唯一入口**（`run` / `validate` / `compile` 都从这里进）。
 
     为什么不用 `model_validate_json`：pydantic 的 JSON 快路径把「恰好等于 Python 字段名、
-    但别名不同」的键（`with_` / `expr_modes` / `element_refs` / `otherwise`）当已知键跳过，
-    `extra="forbid"` 也不判 ⇒ 手写流程写成 `expr_modes` 会**静默丢弃**（流程跑成功、参数没填，
-    表现成「fx 配了不生效」而不是报错，2026-11-30 实测）。改走 dict 校验后与编辑器
+    但别名不同」的键（`with_` / `element_refs` / `otherwise`）当已知键跳过，
+    `extra="forbid"` 也不判 ⇒ 手写流程写成 `with_` 会**静默丢弃**（流程跑成功、参数没填）。
+    改走 dict 校验后与编辑器
     `api.py` 同一条路：未知键直接 `extra_forbidden`；JSON 语法错仍交给 pydantic 报，
     错误文案与既有契约一致。
     """
@@ -72,7 +72,7 @@ def _validation_summary(exc: ValidationError) -> str:
         location = ".".join(str(item) for item in error.get("loc", ())) or "<root>"
         message = f"{location}: {error.get('msg', 'invalid')}"
         # 额外字段的末级键正好是 Python 字段名 ⇒ 手写流程写错了键名，把正确别名一起说出来
-        # （只说 extra_forbidden 的话，用户仍然不知道该写 `_exprModes`）。
+        # （只说 extra_forbidden 的话，用户仍然不知道该写 `with` / `elementRefs`）。
         if error.get("type") == "extra_forbidden":
             hint = ALIASED_FIELD_NAMES.get(str(error.get("loc", ("",))[-1]))
             if hint:

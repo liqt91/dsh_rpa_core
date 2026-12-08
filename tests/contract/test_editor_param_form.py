@@ -146,12 +146,8 @@ def test_save_keeps_mixed_reference_and_runtime_resolves_it(editor):
     assert resolve_mixed("你好{{inputs.who}}", {"inputs": {"who": "世界"}}) == "你好世界"
 
 
-def test_legacy_fx_mode_in_file_is_inert(editor):
-    """旧文件里遗留的 `_exprModes: {"message": "fx"}` 不再有语义，也不会让编译变红。
-
-    开发期硬切不写迁移（invariant #15），但遗留值不能变成「流程打不开」：运行时读的是
-    manifest 的 `x-fx`，节点上这个键只是没人读的历史残留。
-    """
+def test_legacy_fx_mode_in_file_is_rejected(editor):
+    """Py 已进入值模型；旧 `_exprModes` 不再被静默当惰性残留，必须明确报未知字段。"""
     rel = _make_flow(
         editor,
         [
@@ -165,11 +161,9 @@ def test_legacy_fx_mode_in_file_is_inert(editor):
         ],
         inputs={"who": "世界"},
     )
-    result = editor.save_node_params(
-        rel, "log1", {"message": "你好{{inputs.who}}", "level": "info"}
-    )
-    assert result["ok"] is True, result
-    assert result["compile"]["ok"] is True, result["compile"]
+    with pytest.raises(Exception) as excinfo:
+        editor.node_detail(rel, "log1")
+    assert "_exprModes" in str(excinfo.value)
 
 
 def test_save_removes_empty_mode_map_entirely(editor):
@@ -182,7 +176,6 @@ def test_save_removes_empty_mode_map_entirely(editor):
                 "id": "set1",
                 "command": "data.setVar",
                 "with": {"varName": "v", "varType": "number", "value": "1 + 1"},
-                "_exprModes": {"value": "python"},
             }
         ],
     )
@@ -464,8 +457,12 @@ def test_save_accepts_references_and_python_on_non_string_typed_fields(editor):
         "children"
     ]
     saved_nodes2 = {n["id"]: n for n in root_children2}
-    assert saved_nodes2["add1"]["with"]["row"] == '{"姓名": inputs.who}'
-    assert saved_nodes2["add1"]["_exprModes"] == {"row": "python"}
+    assert saved_nodes2["add1"]["with"]["row"] == '{{py: {"姓名": inputs.who}}}'
+    assert "_exprModes" not in saved_nodes2["add1"]
+    described = editor.node_detail(rel, "add1")
+    field = next(item for item in described["fields"] if item["key"] == "row")
+    assert field["mode"] == "python"
+    assert field["valueText"] == '{"姓名": inputs.who}'
 
 
 def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):

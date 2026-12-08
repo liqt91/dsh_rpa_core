@@ -45,7 +45,6 @@ ACTION_NODE = {"type": "action", "id": "n1", "command": "data.log", "with": {"me
 @pytest.mark.parametrize(
     ("wrong_key", "right_alias", "extra"),
     [
-        ("expr_modes", "_exprModes", {"message": "fx"}),
         ("with_", "with", {"message": "x"}),
         ("element_refs", "elementRefs", {"message": "btn"}),
     ],
@@ -78,13 +77,11 @@ def test_correct_aliases_still_resolve(tmp_path: Path) -> None:
     """正例必须同时成立：只加拦截、把合法写法也拦掉就是另一个 bug。"""
     node = {
         **ACTION_NODE,
-        "_exprModes": {"message": "fx"},
         # 引用与快照不能同键（M52 S6），所以用例用另一个参数验证 `elementRefs` 键名
         "elementRefs": {"selector": "按钮"},
     }
     action = _load_workflow(_write(tmp_path, node)).root.children[0]
     assert action.with_ == {"message": "x"}
-    assert action.expr_modes == {"message": "fx"}
     assert action.element_refs == {"selector": "按钮"}
 
 
@@ -109,7 +106,6 @@ def test_alias_table_covers_every_aliased_node_field() -> None:
     """别名表是报错文案的唯一事实源：模型里出现了新的「字段名≠别名」就必须进来。"""
     assert ALIASED_FIELD_NAMES == {
         "with_": "with",
-        "expr_modes": "_exprModes",
         "element_refs": "elementRefs",
         "comment": "_comment",
         "otherwise": "else",
@@ -118,7 +114,7 @@ def test_alias_table_covers_every_aliased_node_field() -> None:
 
 def test_cli_validate_exits_2_with_structured_error(tmp_path: Path) -> None:
     """端到端：用户真跑 `rpa-core validate`，要看到 INVALID_WORKFLOW + 修法，不是 exit 0。"""
-    path = _write(tmp_path, {**ACTION_NODE, "expr_modes": {"message": "fx"}})
+    path = _write(tmp_path, {**ACTION_NODE, "with_": {"message": "x"}})
     proc = subprocess.run(
         [str(PY), "-m", "rpa_core.cli", "validate", str(path)],
         capture_output=True,
@@ -132,4 +128,4 @@ def test_cli_validate_exits_2_with_structured_error(tmp_path: Path) -> None:
     payload = next(line for line in proc.stderr.splitlines() if line.startswith("{"))
     error = json.loads(payload)
     assert error["error"] == "INVALID_WORKFLOW"
-    assert "`_exprModes`" in error["message"], error["message"]
+    assert "`with`" in error["message"], error["message"]

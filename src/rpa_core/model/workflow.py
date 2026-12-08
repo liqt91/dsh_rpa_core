@@ -33,11 +33,6 @@ class ActionNode(NodeBase):
     retry_count: int = Field(default=0, ge=0, le=10)
     retry_backoff_seconds: float = Field(default=0.1, ge=0, le=60)
     retry_backoff_max_seconds: float = Field(default=5, ge=0, le=300)
-    expr_modes: dict[str, str] | None = Field(
-        default=None,
-        alias="_exprModes",
-        description="字段表达式模式：python=Python表达式（变量引用不是模式，见 manifest 的 x-fx）",
-    )
     element_refs: dict[str, str] | None = Field(
         default=None,
         alias="elementRefs",
@@ -159,7 +154,7 @@ def _aliased_field_names() -> dict[str, str]:
     return found
 
 
-# 手写流程最容易踩的坑：JSON 里写成 Python 字段名（`expr_modes` / `with_` / `element_refs`
+# 手写流程最容易踩的坑：JSON 里写成 Python 字段名（`with_` / `element_refs`
 # / `otherwise`）。pydantic 的 JSON 快路径会把这些键当「已知但可忽略」丢掉（详见
 # `cli._load_workflow`），所以加载侧改走 dict 校验 + 用这张表把正确别名写进报错。
 ALIASED_FIELD_NAMES: dict[str, str] = _aliased_field_names()

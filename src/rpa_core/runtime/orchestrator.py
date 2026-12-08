@@ -30,6 +30,7 @@ from rpa_core.model.command import (
 )
 from rpa_core.model.editor_caps import declared_capabilities
 from rpa_core.model.errors import ErrorCode, RpaError
+from rpa_core.model.field_value import is_python_value, python_source
 from rpa_core.model.runtime import RunResult, RunStatus
 from rpa_core.model.workflow import (
     ActionNode,
@@ -971,12 +972,11 @@ class Orchestrator:
                 f"Unsafe replay command cannot be retried: {manifest.id}",
                 details=context,
             )
-        modes = node.expr_modes or {}
-        # python 模式字段走子进程求值（隔离执行），其余按「整串引用 / 可混排」解析
+        # Py 是值的种类，不是另一个与文本并列的模式字段。
         python_fields = {
-            key: value
+            key: python_source(value)
             for key, value in node.with_.items()
-            if modes.get(key) == "python" and isinstance(value, str) and value.strip()
+            if is_python_value(value) and python_source(value)
         }
         plain_inputs = {
             key: value for key, value in node.with_.items() if key not in python_fields

@@ -43,7 +43,10 @@ def manifest(command_id, *, executor="guard", output=None):
         "resources": [],
         "stability": "stable",
         "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
-        "input_schema": {"type": "object"},
+        "input_schema": {
+            "type": "object",
+            "properties": {"value": {"type": "string", "x-editor": "textbox"}},
+        },
         "output_schema": output or {"type": "object"},
         "errors": ["EXECUTOR_FAILED", "TIMEOUT", "CANCELLED"],
         "implementation": {"handler": "guard:execute"},
@@ -154,8 +157,7 @@ def test_python_eval_fields_enforces_timeout(tmp_path, monkeypatch):
                 "type": "action",
                 "id": "echo",
                 "command": "test.echo",
-                "with": {"value": "1 + 1"},
-                "_exprModes": {"value": "python"},
+                "with": {"value": "{{py: 1 + 1}}"},
             },
         }
     )

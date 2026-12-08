@@ -111,6 +111,12 @@ from rpa_core.gui.i18n import (  # noqa: E402
 )
 from rpa_core.model.capture import ElementDescriptor  # noqa: E402
 from rpa_core.model.editor_caps import declared_capabilities  # noqa: E402
+from rpa_core.model.field_value import (  # noqa: E402
+    as_python_value,
+    is_python_value,
+    parse_field_value,
+    python_source,
+)
 from rpa_core.model.references import IDENTIFIER, REFERENCE_RE, has_refs  # noqa: E402
 from rpa_core.model.variable_types import method_declarations  # noqa: E402
 from rpa_core.model.inputs import (  # noqa: E402
@@ -597,9 +603,9 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
     required = set(schema.get("required") or ())
     current = {k: v for k, v in dict(node.get("with") or {}).items() if not _is_reserved(k)}
     modes = {
-        str(k): str(v)
-        for k, v in dict(node.get("_exprModes") or {}).items()
-        if not _is_reserved(str(k)) and v not in (None, "")
+        key: "python"
+        for key, value in current.items()
+        if is_python_value(value)
     }
     depends = dict(schema.get("x-depends") or {})
     var_write_field = str(((getattr(manifest, "x_var_write", None) or {}).get("field")) or "")
@@ -624,7 +630,11 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
                 "required": key in required,
                 "set": present,
                 "value": current.get(key) if present else None,
-                "valueText": _json_ready(current[key]) if present else "",
+                "valueText": (
+                    python_source(current[key])
+                    if present and is_python_value(current[key])
+                    else _json_ready(current[key]) if present else ""
+                ),
                 "default": declared.get("default"),
                 "hasDefault": "default" in declared,
                 "enum": [
@@ -993,7 +1003,10 @@ class _Flattener:
                 command,
                 node.get("with") or {},
                 node.get("elementRefs") or {},
-                node.get("_exprModes") or {},
+                {
+                    key: "python" for key, value in (node.get("with") or {}).items()
+                    if is_python_value(value)
+                },
             )
             note = str(node.get("_comment") or "").strip()
             emit(
@@ -1512,7 +1525,10 @@ def save_node_params(
     active_modes = (
         {str(k): str(v or "") for k, v in expr_modes.items()}
         if expr_modes is not None
-        else {str(k): str(v or "") for k, v in dict(node.get("_exprModes") or {}).items()}
+        else {
+            str(k): "python" for k, v in dict(node.get("with") or {}).items()
+            if is_python_value(v)
+        }
     )
     for key, text in params.items():
         if key not in expected:
@@ -1538,7 +1554,7 @@ def save_node_params(
         if is_expr:
             # python 模式与含引用的 fx 字段存的是表达式公式本身，
             # 保留原字符串，不按字面类型（如 integer/object）强转
-            next_with[key] = text
+            next_with[key] = as_python_value(text) if mode == "python" else text
             continue
         try:
             value = _coerce(contract, text)
@@ -1599,15 +1615,8 @@ def save_node_params(
             node["_comment"] = note
         else:
             node.pop("_comment", None)
-    if clean_modes is not None:
-        # ★ `_exprModes` 是 **action 节点自己的字段**（`ActionNode.expr_modes`，alias
-        # `_exprModes`），与 `with` 平级——不是 `with` 里的键。放错层会立刻编译红：
-        # 运行期校验按 `additionalProperties: false` 把它当未知参数
-        # （"Unknown parameter(s) _exprModes for command data.log"）。
-        if clean_modes:
-            node["_exprModes"] = clean_modes
-        else:
-            node.pop("_exprModes", None)
+    # 值自身已带 Py 标记，删除旧的旁路状态，不双写。
+    node.pop("_exprModes", None)
     if element_refs is not None:
         cleaned: dict[str, str] = {}
         for key, ref in dict(element_refs).items():
@@ -1808,18 +1817,17 @@ def _rename_refs(
         node_id = str(node.get("id") or "")
         kind = node.get("type")
         if kind == "action":
-            modes = node.get("_exprModes") or {}
             with_map = node.get("with")
             if isinstance(with_map, dict):
                 for key, value in list(with_map.items()):
-                    mode = modes.get(key) if isinstance(modes, dict) else None
-                    if mode == "python" and isinstance(value, str):
-                        renamed = rename_python(value, renames)
+                    if is_python_value(value):
+                        renamed = rename_python(python_source(value), renames)
                         if renamed is None:
                             # 语法读不出来就无法保证改对：不猜，如实报「这一格没改」。
                             skipped.append({"nodeId": node_id, "field": key})
                             continue
-                        with_map[key], count = renamed
+                        with_map[key] = as_python_value(renamed[0])
+                        count = renamed[1]
                     else:
                         with_map[key], count = rename_value(value, renames)
                     record(node_id, key, count)
