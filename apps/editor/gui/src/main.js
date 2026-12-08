@@ -1621,7 +1621,7 @@ function chipAtoms(nodes, state, out) {
 
 function chipRangeFromOffsets(host, start, end = start) {
   const range = document.createRange()
-  const atoms = chipAtoms(host.childNodes, { len: 0, lastChar: '' }, [])
+  const atoms = chipAtoms(chipChildren(host), { len: 0, lastChar: '' }, [])
   const place = (offset, isStart) => {
     const setBefore = isStart ? 'setStartBefore' : 'setEndBefore'
     const setAfter = isStart ? 'setStartAfter' : 'setEndAfter'
@@ -1645,7 +1645,7 @@ function chipRangeFromOffsets(host, start, end = start) {
       range[setAfter](atom.node)
       return
     }
-    range[isStart ? 'setStart' : 'setEnd'](host, host.childNodes.length)
+    range[isStart ? 'setStart' : 'setEnd'](host, chipChildren(host).length)
   }
   place(Math.max(0, start), true)
   place(Math.max(start, end), false)

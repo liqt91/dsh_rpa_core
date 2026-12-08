@@ -168,6 +168,42 @@ class El {
     return this.children.some((child) => child.contains && child.contains(node))
   }
 }
+/** 最小 Range：只实现 `chipRangeFromOffsets` 用到的那几个落点方法。
+ *
+ * 存在的意义是让「字符偏移 → DOM 位置」这条真实逻辑能被判据跑到——胶囊的光标行为
+ * 原来只能靠真机，正是因为它依赖 Range。这里不做 Selection/编辑，只验落点。 */
+class MiniRange {
+  constructor() {
+    this.startContainer = null
+    this.startOffset = 0
+    this.endContainer = null
+    this.endOffset = 0
+  }
+  indexOf(node) {
+    return (node.parentNode ? node.parentNode.children : []).indexOf(node)
+  }
+  setStart(node, offset) {
+    this.startContainer = node
+    this.startOffset = offset
+  }
+  setEnd(node, offset) {
+    this.endContainer = node
+    this.endOffset = offset
+  }
+  setStartBefore(node) {
+    this.setStart(node.parentNode, this.indexOf(node))
+  }
+  setStartAfter(node) {
+    this.setStart(node.parentNode, this.indexOf(node) + 1)
+  }
+  setEndBefore(node) {
+    this.setEnd(node.parentNode, this.indexOf(node))
+  }
+  setEndAfter(node) {
+    this.setEnd(node.parentNode, this.indexOf(node) + 1)
+  }
+}
+
 function matches(node, sel) {
   // 文本节点（胶囊容器里的文本片段）不参与选择器：真实 DOM 的 `children` 只含元素，
   // shim 把 childNodes 并进了同一个数组，这里补一道形状判断。
@@ -1496,6 +1532,46 @@ check('胶囊偏移：atom 表与序列化逐格对齐（文本/胶囊/换行/�
   const last = atoms[atoms.length - 1]
   assert(last[2] === text.length, `atom 表长度 ${last[2]} 与序列化长度 ${text.length} 不一致`)
   assert(atoms[1][0] === 'chip' && atoms[1][2] - atoms[1][1] === '{{x.y}}'.length, '胶囊在图里占的格数不是 {{ref}} 的长度')
+})
+
+check('胶囊偏移：字符偏移按 atom 表落回具体的 DOM 节点/位置', () => {
+  // 这条真跑 `chipRangeFromOffsets`：替身平时没有 Range，这里临时给一个最小的。
+  // 它守的是「点 fx 插入位置」——偏移算错 idx，插入点就整体漂。
+  const saved = doc.createRange
+  doc.createRange = () => new MiniRange()
+  try {
+    const [atChipStart, insideChip, inTail, atEnd, beforeLeadChip] = run(`(() => {
+      const h = document.createElement('div')
+      const head = document.createTextNode('ab')
+      const chip = makeChip('x.y')
+      const tail = document.createTextNode('cd')
+      h.append(head, chip, tail)
+      const pick = (off) => {
+        const r = chipRangeFromOffsets(h, off, off)
+        return [r.startContainer === head, r.startContainer === chip, r.startOffset,
+                r.startContainer === h, r.startContainer === tail]
+      }
+      // 头一个子节点就是胶囊：偏移 0 必须落在它**之前**（before），不能落到之后
+      const h2 = document.createElement('div')
+      const chip2 = makeChip('lead')
+      h2.append(chip2, document.createTextNode('zz'))
+      const r0 = chipRangeFromOffsets(h2, 0, 0)
+      return [pick(2), pick(5), pick(10), pick(11),
+              [r0.startContainer === h2, r0.startOffset, r0.startContainer === chip2]]
+    })()`)
+    // 'ab' 0..2 | {{x.y}} 2..9 | 'cd' 9..11
+    assert(atChipStart[4] === false && atChipStart[0] === true && atChipStart[2] === 2, `偏移 2 没落在 head 末尾：${JSON.stringify(atChipStart)}`)
+    assert(insideChip[3] === true && insideChip[2] === 2, `偏移 5（胶囊内部）应夹到胶囊之后：${JSON.stringify(insideChip)}`)
+    assert(inTail[4] === true && inTail[2] === 1, `偏移 10 没落在尾文本里：${JSON.stringify(inTail)}`)
+    // 末尾：落在尾文本的末尾或 host 的最后一个子节点之后，两者都等价
+    assert(
+      (atEnd[4] === true && atEnd[2] === 2) || (atEnd[3] === true && atEnd[2] === 3),
+      `偏移 11（末尾）没落到内容末尾：${JSON.stringify(atEnd)}`,
+    )
+    assert(beforeLeadChip[0] === true && beforeLeadChip[1] === 0, `偏移 0 没落在首个胶囊之前：${JSON.stringify(beforeLeadChip)}`)
+  } finally {
+    doc.createRange = saved
+  }
 })
 
 check('胶囊往返：多行含 {{}} 的值渲染后再读回，一字节不少', () => {
