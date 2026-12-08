@@ -114,7 +114,6 @@ from rpa_core.model.editor_caps import declared_capabilities  # noqa: E402
 from rpa_core.model.field_value import (  # noqa: E402
     as_python_value,
     is_python_value,
-    parse_field_value,
     python_source,
 )
 from rpa_core.model.references import IDENTIFIER, REFERENCE_RE, has_refs  # noqa: E402
@@ -1244,7 +1243,6 @@ def _is_in_loop(node: Any, target_id: str, in_loop: bool = False) -> bool:
     return False
 
 
-@api_method("rpa.variableScopes")
 def _variable_type_items(workflow: Workflow, node_id: str) -> dict[str, str]:
     """变量静态类型：设置变量读 varType，输出别名读产出 manifest 的 output_schema。"""
     result: dict[str, str] = {}
@@ -1253,12 +1251,16 @@ def _variable_type_items(workflow: Workflow, node_id: str) -> dict[str, str]:
             return
         if node.get("type") == "action":
             with_map = dict(node.get("with") or {})
-            if "varName" in with_map and "varType" in with_map:
-                name = str(with_map.get("varName") or "")
-                if name:
-                    result[name] = str(with_map.get("varType") or "string")
             manifest = _catalog_snapshot().get(str(node.get("command") or ""))
-            output_props = dict((getattr(manifest, "output_schema", None) or {}).get("properties") or {})
+            write_field = str(((getattr(manifest, "x_var_write", None) or {}).get("field")) or "")
+            name = str(with_map.get(write_field) or "") if write_field else ""
+            # 「是不是变量写入目标」认 x-var-write；缺省 varType 按 manifest 默认（string）记，
+            # 否则这类变量在树里退化成 unknown，`len():number` 就看不到了。
+            if name:
+                result[name] = str(with_map.get("varType") or "string")
+            output_props = dict(
+                (getattr(manifest, "output_schema", None) or {}).get("properties") or {}
+            )
             for key, alias in dict(node.get("output_aliases") or {}).items():
                 declared = dict(output_props.get(key) or {})
                 typ = declared.get("type")
@@ -1270,6 +1272,42 @@ def _variable_type_items(workflow: Workflow, node_id: str) -> dict[str, str]:
                 walk(child)
     walk(workflow.root.model_dump(by_alias=True))
     return result
+
+
+def _reference_children(name: str, type_name: str) -> list[dict[str, str]]:
+    """fx 树里某一项可展开的零参方法（按该类型自己的声明）。
+
+    ★ 不能写成「有方法就能展开」：字符串变量曾因此挂上网页对象的 `get_url()/get_title()`
+    ——引用能编译过，运行期把会话 ID 当 URL 返回。
+    """
+    if type_name not in ("webPage", "string"):
+        return []
+    return [
+        {
+            "name": str(decl["label"]),
+            "ref": f"{name}.{method}()",
+            "kind": "method",
+            "returns": str(decl["returns"]),
+        }
+        for method, decl in method_declarations(type_name).items()
+        if decl.get("readOnly")
+    ]
+
+
+def _variable_item(
+    name: str, scope: Any, origins: dict[str, str], value_types: dict[str, str]
+) -> dict[str, Any]:
+    type_name = "webPage" if name in scope.webpages else value_types.get(name, "unknown")
+    item: dict[str, Any] = {
+        "name": name,
+        "ref": name,
+        "origin": origins.get(name, ""),
+        "type": type_name,
+    }
+    children = _reference_children(name, type_name)
+    if children:
+        item["children"] = children
+    return item
 
 
 @api_method("rpa.variableScopes")
@@ -1324,37 +1362,15 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
         ),
         (
             "变量",
-            [
-                {
-                    "name": name,
-                    "ref": name,
-                    "origin": origins.get(name, ""),
-                    "type": "webPage" if name in scope.webpages else value_types.get(name, "unknown"),
-                    # 影刀 fx：树随对象类型展开；只列声明为只读的零参方法。
-                    **(
-                        {
-                            "type": "webPage",
-                            "children": [
-                                {
-                                    "name": str(decl["label"]),
-                                    "ref": f"{name}.{method}()",
-                                    "kind": "method",
-                                    "returns": str(decl["returns"]),
-                                }
-                                for method, decl in method_declarations("webPage").items()
-                            ],
-                        }
-                        if name in scope.webpages or value_types.get(name) == "string"
-                        else {}
-                    ),
-                }
-                for name in scope.variables
-            ],
+            [_variable_item(name, scope, origins, value_types) for name in scope.variables],
         ),
         ("循环变量", loop_items),
         (
             "错误变量",
-            [{"name": name, "ref": name, "origin": "catch", "type": "object"} for name in scope.error_vars],
+            [
+                {"name": name, "ref": name, "origin": "catch", "type": "object"}
+                for name in scope.error_vars
+            ],
         ),
     ]
     groups = [{"label": label, "items": items} for label, items in candidates if items]
@@ -3243,12 +3259,19 @@ def _schedule_error(error: ScheduleError) -> dict[str, Any]:
     return {"ok": False, "code": code, "error": str(error)}
 
 
+def _schedule_failure(exc: Exception) -> dict[str, Any]:
+    """调度读写的统一失败形态：业务错误走 `_schedule_error`，IO 错误单独给码。"""
+    if isinstance(exc, ScheduleError):
+        return _schedule_error(exc)
+    return {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+
+
 @api_method("rpa.listSchedules")
 def list_schedules() -> dict[str, Any]:
     try:
         tasks = _scheduler_instance().list()
     except (ScheduleError, OSError) as exc:
-        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+        return _schedule_failure(exc)
     return {"ok": True, "schedules": tasks, "applicationOnly": True}
 
 
@@ -3269,7 +3292,7 @@ def save_schedule(schedule: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         return {"ok": False, "code": "SCHEDULE_INVALID", "error": "revision 必须是整数"}
     except (ScheduleError, OSError) as exc:
-        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+        return _schedule_failure(exc)
     return {"ok": True, "schedule": task}
 
 
@@ -3278,7 +3301,7 @@ def delete_schedule(id: str) -> dict[str, Any]:
     try:
         task = _scheduler_instance().delete(id)
     except (ScheduleError, OSError) as exc:
-        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+        return _schedule_failure(exc)
     return {"ok": True, "deleted": task}
 
 
@@ -3287,7 +3310,7 @@ def run_schedule_now(id: str) -> dict[str, Any]:
     try:
         task = _scheduler_instance().run_now(id)
     except (ScheduleError, OSError) as exc:
-        return _schedule_error(exc) if isinstance(exc, ScheduleError) else {"ok": False, "code": "SCHEDULE_IO", "error": str(exc)}
+        return _schedule_failure(exc)
     if not task.get("ok", True):
         return task
     return {"ok": True, "runId": task.get("lastRunId"), "schedule": task}

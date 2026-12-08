@@ -1193,14 +1193,20 @@ checkAsync('变量树：数字字段保留普通变量，非数字项置灰并�
   stringItem.dispatch('click')
   assert(form.querySelector('[data-key="msg"]').value === '', '置灰变量仍被插入')
   const expand = stringItem.querySelector('.scopeExpand')
-  if (expand) {
-    expand.dispatch('click')
-    const children = menu.querySelectorAll('.scopeMethod')
-    assert(children.length, '置灰对象不能展开看方法')
-    for (const child of children) {
-      assert(child.querySelector('.scopeType').textContent, '方法没有返回类型')
-    }
-  }
+  assert(expand, '置灰的字符串变量没有展开按钮——用户看不到它的 number 派生值')
+  expand.dispatch('click')
+  const methodRows = Array.from(menu.querySelectorAll('.scopeMethod'))
+  const lenRow = methodRows.find((row) => (row.title || '').includes('alpha.len()'))
+  assert(lenRow, '字符串变量没有 len 方法行')
+  assert(
+    !methodRows.some((row) => /alpha\.get_(url|title)/.test(row.title || '')),
+    '字符串变量挂上了网页对象的方法（编译能过，运行期把会话 ID 当 URL）',
+  )
+  assert(lenRow.querySelector('.scopeType').textContent === 'number', 'len 的返回类型不是 number')
+  lenRow.dispatch('click')
+  // 置灰只挡「把整串文本塞进数字参数」，不挡它派生出的 number 方法（数字字段唯一的数字入口）
+  const inserted = form.querySelector('[data-key="msg"]').value
+  assert(inserted === '{{alpha.len()}}', `数字方法没插进去：${inserted}`)
   run('closeScopeMenu()')
 })
 

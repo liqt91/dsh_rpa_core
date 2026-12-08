@@ -186,3 +186,14 @@ def test_resolve_inputs_dispatches_by_declared_capability():
         "url": "新闻",
         "script": "console.log({{inputs.keyword}})",
     }
+
+
+def test_string_length_method_is_a_number_and_needs_a_string():
+    """`{{v.len()}}` 是数字派生值（数字参数要靠它），类型不匹配与未知方法都硬失败。"""
+    scopes = {"variables": {"title": "小红书", "count": 3}, "webpageAliases": ["page"]}
+    assert resolve("{{title.len()}}", scopes) == 3
+    assert resolve_inputs({"ms": "{{title.len()}}"}, {"ms"}, scopes) == {"ms": 3}
+    with pytest.raises(ReferenceError, match="requires a string"):
+        resolve("{{count.len()}}", scopes)
+    with pytest.raises(ReferenceError, match="Unknown method reference"):
+        resolve("{{title.get_url()}}", scopes)

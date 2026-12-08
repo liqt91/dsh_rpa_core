@@ -168,7 +168,11 @@ def test_while_loop_terminates_on_condition_and_guards_max_iterations(tmp_path):
                             "type": "action",
                             "id": "inc",
                             "command": "data.setVar",
-                            "with": {"varName": "cnt", "varType": "number", "value": "{{py: cnt + 1}}"},
+                            "with": {
+                                "varName": "cnt",
+                                "varType": "number",
+                                "value": "{{py: cnt + 1}}",
+                            },
                         },
                     ],
                 },

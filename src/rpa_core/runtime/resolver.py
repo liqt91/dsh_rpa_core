@@ -62,15 +62,21 @@ def _call_reference(path: str, scopes: dict[str, Any]) -> Any:
     if not match:
         return None
     owner, method = match.groups()
-    # 目前唯一可跨到普通/JS 参数的对象是网页会话；Py 模式仍在 worker 用真对象。
-    if path.split(".", 1)[0] not in set(scopes.get("webpageAliases") or []):
+    is_webpage = path.split(".", 1)[0] in set(scopes.get("webpageAliases") or [])
+    target = _lookup(owner, scopes)
+    # 值类型方法（目前只有 `string.len():number`）在本地算，不拉起扩展通道；
+    # 数字参数要接「长度」这类派生值时走这条路，别为它造 RPC。
+    if not is_webpage and method_declaration("string", method) is not None:
+        if not isinstance(target, str):
+            raise ReferenceError(f"Method {method} requires a string value: {path}")
+        return len(target)
+    if not is_webpage:
         raise ReferenceError(f"Unknown method reference: {path}")
     if method_declaration("webPage", method) is None:
         raise ReferenceError(f"Method is not declared for webpage references: {method}")
     # 延迟导入：resolver 是普通数据字段的热路径，不能为没用网页对象的流程拉起扩展通道。
     from rpa_core.workers.webpage import WebPage
 
-    target = _lookup(owner, scopes)
     return getattr(WebPage(str(target)), method)()
 
 

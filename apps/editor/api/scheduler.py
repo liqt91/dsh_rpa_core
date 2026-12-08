@@ -17,7 +17,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, time as day_time
+from datetime import datetime
+from datetime import time as day_time
 from pathlib import Path
 from typing import Any
 
@@ -209,15 +210,22 @@ class ScheduleScheduler:
                 )
             # 显式编辑只认这几个字段：调度状态由调度器写，界面不能伪造 lastRunAt。
             patch = _validate_task({**current, **payload, "id": task_id})
-            for key in ("createdAt", "updatedAt", "nextRunAt", "lastRunAt", "lastRunId", "lastStatus", "lastError"):
+            for key in (
+                "createdAt", "updatedAt", "nextRunAt", "lastRunAt",
+                "lastRunId", "lastStatus", "lastError",
+            ):
                 patch[key] = current.get(key)
             self._require_flow(patch["flow"])
             now = self.now()
             patch["revision"] = current["revision"] + 1
             patch["updatedAt"] = _now_iso(now)
-            scheduling_changed = any(patch[key] != current[key] for key in ("flow", "trigger", "enabled"))
+            scheduling_changed = any(
+                patch[key] != current[key] for key in ("flow", "trigger", "enabled")
+            )
             if scheduling_changed:
-                patch["nextRunAt"] = next_run_at(patch["trigger"], now) if patch["enabled"] else None
+                patch["nextRunAt"] = (
+                    next_run_at(patch["trigger"], now) if patch["enabled"] else None
+                )
             _write(path, patch)
             self._notify()
             return patch
@@ -338,12 +346,18 @@ class ScheduleScheduler:
                     # 运行忙不是流程失败；记跳过，等待下一个正常周期，不堆积。
                     self._record_skipped(task, "已有流程正在运行，本次不排队", now)
                     return {"id": task["id"], "status": "skipped"}
-                self._record_skipped(task, str(result.get("error") or result.get("code") or "启动失败"), now)
+                self._record_skipped(
+                    task,
+                    str(result.get("error") or result.get("code") or "启动失败"),
+                    now,
+                )
                 return {"id": task["id"], "status": "failed"}
             return self._record_started(task, result, now)
         return None
 
-    def _record_started(self, task: dict[str, Any], result: dict[str, Any], now: float) -> dict[str, Any]:
+    def _record_started(
+        self, task: dict[str, Any], result: dict[str, Any], now: float
+    ) -> dict[str, Any]:
         task["lastRunAt"] = _now_iso(now)
         task["lastRunId"] = result.get("runId")
         task["lastStatus"] = "running"

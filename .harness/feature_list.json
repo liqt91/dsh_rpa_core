@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "fx-numeric-method",
+      "title": "fx 树按类型给方法：字符串只展开 len():number（真实现），不串 webPage 方法；数字字段靠它填数字",
+      "passes": true
+    },
+    {
       "id": "fx-variable-tree",
       "title": "fx 树状展示变量与方法，右侧统一标类型；数字字段非数字项置灰但可展开，number 方法可插入",
       "passes": true

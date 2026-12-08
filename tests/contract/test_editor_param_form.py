@@ -311,7 +311,10 @@ def test_variable_menu_expands_declared_webpage_read_methods(editor):
         for child in webpage["children"]
     )
     assert not any("reload" in child["ref"] for child in webpage["children"])
-    assert "children" not in plain
+    # 字符串变量只展开自己的方法（len:number），不许挂网页对象的方法：
+    # 挂上了引用也编译得过，运行期会把会话 ID 当 URL。
+    assert [child["ref"] for child in plain.get("children") or []] == ["plain.len()"]
+    assert plain["children"][0]["returns"] == "number"
 
 
 def test_variable_menu_hides_later_and_self_declarations(editor):

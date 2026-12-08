@@ -36,8 +36,8 @@ def test_variable_scopes_expose_types_and_numeric_method():
     from rpa_core.model.variable_types import method_declarations
 
     methods = method_declarations("webPage")
-    assert methods["get_scroll_y"]["returns"] == "number"
     assert methods["get_url"]["returns"] == "string"
+    assert all(decl["returns"] == "string" for decl in methods.values())
     assert method_declarations("string")["len"]["returns"] == "number"
 
 

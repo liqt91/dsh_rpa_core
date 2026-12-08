@@ -578,3 +578,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-08 | chip-editing-fixes | done | 修复 fx 夺选区导致末尾/最前插入：保存 Range 并在无 Selection 时复用；粘贴删选区、接管撤销/重做，fx/删除/粘贴进历史；数字 fx 过滤对象，select 撤掉未分型变量组。代码路径判据+UI 51/51+构建绿，真机交互待复核。
 2026-12-08 | chip-clipboard-numeric | done | 数字 fx 恢复普通变量、对象仅展开 number 方法（新增 webPage.get_scroll_y）；copy/cut 把选区序列化为 {{ref}} 写 text/plain，paste 恢复胶囊。源码判据、UI 51/51、对象/值模型契约与构建绿；真机手感待复核。
 2026-12-08 | fx-variable-tree | done | fx 改树状变量/方法：RPC 标 string/number/webPage 等类型，前端右侧类型标签；数字字段不匹配项置灰不隐藏、对象可展开、number 方法可插入。string 补 len:number，webPage.get_scroll_y 进树。UI 52/52、对象/能力/值模型契约与构建绿。
+2026-12-08 | fx-numeric-method | done | 修正 fx 树类型串味：字符串变量不再挂 webPage 方法（曾编译能过、运行期把会话 ID 当 URL）。数字字段的数字入口改为真实现 string.len():number（resolver 本地算，非字符串硬报错）；删掉未验证的 get_scroll_y 与并不存在的 getScrollPosition RPC。编译期方法白名单放宽到「任一类型声明过」，类型不匹配留运行期。缺省 varType 按 x-var-write 记 string；两条负向（类型泄漏、len 守卫）实测红并还原；UI 52/52、契约 66 项、ruff 全仓与构建绿。顺带修 scheduler.py 5 处 E501 + 导入序，全仓 ruff 复绿。

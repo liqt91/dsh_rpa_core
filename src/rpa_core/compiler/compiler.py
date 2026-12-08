@@ -483,8 +483,13 @@ class WorkflowCompiler:
             method_match = _METHOD_REFERENCE.fullmatch("{{" + reference + "}}")
             if method_match:
                 owner, method = method_match.groups()
-                if method_declaration("webPage", method) is None:
-                    raise WorkflowCompileError(f"Unsupported webpage method: {method}")
+                # 编译期不知道变量类型（引用不校验类型），只看「这套方法有没有在任何类型上声明过」；
+                # 类型不匹配留到运行期（`string.len` 传非字符串会明确报错）。
+                if (
+                    method_declaration("webPage", method) is None
+                    and method_declaration("string", method) is None
+                ):
+                    raise WorkflowCompileError(f"Unsupported reference method: {method}")
                 reference = owner
             root, *parts = reference.split(".")
             if root == "inputs":
