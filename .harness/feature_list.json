@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "chip-editing-fixes",
+      "title": "胶囊按保存选区插入，粘贴覆盖选区，撤销/重做接管；数字 fx 过滤对象，select 不盲加变量",
+      "passes": true
+    },
+    {
       "id": "field-value-model",
       "title": "字段值模型统一：Py 以 {{py:...}} 落在 with，删除 _exprModes；编译/运行/重开/改名同源，受限引用与完整表达式分层",
       "passes": true

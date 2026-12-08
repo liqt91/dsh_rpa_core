@@ -1156,7 +1156,7 @@ checkAsync('下拉层：不声明 fx 的字段被整格替换时会明说，不�
   )
 })
 
-checkAsync('入口层：select 声明变量选项时在同一下拉给字符串变量，不开 Py', async () => {
+checkAsync('入口层：select 固定选项不混对象变量，不开 fx/Py', async () => {
   const form = primeForm({
     ...FIELD, fx: false, python: false, type: 'string', multiline: false,
     enum: [{ value: 'msedge', label: 'Edge' }], variableOptions: true,
@@ -1164,10 +1164,7 @@ checkAsync('入口层：select 声明变量选项时在同一下拉给字符串�
   })
   await new Promise((resolve) => setImmediate(resolve))
   const select = form.querySelector('[data-key="msg"]')
-  const group = Array.from(select.children).find((node) => node.tagName === 'OPTGROUP')
-  assert(group && group.label === '变量（字符串）', '变量没进 select 的分组')
-  const option = Array.from(group.children).find((node) => node.tagName === 'OPTION')
-  assert(option.value === '{{inputs.who}}', `变量值不是整串引用：${option.value}`)
+  assert(!Array.from(select.children).some((node) => node.tagName === 'OPTGROUP'), '变量类型未声明，不该盲加变量组')
   assert(!form.querySelector('.exprBar'), 'select 不该多一个 fx/Py 按钮组')
 })
 

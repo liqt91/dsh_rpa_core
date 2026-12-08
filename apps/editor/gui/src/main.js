@@ -1192,6 +1192,7 @@ function onScopeOutside(event) {
 /** 在光标处插入一段文本：变量菜单与「选变量」下拉共用一份光标口径，否则两处插法会漂。 */
 function insertAtCaret(control, snippet) {
   if (control && control.chipInput) {
+    pushChipUndo(control)
     insertChipAtCaret(control, snippet)
     return
   }
@@ -1314,7 +1315,7 @@ function readChipValue(host) {
  */
 function chipEligible(field) {
   const type = field.type || 'string'
-  return type === 'string'
+  return type === 'string' && !field.enumSource && !field.elementRef && !field.ref
 }
 
 /**
@@ -1331,6 +1332,10 @@ function makeChipInput(field) {
   host.setAttribute('role', 'textbox')
   host.setAttribute('spellcheck', 'false')
   host.chipInput = true
+  host.savedRange = null
+  host.undoStack = []
+  host.redoStack = []
+  host.lastEditValue = field.valueText
   if (field.hasDefault) host.dataset.placeholder = `未设置 · ${defaultHint(field)}`
   else host.dataset.placeholder = '未设置'
   Object.defineProperty(host, 'value', {
@@ -1355,8 +1360,38 @@ function makeChipInput(field) {
     }
   })
 
+  host.addEventListener('mouseup', () => rememberChipRange(host))
+  host.addEventListener('keyup', () => rememberChipRange(host))
+  host.addEventListener('focus', () => rememberChipRange(host))
+
+  host.addEventListener('beforeinput', (event) => {
+    if (event.inputType === 'historyUndo') {
+      event.preventDefault()
+      undoChip(host)
+      return
+    }
+    if (event.inputType === 'historyRedo') {
+      event.preventDefault()
+      redoChip(host)
+      return
+    }
+    pushChipUndo(host)
+  })
+
   // 退格 / Delete：光标紧贴胶囊时整块删除，而不是删括号里的字符。
   host.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault()
+      if (event.shiftKey) redoChip(host)
+      else undoChip(host)
+      return
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      event.preventDefault()
+      redoChip(host)
+      return
+    }
+    if (!event.ctrlKey && !event.metaKey) pushChipUndo(host)
     if (event.key !== 'Backspace' && event.key !== 'Delete') return
     const sel = window.getSelection()
     if (!sel || !sel.rangeCount) return
@@ -1377,6 +1412,7 @@ function makeChipInput(field) {
         if (prev.nodeType === Node.ELEMENT_NODE && prev.classList.contains('varChip')) {
           event.preventDefault()
           prev.remove()
+          host.lastEditValue = readChipValue(host)
           refreshDirty()
           return
         }
@@ -1386,6 +1422,7 @@ function makeChipInput(field) {
         if (next.nodeType === Node.ELEMENT_NODE && next.classList.contains('varChip')) {
           event.preventDefault()
           next.remove()
+          host.lastEditValue = readChipValue(host)
           refreshDirty()
           return
         }
@@ -1399,6 +1436,7 @@ function makeChipInput(field) {
       if (node && node.nodeType === Node.ELEMENT_NODE && node.classList.contains('varChip')) {
         event.preventDefault()
         node.remove()
+        host.lastEditValue = readChipValue(host)
         refreshDirty()
       }
     }
@@ -1408,6 +1446,8 @@ function makeChipInput(field) {
   // 多行文本按 `\n` 拆成文本节点 + `<br>`，否则 contenteditable 里换行不显示。
   host.addEventListener('paste', (event) => {
     event.preventDefault()
+    rememberChipRange(host)
+    pushChipUndo(host)
     const text = (event.clipboardData || window.clipboardData).getData('text/plain')
     if (!text) return
     // 把粘贴文本按引用拆分，逐段插入（文本直接插，引用做成胶囊）
@@ -1424,12 +1464,13 @@ function makeChipInput(field) {
         }
       }
     }
+    host.lastEditValue = readChipValue(host)
     refreshDirty()
   })
 
   // 选中样式：胶囊被选中时给高亮（contenteditable=false 的块默认不显示选中态）。
-  // 用 mouseup / keyup 监听选区变化，比 selectionchange 更轻。
   const paintSelection = () => {
+    rememberChipRange(host)
     const sel = window.getSelection()
     if (!sel || !sel.rangeCount) return
     const range = sel.getRangeAt(0)
@@ -1439,15 +1480,130 @@ function makeChipInput(field) {
       chipRange.selectNode(chip)
       // 选区与胶囊有交集即算选中
       const intersects =
-        range.compareBoundaryPoints(Range.END_TO_START, chipRange) < 0 &&
-        range.compareBoundaryPoints(Range.START_TO_END, chipRange) > 0
+        range.compareBoundaryPoints(Range.START_TO_START, chipRange) <= 0 &&
+        range.compareBoundaryPoints(Range.END_TO_END, chipRange) >= 0
       chip.classList.toggle('selected', intersects)
     }
   }
   host.addEventListener('mouseup', paintSelection)
   host.addEventListener('keyup', paintSelection)
+  host.addEventListener('selectstart', paintSelection)
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('selectionchange', () => {
+      const selection = window.getSelection && window.getSelection()
+      if (selection && selection.rangeCount && host.contains(selection.anchorNode)) paintSelection()
+    })
+  }
 
   return host
+}
+
+function rememberChipRange(host) {
+  if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return
+  const selection = window.getSelection()
+  if (!selection || !selection.rangeCount) return
+  const range = selection.getRangeAt(0)
+  if (range && host.contains(range.startContainer) && host.contains(range.endContainer)) {
+    host.savedRange = range.cloneRange()
+  }
+}
+
+function chipOffset(host, node, offset) {
+  // 把 DOM Range 折成序列化文本里的字符偏移：撤销重渲染后仍能找回光标。
+  const range = document.createRange()
+  range.selectNodeContents(host)
+  range.setEnd(node, offset)
+  return readChipValue({ childNodes: range.cloneContents().childNodes }).length
+}
+
+function chipRangeFromOffsets(host, start, end = start) {
+  const range = document.createRange()
+  let passed = 0
+  let startSet = false
+  const visit = (node) => {
+    const length = node.nodeType === 3 ? node.nodeValue.length : 0
+    if (node.nodeType === 3) {
+      if (!startSet && passed + length >= start) {
+        range.setStart(node, start - passed)
+        startSet = true
+      }
+      if (passed + length >= end) {
+        range.setEnd(node, end - passed)
+        return true
+      }
+      passed += length
+    } else if (node.classList && node.classList.contains('varChip')) {
+      const size = readChipValue({ childNodes: [node] }).length
+      if (!startSet && start <= passed) {
+        range.setStartBefore(node)
+        startSet = true
+      }
+      if (end <= passed) {
+        range.setEndBefore(node)
+        return true
+      }
+      passed += size
+    } else {
+      for (const child of Array.from(node.childNodes || [])) {
+        if (visit(child)) return true
+      }
+    }
+    return false
+  }
+  for (const child of Array.from(host.childNodes || [])) {
+    if (visit(child)) break
+  }
+  if (!startSet) range.setStart(host, host.childNodes.length)
+  if (passed < end) range.setEnd(host, host.childNodes.length)
+  return range
+}
+
+function snapshotChip(host) {
+  let start = host.value.length
+  let end = start
+  if (host.savedRange) {
+    start = chipOffset(host, host.savedRange.startContainer, host.savedRange.startOffset)
+    end = chipOffset(host, host.savedRange.endContainer, host.savedRange.endOffset)
+  }
+  return { text: readChipValue(host), start, end }
+}
+
+function pushChipUndo(host) {
+  const snap = snapshotChip(host)
+  if (host.undoStack.length && host.undoStack[host.undoStack.length - 1].text === snap.text) return
+  host.undoStack.push(snap)
+  if (host.undoStack.length > 100) host.undoStack.shift()
+  host.redoStack = []
+}
+
+function restoreChip(host, snap) {
+  if (!snap) return
+  host.value = snap.text
+  host.lastEditValue = snap.text
+  host.savedRange = null
+  if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+    const selection = window.getSelection()
+    const range = chipRangeFromOffsets(host, snap.start, snap.end)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    host.savedRange = range
+  }
+  refreshDirty()
+  if (typeof host.focus === 'function') host.focus()
+}
+
+function undoChip(host) {
+  if (!host.undoStack.length) return false
+  host.redoStack.push(snapshotChip(host))
+  restoreChip(host, host.undoStack.pop())
+  return true
+}
+
+function redoChip(host) {
+  if (!host.redoStack.length) return false
+  host.undoStack.push(snapshotChip(host))
+  restoreChip(host, host.redoStack.pop())
+  return true
 }
 
 /** 在胶囊输入里插到光标处：`{{ref}}` 插成胶囊，`\n` 插成 `<br>`，其它文本原样插。 */
@@ -1461,14 +1617,17 @@ function insertChipAtCaret(host, snippet) {
   else node = document.createTextNode(snippet)
   const selection =
     typeof window !== 'undefined' && typeof window.getSelection === 'function' ? window.getSelection() : null
-  if (!selection || typeof document.createRange !== 'function') {
-    // 没有 Selection API（判据替身 / 极旧内核）：追加到末尾。宁可位置不准，也不能吞掉输入。
+  if ((!selection && !host.savedRange) || typeof document.createRange !== 'function') {
+    // 没有 Selection API 也没有保存选区：追加到末尾。宁可位置不准，也不能吞掉输入。
     host.append(node)
     if (typeof host.focus === 'function') host.focus()
     return
   }
   let range = null
-  if (selection.rangeCount > 0) {
+  // fx 按钮会夺走焦点/选区：优先用输入框失去焦点前保存的 Range。
+  if (host.savedRange && host.contains(host.savedRange.startContainer)) {
+    range = host.savedRange
+  } else if (selection.rangeCount > 0) {
     const candidate = selection.getRangeAt(0)
     if (candidate && host.contains(candidate.startContainer)) range = candidate
   }
@@ -1483,8 +1642,12 @@ function insertChipAtCaret(host, snippet) {
   if (node.parentNode) node.parentNode.insertBefore(tail, node.nextSibling)
   range.setStartAfter(node)
   range.collapse(true)
-  selection.removeAllRanges()
-  selection.addRange(range)
+  if (selection) {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+  host.savedRange = range.cloneRange()
+  host.lastEditValue = readChipValue(host)
   if (typeof host.focus === 'function') host.focus()
 }
 
@@ -1493,7 +1656,9 @@ function insertTag(control, ref) {
   const key = control.dataset ? control.dataset.key : ''
   const inStruct = panelMode === 'struct'
   const inPy = !inStruct && Boolean(key && (exprModes[key] || '') === 'python')
+  if (control && control.chipInput) rememberChipRange(control)
   insertAtCaret(control, inPy ? ref : '{{' + ref + '}}')
+  // syncSlot 只读序列化文本，不能给 control.value 赋值——那会重渲染并抹掉光标。
   if (!inStruct && key) syncSlot(key, control.value, exprModes[key] || '')
 }
 
@@ -1545,6 +1710,10 @@ async function openScopeMenu(anchor, field, control) {
   for (const group of groups) {
     menu.append(mk('div', 'scopeGroup', group.label))
     for (const item of group.items) {
+      // 数字参数不能接网页对象/流程输入对象；只给可转成数字的普通变量。
+      if (field.type === 'integer' || field.type === 'number') {
+        if (item.type === 'webPage' || item.children || group.label === '流程参数') continue
+      }
       const row = mk('button', 'scopeItem')
       row.type = 'button'
       row.setAttribute('role', 'option')
@@ -1861,21 +2030,8 @@ function buildControl(field) {
     }
     for (const option of field.enum) addOption(control, String(option.value), option.label)
     // 影刀 select：变量不是另一个 fx 按钮，而是加入同一下拉；按字段声明启用。
-    if (field.variableOptions && field.type === 'string') {
-      const group = document.createElement('optgroup')
-      group.label = '变量（字符串）'
-      group.dataset.variableOptions = 'true'
-      control.append(group)
-      loadScope().then((scope) => {
-        for (const item of scopeItems(scope)) {
-          const option = document.createElement('option')
-          option.value = '{{' + item.ref + '}}'
-          option.textContent = `${item.name}（变量）`
-          group.append(option)
-        }
-        if (field.set && String(field.value || '').startsWith('{{')) control.value = String(field.value)
-      }).catch(() => { group.label = '变量读取失败' })
-    }
+  // select 先只保留固定选项；变量选项待类型匹配（值语义）再接，避免塞对象/数字进字符串。
+  // 参见 §11：影刀这里按 Field.Type 过滤，当前变量清单没有足够类型信息，不盲放。
     control.value = field.set || field.semantic === 'enum' ? String(field.value ?? '') : ''
   } else if (field.type === 'boolean') {
     control = document.createElement('select')
