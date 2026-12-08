@@ -67,6 +67,9 @@ const el = {
   // compileOut 的 id 一个没改（只是父节点从 aside#right 换成 section#nodeFloat），
   // 所以下面十几处写入路径全都不用动。
   float: document.querySelector('#nodeFloat'),
+  // 打开编辑窗时铺满全屏的遮罩：编辑期间画布 / 左栏 / 顶栏都不许点，
+  // 否则「点了别的指令 → 弹未保存提示 → 刚填的东西丢不丢」成了每次都要答的题。
+  floatMask: document.querySelector('#floatMask'),
   floatHead: document.querySelector('#nodeFloatHead'),
   floatClose: document.querySelector('#nodeFloatClose'),
   floatTitle: document.querySelector('#nodeFloatTitle'),
@@ -272,12 +275,16 @@ function openNodeFloat(card) {
     // 默认贴右上——就是原来右栏待的位置，肌肉记忆不用改
     setFloatPos(vw - width - 20, FLOAT_TOP)
   }
+  // 模态：编辑窗开着就把其它区域罩住。遮罩在浮层之下（z 25 < 30），
+  // 所以浮层自己的按钮、fx 菜单、提示条照常能点。
+  if (el.floatMask) el.floatMask.hidden = false
   if (el.floatTitle) el.floatTitle.textContent = (card && card.label) || '节点详情'
 }
 
 function closeNodeFloat() {
   if (!el.float) return
   el.float.hidden = true
+  if (el.floatMask) el.floatMask.hidden = true
 }
 
 function bindNodeFloatDrag() {
@@ -805,11 +812,95 @@ async function moveCard(nodeId, target) {
   }
 }
 
-async function removeCard(card) {
+/* ---- 行内确认气泡 ---------------------------------------------------------
+ * 删除节点原来走 `window.confirm`：那是宿主画的系统对话框，位置由它说了算
+ * （窗口正中，甚至另一块屏幕），离刚点的那个「×」十万八千里。删除是就地决策，
+ * 确认也应该就地出现：气泡贴着删除按钮，就地确认 / 就地取消。
+ */
+let confirmPop = null
+let confirmPopCleanup = null
+
+function closeConfirmPop(result = false) {
+  if (confirmPopCleanup) {
+    confirmPopCleanup()
+    confirmPopCleanup = null
+  }
+  if (confirmPop && confirmPop.parentNode) confirmPop.parentNode.removeChild(confirmPop)
+  confirmPop = null
+  return result
+}
+
+/** 在 anchor 附近弹一个确认气泡，返回 Promise<boolean>（点外面 / Esc = 取消）。 */
+function confirmPopover(anchor, { title, okText = '删除', cancelText = '取消' }) {
+  closeConfirmPop(false)
+  const rect = anchor && anchor.getBoundingClientRect
+    ? anchor.getBoundingClientRect()
+    : { left: 0, right: 0, top: 0, bottom: 0 }
+  const box = mk('div', 'confirmPop')
+  box.setAttribute('role', 'alertdialog')
+  const text = mk('div', 'confirmPopText', title)
+  const actions = mk('div', 'confirmPopActions')
+  const ok = mk('button', 'confirmPopOk', okText)
+  const cancel = mk('button', 'confirmPopCancel', cancelText)
+  ok.type = cancel.type = 'button'
+  actions.append(cancel, ok)
+  box.append(text, actions)
+
+  const vw = Number(window.innerWidth) || 1280
+  const vh = Number(window.innerHeight) || 800
+  const POP_W = 264
+  const POP_H = 104
+  // 右对齐按钮：删除按钮在卡片最右缘，气泡右缘对齐它，视线不用横移
+  const left = Math.max(8, Math.min((rect.right || rect.left || 0) - POP_W, vw - POP_W - 8))
+  // 默认落在按钮下方；下方放不下就翻到上方，绝不能伸出视口
+  let top = (rect.bottom || 0) + 6
+  if (top + POP_H > vh - 8) top = Math.max(8, (rect.top || 0) - POP_H - 6)
+  box.style.left = `${Math.round(left)}px`
+  box.style.top = `${Math.round(top)}px`
+
+  let done = false
+  let resolve = null
+  const promise = new Promise((res) => { resolve = res })
+  const finish = (value) => {
+    if (done) return
+    done = true
+    closeConfirmPop()
+    resolve(value)
+  }
+  const onOutside = (event) => {
+    if (box.contains(event.target)) return
+    finish(false)
+  }
+  const onKey = (event) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      finish(false)
+    }
+  }
+  confirmPop = box
+  confirmPopCleanup = () => {
+    document.removeEventListener?.('mousedown', onOutside)
+    document.removeEventListener?.('keydown', onKey)
+  }
+  ok.addEventListener('click', () => finish(true))
+  cancel.addEventListener('click', () => finish(false))
+  box.addEventListener('mousedown', (event) => event.stopPropagation())
+  ;(document.body || el.cards).append(box)
+  document.addEventListener?.('mousedown', onOutside)
+  document.addEventListener?.('keydown', onKey)
+  // 默认焦点给「取消」：删除是破坏性动作，回车不能顺手就删了
+  if (typeof cancel.focus === 'function') cancel.focus()
+  return promise
+}
+
+async function removeCard(card, anchor) {
   if (!currentPath) return
   const doomed = cards.find((c) => c.id === card.id)
   if (!doomed) return
-  if (!window.confirm(`删除「${doomed.label}」？容器节点会连同里面的节点一起删。`)) return
+  const ok = await confirmPopover(anchor, {
+    title: `删除「${doomed.label}」？容器节点会连同里面的节点一起删。`,
+  })
+  if (!ok) return
   try {
     const res = await ppx.call('rpa.deleteNode', { path: currentPath, node_id: card.id })
     if (!res.ok) {
@@ -977,7 +1068,7 @@ function renderCards() {
       del.title = '删除这个节点（容器会连同里面的一起删）'
       del.addEventListener('click', (event) => {
         event.stopPropagation()
-        removeCard(card)
+        removeCard(card, del)
       })
       row.append(del)
       row.title = compileError

@@ -104,9 +104,12 @@
 
     <!-- 节点详情浮层（M109）：原来右栏 340px 里塞着参数 + 引用面板 + 输出变量 +
          fx 菜单 + AST + 编译回显，`browser.click` 的 13 个字段扣掉标签列后控件只剩
-         ~180px。改成**非模态可拖浮层**：不遮画布，能边看流程边填；中栏吃满宽度。
+         ~180px。改成可拖浮层：中栏吃满宽度；编辑期间用 #floatMask 罩住其它区域，
+         免得点别的指令时不停弹「未保存」提示。
          id 一个不改（paramForm / saveBtn / revertBtn / dirty / unset / rpcMs /
          detail / compileOut），main.js 里十几处写入路径原样有效。 -->
+    <!-- 遮罩：只挡点击，不做「点外面就关」——未保存的表单不能一下点没 -->
+    <div id="floatMask" class="floatMask" hidden aria-hidden="true"></div>
     <section id="nodeFloat" class="nodeFloat" hidden aria-labelledby="nodeFloatTitle">
       <div id="nodeFloatHead" class="nodeFloatHead" title="按住拖动浮层">
         <span id="nodeFloatTitle" class="nodeFloatTitle">节点详情</span>

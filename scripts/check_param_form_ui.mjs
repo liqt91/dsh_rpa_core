@@ -992,6 +992,75 @@ checkAsync('浮层：已展开时切换节点只换标题，不把用户拖到�
   assert(run('el.floatTitle.textContent') === '乙', '换了节点，标题还是上一个')
 })
 
+checkAsync('编辑窗是模态的：打开时黑色遮罩罩住其它区域', async () => {
+  // 2026-12-08 用户反馈：编辑指令属性时点别的指令会反复弹「未保存」提示。
+  // 改成编辑期间其它区域不可点，而不是靠每次弹窗问一遍。
+  run('openNodeFloat({ id: "a", label: "甲" })')
+  assert(run('el.float.hidden') === false, '浮层没打开')
+  assert(run('el.floatMask.hidden') === false, '打开编辑窗没有罩住其它区域')
+  const html = fs.readFileSync(HTML, 'utf8')
+  const css = fs.readFileSync(CSS, 'utf8')
+  assert(html.includes('id="floatMask"'), 'editor.html 里没有遮罩元素（光有 JS 开关等于没装）')
+
+  // 遮罩必须铺满全屏、且压在浮层**之下**：盖错层级就连保存按钮都点不到了
+  const maskCss = /\.floatMask\s*\{([^}]*)\}/.exec(css)
+  const floatCss = /\.nodeFloat\s*\{([^}]*)\}/.exec(css)
+  assert(maskCss && /inset:\s*0/.test(maskCss[1]), '遮罩没铺满全屏（还有区域点得到）')
+  assert(/background:\s*rgba\(/.test(maskCss[1]), '遮罩不是半透明黑色层')
+  const maskZ = Number(/z-index:\s*(\d+)/.exec(maskCss[1])[1])
+  const floatZ = Number(/z-index:\s*(\d+)/.exec(floatCss[1])[1])
+  assert(maskZ < floatZ, `遮罩(${maskZ})盖在浮层(${floatZ})之上：保存/关闭按钮会被它挡住`)
+})
+
+check('编辑窗关闭就收遮罩（开着不关画布就点不动）', () => {
+  // 与「打开」那条分开：合在一条里时，开头那句 closeNodeFloat() 会先把后面的断言
+  // 顶掉，负向注入就说不清是哪一条报的（实测踩到）。
+  run('el.floatMask.hidden = false')
+  run('closeNodeFloat()')
+  assert(run('el.floatMask.hidden') === true, '关掉编辑窗后遮罩还留着（画布再也点不动）')
+})
+
+checkAsync('删除确认：气泡贴着删除按钮，取消不发删除，确认才发', async () => {
+  // 原来是 window.confirm：系统对话框落在窗口正中，离刚点的「×」很远。
+  run('closeNodeFloat()')
+  run('currentPath = "workflows/probe/workflow.json"')
+  run('cards = [{ id: "log1", kind: "action", command: "data.log", label: "记录日志", no: 1, depth: 0 }]')
+  run('renderCards()')
+  calls.length = 0
+  const del = run('el.cards.children.find((n) => n.dataset && n.dataset.nodeId === "log1").querySelector(".del")')
+  assert(del, '卡片上没有删除按钮')
+  // 给一个贴近真机的按钮位置，验证气泡的锚定算式（替身默认 rect.right=0，锚不到右缘）
+  del.getBoundingClientRect = () => ({ left: 600, right: 624, top: 200, bottom: 224, width: 24, height: 24 })
+
+  del.dispatch('click')
+  await tick()
+  let pop = run('el.cards.querySelector(".confirmPop")')
+  assert(pop, '点删除没弹确认气泡（退回系统 confirm 了？）')
+  assert(pop.style.left === '360px', `气泡右缘没对齐删除按钮：left=${pop.style.left}`)
+  assert(pop.style.top === '230px', `气泡没贴在按钮下方：top=${pop.style.top}`)
+  assert(calls.filter((c) => c.name === 'rpa.deleteNode').length === 0, '还没确认就发了删除')
+
+  pop.querySelector('.confirmPopCancel').dispatch('click')
+  await tick()
+  assert(!run('el.cards.querySelector(".confirmPop")'), '点取消后气泡还在')
+  assert(calls.filter((c) => c.name === 'rpa.deleteNode').length === 0, '点了取消仍然发了删除')
+
+  // 再点一次并确认，这次必须真的发删除
+  deleteResponse = {
+    ok: true, flow: { cards: [] }, removed: { id: 'log1', ids: ['log1'] }, bytes: [10, 8], ms: 1,
+  }
+  del.dispatch('click')
+  await tick()
+  pop = run('el.cards.querySelector(".confirmPop")')
+  assert(pop, '第二次点删除没弹气泡')
+  pop.querySelector('.confirmPopOk').dispatch('click')
+  await tick()
+  const sent = calls.filter((c) => c.name === 'rpa.deleteNode')
+  assert(sent.length === 1 && sent[0].args.node_id === 'log1', `确认后删除请求不对：${JSON.stringify(sent)}`)
+  assert(!run('el.cards.querySelector(".confirmPop")'), '确认后气泡没关')
+  deleteResponse = null
+})
+
 check('浮层：拖到视口外会被夹回来（fixed 元素拖出去就再也抓不到）', () => {
   const b = run('floatBounds(1280, 800, 460, 600)')
   assert(b.maxLeft === 808 && b.maxTop === 188, `边界算错：${JSON.stringify(b)}`)
@@ -1108,11 +1177,18 @@ checkAsync('浮层：删掉正在看的节点会一并关窗', async () => {
     flow: { cards: [] },
     compile: { ok: true },
   }
-  await run('removeCard({ id: "log1" })')
+  const pending = run('removeCard({ id: "log1" })')
+  await tick()
+  // 删除要先在气泡里确认：这里点「删除」按钮走完真实确认路径
+  const okBtn = run('el.cards.querySelector(".confirmPopOk")')
+  assert(okBtn, '删除前没有弹确认气泡')
+  okBtn.dispatch('click')
+  await pending
   assert(
     run('el.float.hidden') === true,
     '节点已删、浮层还挂着旧参数：下一次「保存」就是 NODE_NOT_FOUND',
   )
+  assert(run('el.floatMask.hidden') === true, '删掉正在看的节点后遮罩还留着，画布点不动')
 })
 
 // ---------- 8. 结构层（浮层是 CSS/DOM 定的，行为判据看不见） ----------
@@ -1132,6 +1208,17 @@ check('结构层：右栏已退役，参数区挂在浮层里（不是 body 直�
   for (const id of ['paramForm', 'saveBtn', 'revertBtn', 'detail', 'compileOut', 'nodeFloatClose']) {
     assert(block.includes(`id="${id}"`), `浮层里缺 #${id}：搬漏了，界面就少一块`)
   }
+})
+
+check('结构层：删除确认不走系统 confirm，遮罩排在浮层之前', () => {
+  // 系统 confirm 的位置由宿主说了算（窗口正中），这正是「确认框太别扭」的来源。
+  const body = mainSrc.slice(mainSrc.indexOf('async function removeCard'), mainSrc.indexOf('function toggleBreakpoint'))
+  assert(!body.includes('window.confirm'), '删除节点又退回 window.confirm：确认框会落在窗口正中')
+  const html = fs.readFileSync(HTML, 'utf8')
+  const maskAt = html.indexOf('id="floatMask"')
+  const floatAt = html.indexOf('id="nodeFloat"')
+  assert(maskAt > -1, 'editor.html 缺 #floatMask')
+  assert(maskAt < floatAt, '遮罩必须排在浮层之前：同 z-index 层级下DOM顺序才不会打架')
 })
 
 check('结构层：浮层是 fixed 定位、比原右栏宽、带拖动手柄', () => {

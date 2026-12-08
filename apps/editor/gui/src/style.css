@@ -76,10 +76,17 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 #mid > .cardList { flex: 1 1 auto; min-height: 0; overflow: auto; }
 
 /* ---- 节点详情浮层（M109）--------------------------------------------------
- * 非模态：不遮画布、可拖、可关。z-index 压在 modal(40) 之下、画布之上；
- * 与 fx 变量菜单(60)、toast(60) 也不抢层。
+ * 可拖、可关；编辑期间是**模态**的：#floatMask 把画布 / 左栏 / 顶栏罩住，
+ * 否则「点别的指令 → 弹未保存提示」每点一下都要答一次。
+ * 层级：遮罩 25 < 浮层 30 < modal(40) < fx 变量菜单 / toast(60)，
+ * 所以浮层里的按钮、变量菜单、提示条都不受影响。
  * 宽度取 460：比原右栏 340 宽一档，够放「标签 + 控件」而不用把说明挤成两行；
  * 窄窗口回落成视口宽减边距。高度上限留出顶栏与底部 dock，超了内部滚动。 */
+.floatMask {
+  position: fixed; inset: 0; z-index: 25;
+  background: rgba(10, 15, 22, .42);
+}
+.floatMask[hidden] { display: none; }
 .nodeFloat {
   position: fixed; z-index: 30;
   top: 64px; left: 12px; /* 真实落位由 main.js 的 setFloatPos 算，这里只是兜底 */
@@ -260,6 +267,25 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .card:hover .del, .card:focus-within .del { opacity: 1; }
 .card .del:hover { background: #ffebe9; color: var(--danger); }
 .card .del:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+
+/* 删除确认气泡：贴着删除按钮就地确认，不再用 window.confirm 的居中系统框。
+   z-index 70 高于浮层(30)/遮罩(25)/fx 菜单(60)：编辑窗开着时也能弹。 */
+.confirmPop {
+  position: fixed; z-index: 70; width: 264px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(25, 35, 45, .24);
+}
+.confirmPopText { font-size: 12px; line-height: 1.6; color: var(--text); }
+.confirmPopActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.confirmPopActions button {
+  min-width: 56px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.confirmPopActions .confirmPopOk { background: var(--danger); border-color: var(--danger); color: #fff; }
+.confirmPopActions .confirmPopOk:hover { filter: brightness(.94); }
 /* 断点小圆点：设了就常亮，没设只在悬停/键盘聚焦时露出，平时不抢摘要的视线。 */
 .card .bp {
   flex: 0 0 auto; width: 20px; height: 20px; padding: 0;
