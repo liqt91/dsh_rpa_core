@@ -5,30 +5,68 @@
   "kind": "query",
   "risk": "read",
   "capabilities": [],
-  "resources": ["workspace.filesystem"],
+  "resources": [
+    "workspace.filesystem"
+  ],
   "stability": "stable",
-  "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["workspace", "path"],
+    "required": [
+      "workspace",
+      "path"
+    ],
     "properties": {
-      "workspace": {"type": "string", "x-fx": true, "minLength": 1},
-      "path": {"type": "string", "x-fx": true, "minLength": 1}
+      "workspace": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      }
     },
     "additionalProperties": false,
-      "x-comment": "读取文件%path%"
-    },
+    "x-comment": "读取文件%path%"
+  },
   "output_schema": {
     "type": "object",
-    "required": ["text", "path"],
-    "properties": {"text": {"type": "string"}, "path": {"type": "string"}},
+    "required": [
+      "text",
+      "path"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
     "additionalProperties": false
   },
   "x-outputs": {
-    "text": {"label": "文件内容", "primary": true}
+    "text": {
+      "label": "文件内容",
+      "primary": true
+    }
   },
-  "errors": ["CAPABILITY_DENIED", "INVALID_INPUT", "SCRIPT_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:read_text"},
+  "errors": [
+    "CAPABILITY_DENIED",
+    "INVALID_INPUT",
+    "SCRIPT_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:read_text"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

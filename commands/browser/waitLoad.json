@@ -31,7 +31,8 @@
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待页面加载完成的超时时间（毫秒，默认 30000）"
+        "description": "等待页面加载完成的超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false

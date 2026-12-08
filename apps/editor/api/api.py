@@ -110,6 +110,7 @@ from rpa_core.gui.i18n import (  # noqa: E402
     load_op_labels,
 )
 from rpa_core.model.capture import ElementDescriptor  # noqa: E402
+from rpa_core.model.editor_caps import declared_capabilities  # noqa: E402
 from rpa_core.model.references import IDENTIFIER, REFERENCE_RE, has_refs  # noqa: E402
 from rpa_core.model.variable_types import method_declarations  # noqa: E402
 from rpa_core.model.inputs import (  # noqa: E402
@@ -501,7 +502,7 @@ def _clean_expr_modes(
             rejected.append({"key": key, "reason": f"未知的表达式模式 {mode!r}"})
             continue
         declared = dict(properties.get(key) or {})
-        if not declared.get(_EXPR_MODES[mode]):
+        if not declared_capabilities(declared)["x-python"]:
             rejected.append(
                 {"key": key, "reason": f"该字段没有声明 {_EXPR_MODES[mode]}，不能用 {mode} 模式"}
             )
@@ -589,7 +590,10 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
     """
     manifest = _catalog_snapshot().get(command)
     schema = dict(getattr(manifest, "input_schema", None) or {})
-    properties = dict(schema.get("properties") or {})
+    properties = {
+        key: {**dict(value or {}), **declared_capabilities(dict(value or {}))}
+        for key, value in (schema.get("properties") or {}).items()
+    }
     required = set(schema.get("required") or ())
     current = {k: v for k, v in dict(node.get("with") or {}).items() if not _is_reserved(k)}
     modes = {
@@ -631,8 +635,11 @@ def _field_descriptors(command: str, node: dict[str, Any]) -> dict[str, Any]:
                 "multiline": bool(declared.get("x-multiline")),
                 # 表达式能力只认字段级声明：顶层 x-fx/x-python 是历史死字段（0 使用），
                 # 这里刻意不读它们——读了就等于承认「声明位置可以随便写」。
-                "fx": bool(declared.get("x-fx")),
-                "python": bool(declared.get("x-python")),
+        "fx": bool(declared.get("x-fx")),
+        "python": bool(declared.get("x-python")),
+        "editor": declared.get("x-editor"),
+        "fxMode": declared.get("x-fx-mode"),
+        "variableOptions": bool(declared.get("x-variable-options")),
                 "mode": modes.get(key, ""),
                 # 「这个字段是变量写入目标」的唯一判据是 manifest 的 x-var-write，
                 # 不许在界面上按命令 id 硬编码（data.setVar 换个 id 就失效）。
@@ -1520,10 +1527,13 @@ def save_node_params(
             continue  # 未设置 ⇒ 不写进 with
         mode = active_modes.get(key, "")
         is_expr = bool(
-            (mode == "python" and declared.get("x-python"))
+                (
+                    mode == "python"
+                    and declared_capabilities(dict(declared))["x-python"]
+                )
             # x-fx 字段里只要出现引用就按表达式存：整串引用要保类型（array/object 参数），
             # 混排要保住整段文本，都不能拿去按字面 JSON 强转。
-            or (declared.get("x-fx") and has_refs(text))
+            or (declared_capabilities(dict(declared))["x-fx"] and has_refs(text))
         )
         if is_expr:
             # python 模式与含引用的 fx 字段存的是表达式公式本身，

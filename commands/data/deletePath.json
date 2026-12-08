@@ -4,31 +4,74 @@
   "executor": "python.worker",
   "kind": "action",
   "risk": "workflow-edit",
-  "capabilities": ["workspace.write"],
-  "resources": ["workspace.filesystem"],
+  "capabilities": [
+    "workspace.write"
+  ],
+  "resources": [
+    "workspace.filesystem"
+  ],
   "stability": "stable",
-  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["workspace", "path"],
+    "required": [
+      "workspace",
+      "path"
+    ],
     "properties": {
-      "workspace": {"type": "string", "x-fx": true, "minLength": 1},
-      "path": {"type": "string", "x-fx": true, "minLength": 1},
-      "recursive": {"type": "boolean", "default": false}
+      "workspace": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "recursive": {
+        "type": "boolean",
+        "default": false
+      }
     },
     "additionalProperties": false
   },
   "output_schema": {
     "type": "object",
-    "required": ["deleted", "path"],
-    "properties": {"deleted": {"type": "boolean"}, "path": {"type": "string"}},
+    "required": [
+      "deleted",
+      "path"
+    ],
+    "properties": {
+      "deleted": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
     "additionalProperties": false
   },
   "x-outputs": {
-    "deleted": {"label": "是否删除", "primary": true}
+    "deleted": {
+      "label": "是否删除",
+      "primary": true
+    }
   },
-  "errors": ["CAPABILITY_DENIED", "INVALID_INPUT", "SCRIPT_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:delete_path"},
+  "errors": [
+    "CAPABILITY_DENIED",
+    "INVALID_INPUT",
+    "SCRIPT_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:delete_path"
+  },
   "default_timeout_seconds": 15,
   "retryable": false
 }

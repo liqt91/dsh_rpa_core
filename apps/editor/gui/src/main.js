@@ -1860,6 +1860,22 @@ function buildControl(field) {
       addOption(control, String(field.value), `${field.value}（当前值，不在枚举内）`)
     }
     for (const option of field.enum) addOption(control, String(option.value), option.label)
+    // 影刀 select：变量不是另一个 fx 按钮，而是加入同一下拉；按字段声明启用。
+    if (field.variableOptions && field.type === 'string') {
+      const group = document.createElement('optgroup')
+      group.label = '变量（字符串）'
+      group.dataset.variableOptions = 'true'
+      control.append(group)
+      loadScope().then((scope) => {
+        for (const item of scopeItems(scope)) {
+          const option = document.createElement('option')
+          option.value = '{{' + item.ref + '}}'
+          option.textContent = `${item.name}（变量）`
+          group.append(option)
+        }
+        if (field.set && String(field.value || '').startsWith('{{')) control.value = String(field.value)
+      }).catch(() => { group.label = '变量读取失败' })
+    }
     control.value = field.set || field.semantic === 'enum' ? String(field.value ?? '') : ''
   } else if (field.type === 'boolean') {
     control = document.createElement('select')

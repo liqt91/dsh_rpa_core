@@ -5,20 +5,53 @@
   "executor": "browser.playwright",
   "kind": "query",
   "risk": "read",
-  "capabilities": ["browser.read"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.read"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
     "required": [],
     "properties": {
-      "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"},
-      "url": {"type": "string", "x-fx": true, "description": "按网址二次筛选已捕获的请求（留空返回全部已捕获记录）", "default": ""},
-      "useWildcard": {"type": "boolean", "description": "是否将网址筛选按通配符 * 匹配", "default": false},
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "url": {
+        "type": "string",
+        "description": "按网址二次筛选已捕获的请求（留空返回全部已捕获记录）",
+        "default": "",
+        "x-editor": "textbox"
+      },
+      "useWildcard": {
+        "type": "boolean",
+        "description": "是否将网址筛选按通配符 * 匹配",
+        "default": false
+      },
       "resourceType": {
         "type": "string",
-        "enum": ["All", "XHR", "Fetch", "Script", "Stylesheet", "Image", "Media", "Font", "Document", "WebSocket", "Other"],
+        "enum": [
+          "All",
+          "XHR",
+          "Fetch",
+          "Script",
+          "Stylesheet",
+          "Image",
+          "Media",
+          "Font",
+          "Document",
+          "WebSocket",
+          "Other"
+        ],
         "x-enum-labels": {
           "All": "全部资源",
           "XHR": "XHR 接口",
@@ -35,27 +68,63 @@
         "description": "按请求资源类型二次筛选",
         "default": "All"
       },
-      "clearAfterRead": {"type": "boolean", "description": "读取后是否清空已缓存的监听记录（便于分页连续抓取去重）", "default": false},
-      "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}
+      "clearAfterRead": {
+        "type": "boolean",
+        "description": "读取后是否清空已缓存的监听记录（便于分页连续抓取去重）",
+        "default": false
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "超时时间（毫秒）",
+        "x-editor": "spin"
+      }
     },
     "additionalProperties": false
   },
   "output_schema": {
     "type": "object",
-    "required": ["responses", "count", "sessionId"],
+    "required": [
+      "responses",
+      "count",
+      "sessionId"
+    ],
     "properties": {
-      "responses": {"type": "array", "items": {"type": "object"}, "description": "捕获到的请求与响应结果列表（含 url/method/status/headers/body）"},
-      "count": {"type": "integer", "minimum": 0},
-      "sessionId": {"type": "string"}
+      "responses": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "捕获到的请求与响应结果列表（含 url/method/status/headers/body）"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "sessionId": {
+        "type": "string"
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "responses": {"label": "监听结果列表", "primary": true},
-    "count": {"label": "结果数量"}
+    "responses": {
+      "label": "监听结果列表",
+      "primary": true
+    },
+    "count": {
+      "label": "结果数量"
+    }
   },
-  "errors": ["SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED"],
-  "implementation": {"handler": "browser.playwright:getResponses"},
+  "errors": [
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:getResponses"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

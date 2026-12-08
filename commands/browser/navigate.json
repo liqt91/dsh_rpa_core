@@ -30,6 +30,8 @@
           "msedge",
           "chrome"
         ],
+        "x-editor": "select",
+        "x-variable-options": true,
         "x-enum-labels": {
           "msedge": "Edge",
           "chrome": "Chrome"
@@ -56,13 +58,14 @@
       },
       "url": {
         "type": "string",
-        "x-fx": true,
-        "description": "目标网址（action=goto 必填）。可省略 http(s):// 前导协议（如填 baidu.com 自动补全为 https://baidu.com）"
+        "description": "目标网址（action=goto 必填）。可省略 http(s):// 前导协议（如填 baidu.com 自动补全为 https://baidu.com）",
+        "x-editor": "textbox"
       },
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "页面加载等待超时时间（毫秒，默认 30000）"
+        "description": "页面加载等待超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       },
       "onTimeout": {
         "type": "string",
@@ -105,7 +108,11 @@
         "collapsed": true
       }
     ],
-    "x-depends": {"url": {"action": "goto"}},
+    "x-depends": {
+      "url": {
+        "action": "goto"
+      }
+    },
     "x-comment": "用%browserType% %action% %url%"
   },
   "output_schema": {

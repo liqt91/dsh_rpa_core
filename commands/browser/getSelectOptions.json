@@ -30,14 +30,15 @@
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "要读取选项列表的下拉框元素（<select>）"
+        "description": "要读取选项列表的下拉框元素（<select>）",
+        "x-editor": "textbox"
       },
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待元素或读取超时时间（毫秒，默认 30000）"
+        "description": "等待元素或读取超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false,

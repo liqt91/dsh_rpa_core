@@ -32,25 +32,26 @@
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "要修改属性的目标元素"
+        "description": "要修改属性的目标元素",
+        "x-editor": "textbox"
       },
       "name": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "要设置的 HTML 属性名（如 data-id、href、class 等）"
+        "description": "要设置的 HTML 属性名（如 data-id、href、class 等）",
+        "x-editor": "textbox"
       },
       "value": {
         "type": "string",
-        "x-fx": true,
-        "description": "属性值"
+        "description": "属性值",
+        "x-editor": "textbox"
       },
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待元素或修改属性超时时间（毫秒，默认 30000）"
+        "description": "等待元素或修改属性超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false,

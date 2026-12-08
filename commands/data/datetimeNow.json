@@ -7,33 +7,65 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
     "required": [],
     "properties": {
-      "format": {"type": "string", "x-fx": true, "description": "strftime 格式化模板；缺省输出 ISO 时间"}
+      "format": {
+        "type": "string",
+        "description": "strftime 格式化模板；缺省输出 ISO 时间",
+        "x-editor": "textbox"
+      }
     },
     "additionalProperties": false,
-      "x-comment": "获取当前时间"
-    },
+    "x-comment": "获取当前时间"
+  },
   "output_schema": {
     "type": "object",
-    "required": ["value", "iso", "timestamp"],
+    "required": [
+      "value",
+      "iso",
+      "timestamp"
+    ],
     "properties": {
-      "value": {"type": "string"},
-      "iso": {"type": "string"},
-      "timestamp": {"type": "integer"}
+      "value": {
+        "type": "string"
+      },
+      "iso": {
+        "type": "string"
+      },
+      "timestamp": {
+        "type": "integer"
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "value": {"label": "格式化时间", "primary": true},
-    "iso": {"label": "ISO 时间"},
-    "timestamp": {"label": "时间戳(秒)"}
+    "value": {
+      "label": "格式化时间",
+      "primary": true
+    },
+    "iso": {
+      "label": "ISO 时间"
+    },
+    "timestamp": {
+      "label": "时间戳(秒)"
+    }
   },
-  "errors": ["INVALID_INPUT", "SCRIPT_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:datetime_now"},
+  "errors": [
+    "INVALID_INPUT",
+    "SCRIPT_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:datetime_now"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

@@ -1156,6 +1156,21 @@ checkAsync('下拉层：不声明 fx 的字段被整格替换时会明说，不�
   )
 })
 
+checkAsync('入口层：select 声明变量选项时在同一下拉给字符串变量，不开 Py', async () => {
+  const form = primeForm({
+    ...FIELD, fx: false, python: false, type: 'string', multiline: false,
+    enum: [{ value: 'msedge', label: 'Edge' }], variableOptions: true,
+    value: 'msedge', valueText: 'msedge', set: true,
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  const select = form.querySelector('[data-key="msg"]')
+  const group = Array.from(select.children).find((node) => node.tagName === 'OPTGROUP')
+  assert(group && group.label === '变量（字符串）', '变量没进 select 的分组')
+  const option = Array.from(group.children).find((node) => node.tagName === 'OPTION')
+  assert(option.value === '{{inputs.who}}', `变量值不是整串引用：${option.value}`)
+  assert(!form.querySelector('.exprBar'), 'select 不该多一个 fx/Py 按钮组')
+})
+
 checkAsync('入口层：有 fx 的字段渲染时不预拉清单，点 fx 只拉一次', async () => {
   const form = primeForm({ ...FIELD, value: '', valueText: '' })
   await tick()

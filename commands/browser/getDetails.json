@@ -16,6 +16,7 @@
       "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页对象（留空默认作用于当前激活网页）"},
       "infoType": {
         "type": "string",
+        "x-editor": "select",
         "enum": ["url", "title", "html", "text"],
         "x-enum-labels": {
           "url": "网页地址 (URL)",
@@ -26,7 +27,7 @@
         "description": "要获取的网页信息类型：url=当前网址；title=网页标题；html=整页 HTML 源码；text=整页可见文本",
         "default": "url"
       },
-      "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}
+      "timeoutMs": {"type": "integer", "x-editor": "spin", "minimum": 1, "description": "超时时间（毫秒）"}
     },
     "additionalProperties": false
   },

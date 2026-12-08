@@ -4,31 +4,97 @@
   "executor": "python.worker",
   "kind": "action",
   "risk": "workflow-edit",
-  "capabilities": ["workspace.write"],
-  "resources": ["workspace.filesystem"],
+  "capabilities": [
+    "workspace.write"
+  ],
+  "resources": [
+    "workspace.filesystem"
+  ],
   "stability": "stable",
-  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["workspace", "path"],
+    "required": [
+      "workspace",
+      "path"
+    ],
     "oneOf": [
-      {"required": ["text"], "not": {"required": ["lines"]}},
-      {"required": ["lines"], "not": {"required": ["text"]}}
+      {
+        "required": [
+          "text"
+        ],
+        "not": {
+          "required": [
+            "lines"
+          ]
+        }
+      },
+      {
+        "required": [
+          "lines"
+        ],
+        "not": {
+          "required": [
+            "text"
+          ]
+        }
+      }
     ],
     "properties": {
-      "workspace": {"type": "string", "x-fx": true, "minLength": 1},
-      "path": {"type": "string", "x-fx": true, "minLength": 1},
-      "text": {"type": "string", "x-fx": true},
-      "lines": {"type": "array", "items": {"type": "string"}}
+      "workspace": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "text": {
+        "type": "string",
+        "x-editor": "textbox"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     },
     "additionalProperties": false
   },
-  "output_schema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}, "additionalProperties": false},
-  "x-outputs": {
-    "path": {"label": "文件路径", "primary": true}
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "path"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
   },
-  "errors": ["CAPABILITY_DENIED", "SCRIPT_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:append_text"},
+  "x-outputs": {
+    "path": {
+      "label": "文件路径",
+      "primary": true
+    }
+  },
+  "errors": [
+    "CAPABILITY_DENIED",
+    "SCRIPT_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:append_text"
+  },
   "default_timeout_seconds": 15,
   "retryable": false
 }

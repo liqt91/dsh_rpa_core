@@ -7,31 +7,63 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["items", "count"],
+    "required": [
+      "items",
+      "count"
+    ],
     "properties": {
-      "items": {"type": "array"},
-      "count": {"type": "integer", "minimum": 0}
+      "items": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "x-editor": "spin"
+      }
     },
     "additionalProperties": false
   },
   "output_schema": {
     "type": "object",
-    "required": ["items", "count"],
+    "required": [
+      "items",
+      "count"
+    ],
     "properties": {
-      "items": {"type": "array"},
-      "count": {"type": "integer", "minimum": 0}
+      "items": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "items": {"label": "数据列表", "primary": true},
-    "count": {"label": "数量"}
+    "items": {
+      "label": "数据列表",
+      "primary": true
+    },
+    "count": {
+      "label": "数量"
+    }
   },
-  "errors": ["INVALID_INPUT", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:limit"},
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:limit"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

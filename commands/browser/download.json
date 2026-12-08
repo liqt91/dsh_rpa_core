@@ -5,17 +5,105 @@
   "executor": "browser.playwright",
   "kind": "action",
   "risk": "browser-control",
-  "capabilities": ["browser.control"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.control"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["saveDir"], "properties": {"sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页对象（留空默认作用于当前激活网页）"}, "url": {"type": "string", "x-fx": true, "description": "直接下载的文件 URL（可选；与 selector 二选一，全留空时等待页面当前触发的下载）"}, "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "触发下载的按钮或链接选择器（可选；点击该元素并等待下载完成）"}, "saveDir": {"type": "string", "minLength": 1, "x-fx": true, "description": "下载保存目录"}, "filename": {"type": "string", "x-fx": true, "description": "自定义保存文件名（留空则沿用原文件名）"}, "overwrite": {"type": "boolean", "description": "目标目录已存在同名文件时是否覆盖", "default": true}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "等待下载完成超时（毫秒）"}}, "additionalProperties": false, "x-comment": "下载文件到%saveDir%", "x-param-groups": [{"label": "常规", "auto": true}]},
-  "output_schema": {"type": "object", "required": ["filePath"], "properties": {"filePath": {"type": "string", "description": "下载文件的完整路径"}}, "additionalProperties": false},
-  "x-outputs": {
-    "filePath": {"label": "文件路径", "primary": true}
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
   },
-  "errors": ["INVALID_INPUT", "ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED", "ELEMENT_COVERED", "ELEMENT_DISABLED", "ELEMENT_NOT_VISIBLE"],
-  "implementation": {"handler": "browser.playwright:download"},
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "saveDir"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页对象（留空默认作用于当前激活网页）"
+      },
+      "url": {
+        "type": "string",
+        "description": "直接下载的文件 URL（可选；与 selector 二选一，全留空时等待页面当前触发的下载）",
+        "x-editor": "textbox"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "触发下载的按钮或链接选择器（可选；点击该元素并等待下载完成）",
+        "x-editor": "textbox"
+      },
+      "saveDir": {
+        "type": "string",
+        "minLength": 1,
+        "description": "下载保存目录",
+        "x-editor": "textbox"
+      },
+      "filename": {
+        "type": "string",
+        "description": "自定义保存文件名（留空则沿用原文件名）",
+        "x-editor": "textbox"
+      },
+      "overwrite": {
+        "type": "boolean",
+        "description": "目标目录已存在同名文件时是否覆盖",
+        "default": true
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "等待下载完成超时（毫秒）",
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "下载文件到%saveDir%",
+    "x-param-groups": [
+      {
+        "label": "常规",
+        "auto": true
+      }
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "filePath"
+    ],
+    "properties": {
+      "filePath": {
+        "type": "string",
+        "description": "下载文件的完整路径"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "filePath": {
+      "label": "文件路径",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED",
+    "ELEMENT_COVERED",
+    "ELEMENT_DISABLED",
+    "ELEMENT_NOT_VISIBLE"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:download"
+  },
   "default_timeout_seconds": 60,
   "retryable": false
 }

@@ -28,16 +28,20 @@
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "可选：指定内部有独立滚动条的元素，缺省读取整个页面的滚动位置"
+        "description": "可选：指定内部有独立滚动条的元素，缺省读取整个页面的滚动位置",
+        "x-editor": "textbox"
       },
       "direction": {
         "type": "string",
         "enum": [
           "vertical",
           "horizontal"
-        ], "x-enum-labels": {"vertical": "纵向", "horizontal": "横向"},
+        ],
+        "x-enum-labels": {
+          "vertical": "纵向",
+          "horizontal": "横向"
+        },
         "description": "滚动条方向：vertical=纵向滚动条（默认）；horizontal=横向滚动条",
         "default": "vertical"
       },
@@ -46,14 +50,19 @@
         "enum": [
           "current",
           "bottom"
-        ], "x-enum-labels": {"current": "当前位置", "bottom": "底部位置"},
+        ],
+        "x-enum-labels": {
+          "current": "当前位置",
+          "bottom": "底部位置"
+        },
         "description": "要获取的位置：current=当前已滚动偏移（默认）；bottom=底部最大滚动长度（内容总长）",
         "default": "current"
       },
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待元素或读取超时时间（毫秒，默认 30000）"
+        "description": "等待元素或读取超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false,

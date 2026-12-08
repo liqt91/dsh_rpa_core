@@ -70,6 +70,12 @@
 > 编译、运行、改名、胶囊序列化共享 `REFERENCE_TOKEN_RE`；未知/带参/私有方法编译硬失败。
 > PPX 构建把类型表复制到 `api/resources/variable_types.json`，冻结态由
 > `RPA_VARIABLE_TYPES_JSON` 指定，不留「开发态有、打包后丢」的断链。
+> ⑩ **fx/Py 能力改由控件表派生**（2026-12-08，依据影刀报告 §11）：`model/editor_caps.py`
+> 是唯一映射，manifest 字段用 `x-editor` 声明 textbox/memoedit/spin/select/code 等控件；
+> 不再新增 `supportsFx/supportsPython` 或逐字段 `x-fx/x-python` 白名单。文本/数字有 fx+Py，
+> select 用 `x-variable-options: true` 在同一下拉加变量，代码可插引用但没有 Py 切换。
+> `sessionId`、元素、正则、图片与运行时注入字段刻意不给通用文本入口。保存与运行期读
+> 同一派生声明。**本轮不改值模型**：`_exprModes` 的 Py 持久化仍是现状，影刀 Kind 机制另议。
 
 ---
 

@@ -5,17 +5,170 @@
   "executor": "browser.playwright",
   "kind": "action",
   "risk": "browser-control",
-  "capabilities": ["browser.control"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.control"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector", "text"], "properties": {"sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "要填入文本的输入框或可编辑元素"}, "text": {"type": "string", "x-fx": true, "x-python": true, "x-multiline": true, "description": "要输入的内容（支持引用变量与 Python 表达式）"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "等待元素或输入完成的超时时间（毫秒，默认 30000）"}, "mode": {"type": "string", "enum": ["fill", "type", "clipboard"], "x-enum-labels": {"fill": "直接填写", "type": "逐字模拟输入", "clipboard": "剪贴板粘贴"}, "description": "输入方式：fill=直接填写（快速稳定），type=逐字模拟人工输入，clipboard=剪贴板粘贴", "default": "fill"}, "append": {"type": "boolean", "description": "追加输入（不清空现有内容）", "default": false}, "pressEnter": {"type": "boolean", "description": "输入后按 Enter 键", "default": false}, "keyIntervalMs": {"type": "integer", "minimum": 0, "description": "逐字输入时的按键间隔（毫秒），仅 mode=type 时生效", "default": 50}, "clickBeforeInput": {"type": "boolean", "description": "输入前先点击元素获取焦点", "default": false}, "verifyInput": {"type": "boolean", "description": "输入后回读元素值验证是否与预期一致（应对 React/Vue 受控输入框），不一致时自动重试", "default": false}, "retryCount": {"type": "integer", "minimum": 0, "maximum": 10, "description": "输入验证失败时的最大重试次数，仅 verifyInput=true 时生效", "default": 3}, "postDelayMs": {"type": "integer", "minimum": 0, "description": "执行后延迟（毫秒）", "default": 0}}, "additionalProperties": false, "x-param-groups": [{"label": "常规", "auto": true}, {"label": "输入行为", "collapsed": true, "fields": ["append", "pressEnter", "keyIntervalMs", "clickBeforeInput", "verifyInput", "retryCount"]}], "x-depends": {"keyIntervalMs": {"mode": "type"}, "retryCount": {"verifyInput": true}}, "x-comment": "在%selector%输入%text%"},
-  "output_schema": {"type": "object", "required": ["matchedCount", "sessionId"], "properties": {"matchedCount": {"type": "integer", "minimum": 1}, "sessionId": {"type": "string"}}, "additionalProperties": false},
-  "x-outputs": {
-    "matchedCount": {"label": "匹配数量"}
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
   },
-  "errors": ["ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED", "ELEMENT_COVERED", "ELEMENT_DISABLED", "ELEMENT_NOT_VISIBLE"],
-  "implementation": {"handler": "browser.playwright:input"},
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "selector",
+      "text"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "要填入文本的输入框或可编辑元素",
+        "x-editor": "textbox"
+      },
+      "text": {
+        "type": "string",
+        "x-multiline": true,
+        "description": "要输入的内容（支持引用变量与 Python 表达式）",
+        "x-editor": "memoedit"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "等待元素或输入完成的超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "fill",
+          "type",
+          "clipboard"
+        ],
+        "x-enum-labels": {
+          "fill": "直接填写",
+          "type": "逐字模拟输入",
+          "clipboard": "剪贴板粘贴"
+        },
+        "description": "输入方式：fill=直接填写（快速稳定），type=逐字模拟人工输入，clipboard=剪贴板粘贴",
+        "default": "fill"
+      },
+      "append": {
+        "type": "boolean",
+        "description": "追加输入（不清空现有内容）",
+        "default": false
+      },
+      "pressEnter": {
+        "type": "boolean",
+        "description": "输入后按 Enter 键",
+        "default": false
+      },
+      "keyIntervalMs": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "逐字输入时的按键间隔（毫秒），仅 mode=type 时生效",
+        "default": 50,
+        "x-editor": "spin"
+      },
+      "clickBeforeInput": {
+        "type": "boolean",
+        "description": "输入前先点击元素获取焦点",
+        "default": false
+      },
+      "verifyInput": {
+        "type": "boolean",
+        "description": "输入后回读元素值验证是否与预期一致（应对 React/Vue 受控输入框），不一致时自动重试",
+        "default": false
+      },
+      "retryCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10,
+        "description": "输入验证失败时的最大重试次数，仅 verifyInput=true 时生效",
+        "default": 3,
+        "x-editor": "spin"
+      },
+      "postDelayMs": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "执行后延迟（毫秒）",
+        "default": 0,
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
+    "x-param-groups": [
+      {
+        "label": "常规",
+        "auto": true
+      },
+      {
+        "label": "输入行为",
+        "collapsed": true,
+        "fields": [
+          "append",
+          "pressEnter",
+          "keyIntervalMs",
+          "clickBeforeInput",
+          "verifyInput",
+          "retryCount"
+        ]
+      }
+    ],
+    "x-depends": {
+      "keyIntervalMs": {
+        "mode": "type"
+      },
+      "retryCount": {
+        "verifyInput": true
+      }
+    },
+    "x-comment": "在%selector%输入%text%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "matchedCount",
+      "sessionId"
+    ],
+    "properties": {
+      "matchedCount": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "sessionId": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "matchedCount": {
+      "label": "匹配数量"
+    }
+  },
+  "errors": [
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED",
+    "ELEMENT_COVERED",
+    "ELEMENT_DISABLED",
+    "ELEMENT_NOT_VISIBLE"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:input"
+  },
   "default_timeout_seconds": 15,
   "retryable": false
 }

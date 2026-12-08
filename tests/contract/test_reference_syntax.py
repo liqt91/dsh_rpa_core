@@ -22,6 +22,7 @@ from rpa_core.compiler.compiler import (
     WorkflowCompileError,
     WorkflowCompiler,
 )
+from rpa_core.model.editor_caps import declared_capabilities
 from rpa_core.model.workflow import Workflow
 
 CAPS = "commands"
@@ -60,7 +61,7 @@ def _pick(catalog, *, need_fx: bool) -> tuple[str, str]:
             # 会先撞上 Missing required 那条闸，红得跟引用无关。
             if required - {key}:
                 continue
-            if bool(declared.get("x-fx")) is need_fx:
+            if declared_capabilities(declared)["x-fx"] is need_fx:
                 return name, key
     raise AssertionError(
         f"catalog 里找不到「{'声明' if need_fx else '没声明'} x-fx 的单行字符串字段」，"
@@ -95,17 +96,19 @@ def test_whole_reference_is_allowed_in_any_field(catalog, granted):
 
 
 def test_mixed_reference_rejected_without_x_fx(catalog, granted):
-    """没声明 ``x-fx`` 的字段出现混排 ⇒ 编译错，且报出字段名与节点 id。
+    """内部注入字段仍无表达式入口：控件能力表不能把 flowDir 暴露成可编辑文本。
 
-    ★ 必须带这两样：引用类错误来自 `check_reference` 深处，那里拿不到字段，
-    只兜一句「Unsupported reference root」等于让用户自己去猜哪一个参数。
+    这条负例刻意选运行时注入字段，而不是再找一个「普通 string」——影刀式 textbox
+    已经默认有 fx/Py；真正需要挡住的是不属于用户参数面的字段。
     """
-    command, key = _pick(catalog, need_fx=False)
+    document = _flow("data.table.appendRow", {
+        "table": "default", "row": {}, "flowDir": "前{{inputs.kw}}后"
+    })
     with pytest.raises(WorkflowCompileError) as excinfo:
-        _compile(_flow(command, {key: "前{{inputs.kw}}后"}), catalog, granted)
+        _compile(document, catalog, granted)
     message = str(excinfo.value)
     assert "不支持变量与文本混排" in message, message
-    assert key in message, f"错误里没带字段名：{message}"
+    assert "flowDir" in message, f"错误里没带字段名：{message}"
     assert "a1" in message, f"错误里没带节点 id：{message}"
 
 

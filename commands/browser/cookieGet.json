@@ -31,9 +31,9 @@
       },
       "name": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "Cookie 名称"
+        "description": "Cookie 名称",
+        "x-editor": "textbox"
       }
     },
     "additionalProperties": false

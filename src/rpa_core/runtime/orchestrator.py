@@ -28,6 +28,7 @@ from rpa_core.model.command import (
     ReplayPolicy,
     resolve_node_timeout_seconds,
 )
+from rpa_core.model.editor_caps import declared_capabilities
 from rpa_core.model.errors import ErrorCode, RpaError
 from rpa_core.model.runtime import RunResult, RunStatus
 from rpa_core.model.workflow import (
@@ -982,7 +983,10 @@ class Orchestrator:
         }
         # ★ 混排能力来自**命令声明**（x-fx），不来自节点里的模式：M127 起没有 fx 态了。
         #   声明在 manifest 里意味着「这个参数能同时写变量和文本」，与是谁填的无关。
-        properties = dict((manifest.input_schema or {}).get("properties") or {})
+        properties = {
+            key: {**dict(schema or {}), **declared_capabilities(dict(schema or {}))}
+            for key, schema in ((manifest.input_schema or {}).get("properties") or {}).items()
+        }
         mixed_keys = {key for key in plain_inputs if (properties.get(key) or {}).get("x-fx")}
         code_keys = {
             key

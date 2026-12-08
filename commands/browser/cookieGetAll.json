@@ -30,18 +30,18 @@
       },
       "name": {
         "type": "string",
-        "x-fx": true,
-        "description": "按名称精确匹配（可选；Chrome cookie 过滤器语义，不是子串）"
+        "description": "按名称精确匹配（可选；Chrome cookie 过滤器语义，不是子串）",
+        "x-editor": "textbox"
       },
       "domain": {
         "type": "string",
-        "x-fx": true,
-        "description": "按域筛选（可选）：本域及其子域，如 example.com 也会匹配 a.example.com"
+        "description": "按域筛选（可选）：本域及其子域，如 example.com 也会匹配 a.example.com",
+        "x-editor": "textbox"
       },
       "path": {
         "type": "string",
-        "x-fx": true,
-        "description": "按路径精确匹配（可选；Chrome cookie 过滤器语义，不是子串）"
+        "description": "按路径精确匹配（可选；Chrome cookie 过滤器语义，不是子串）",
+        "x-editor": "textbox"
       }
     },
     "additionalProperties": false

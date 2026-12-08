@@ -7,14 +7,18 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
     "properties": {
       "imagePath": {
         "type": "string",
-        "x-fx": true,
-        "description": "图片文件路径。通常直接引用上一步「网页截图 / 桌面截图」输出的文件路径"
+        "description": "图片文件路径。通常直接引用上一步「网页截图 / 桌面截图」输出的文件路径",
+        "x-editor": "textbox"
       },
       "imageBase64": {
         "type": "string",
@@ -27,32 +31,52 @@
       },
       "charsetRange": {
         "type": "string",
-        "x-fx": true,
-        "description": "允许的字符集，例如 \"0123456789\"。留空用模型内置的全量字符集。注意：只有模型字符集里认得的字符才生效，其余字符会被静默忽略；若一个都不认得，识别结果会退化成空串（库的行为，如实透传、不做额外降级）"
+        "description": "允许的字符集，例如 \"0123456789\"。留空用模型内置的全量字符集。注意：只有模型字符集里认得的字符才生效，其余字符会被静默忽略；若一个都不认得，识别结果会退化成空串（库的行为，如实透传、不做额外降级）",
+        "x-editor": "textbox"
       },
       "modelPath": {
         "type": "string",
-        "x-fx": true,
-        "description": "自定义 onnx 识别模型路径。留空则使用内置模型"
+        "description": "自定义 onnx 识别模型路径。留空则使用内置模型",
+        "x-editor": "textbox"
       }
     },
     "additionalProperties": false
   },
   "output_schema": {
     "type": "object",
-    "required": ["text"],
+    "required": [
+      "text"
+    ],
     "properties": {
-      "text": {"type": "string"},
-      "confidence": {"type": ["number", "null"]}
+      "text": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "text": {"label": "识别结果"},
-    "confidence": {"label": "置信度"}
+    "text": {
+      "label": "识别结果"
+    },
+    "confidence": {
+      "label": "置信度"
+    }
   },
-  "errors": ["INVALID_INPUT", "EXECUTOR_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "ocr.ddddocr:recognize"},
+  "errors": [
+    "INVALID_INPUT",
+    "EXECUTOR_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "ocr.ddddocr:recognize"
+  },
   "default_timeout_seconds": 60,
   "retryable": true
 }

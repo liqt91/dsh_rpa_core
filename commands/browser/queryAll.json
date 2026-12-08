@@ -5,18 +5,82 @@
   "executor": "browser.playwright",
   "kind": "query",
   "risk": "read",
-  "capabilities": ["browser.read"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.read"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector"], "properties": {"sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "x-fx": true, "minLength": 1, "description": "相似元素选择器（将依次提取所有匹配元素的文本内容组成列表）"}, "attributeName": {"type": "string", "x-fx": true, "description": "属性名（留空读文本）：如 href、src；属性不存在返回空串"}}, "additionalProperties": false, "x-comment": "从%selector%批量读取元素"},
-  "output_schema": {"type": "object", "required": ["items", "count"], "properties": {"items": {"type": "array", "items": {"type": "string"}}, "count": {"type": "integer", "minimum": 0}}, "additionalProperties": false},
-  "x-outputs": {
-    "items": {"label": "文本列表", "primary": true},
-    "count": {"label": "数量"}
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
   },
-  "errors": ["SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED"],
-  "implementation": {"handler": "browser.playwright:query_all"},
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "selector"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "相似元素选择器（将依次提取所有匹配元素的文本内容组成列表）",
+        "x-editor": "textbox"
+      },
+      "attributeName": {
+        "type": "string",
+        "description": "属性名（留空读文本）：如 href、src；属性不存在返回空串",
+        "x-editor": "textbox"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "从%selector%批量读取元素"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "items",
+      "count"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "items": {
+      "label": "文本列表",
+      "primary": true
+    },
+    "count": {
+      "label": "数量"
+    }
+  },
+  "errors": [
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:query_all"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

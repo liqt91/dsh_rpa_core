@@ -6,6 +6,7 @@ from jsonschema import Draft202012Validator
 
 from rpa_core.catalog import CommandCatalog
 from rpa_core.model.command import ReplayPolicy
+from rpa_core.model.editor_caps import declared_capabilities
 from rpa_core.model.inputs import (
     RESERVED_INPUT_NAMES as RESERVED_ALIAS_ROOTS,
 )
@@ -544,7 +545,7 @@ class WorkflowCompiler:
             """
             properties = dict((manifest.input_schema or {}).get("properties") or {})
             for key, value in node.with_.items():
-                declared = dict(properties.get(key) or {})
+                declared = declared_capabilities(dict(properties.get(key) or {}))
                 for text in _iter_strings(value):
                     whole = _REFERENCE.fullmatch(text) or _METHOD_REFERENCE.fullmatch(text)
                     if whole:

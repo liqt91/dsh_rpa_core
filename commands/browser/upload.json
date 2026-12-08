@@ -5,19 +5,91 @@
   "executor": "browser.playwright",
   "kind": "action",
   "risk": "browser-control",
-  "capabilities": ["browser.control"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.control"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "unsafe-write", "replay": "unsafe", "idempotency": "none"},
-  "input_schema": {"type": "object", "required": ["selector", "files"], "properties": {"sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"}, "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "页面上的文件上传控件（<input type=\"file\">，支持隐藏元素）"}, "files": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "要上传的本地文件完整路径列表"}, "timeoutMs": {"type": "integer", "minimum": 1, "description": "上传操作超时时间（毫秒，默认 30000）"}}, "additionalProperties": false,
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "selector",
+      "files"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "页面上的文件上传控件（<input type=\"file\">，支持隐藏元素）",
+        "x-editor": "textbox"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "description": "要上传的本地文件完整路径列表"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "上传操作超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
     "x-comment": "把%files%上传到%selector%"
   },
-  "output_schema": {"type": "object", "required": ["matchedCount", "sessionId"], "properties": {"matchedCount": {"type": "integer", "minimum": 1}, "sessionId": {"type": "string"}}, "additionalProperties": false},
-  "x-outputs": {
-    "matchedCount": {"label": "匹配数量"}
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "matchedCount",
+      "sessionId"
+    ],
+    "properties": {
+      "matchedCount": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "sessionId": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
   },
-  "errors": ["INVALID_INPUT", "ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED", "ELEMENT_COVERED", "ELEMENT_DISABLED", "ELEMENT_NOT_VISIBLE", "EXTENSION_OUTDATED"],
-  "implementation": {"handler": "browser.playwright:upload"},
+  "x-outputs": {
+    "matchedCount": {
+      "label": "匹配数量"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED",
+    "ELEMENT_COVERED",
+    "ELEMENT_DISABLED",
+    "ELEMENT_NOT_VISIBLE",
+    "EXTENSION_OUTDATED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:upload"
+  },
   "default_timeout_seconds": 30,
   "retryable": false
 }

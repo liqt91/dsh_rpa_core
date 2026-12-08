@@ -46,7 +46,8 @@
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "关闭操作超时时间（毫秒，默认 30000）"
+        "description": "关闭操作超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "oneOf": [

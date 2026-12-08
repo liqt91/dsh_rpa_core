@@ -5,40 +5,106 @@
   "executor": "browser.playwright",
   "kind": "query",
   "risk": "read",
-  "capabilities": ["browser.read"],
-  "resources": ["browser.session"],
+  "capabilities": [
+    "browser.read"
+  ],
+  "resources": [
+    "browser.session"
+  ],
   "stability": "stable",
-  "effect": {"kind": "read", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["selector"],
+    "required": [
+      "selector"
+    ],
     "properties": {
-      "sessionId": {"type": "string", "x-enum-source": "webpages", "description": "目标网页会话（留空默认作用于当前激活网页）"},
-      "selector": {"type": "string", "minLength": 1, "x-fx": true, "description": "要抓取的表格或列表容器元素"},
-      "rowSelector": {"type": "string", "x-fx": true, "description": "可选：自定义每行元素选择器（留空时 <table> 自动取 tr，其它容器取直接子元素）"},
-      "colSelectors": {"type": "array", "items": {"type": "string"}, "description": "可选：自定义每列子元素选择器列表（留空时自动提取单元格文本）", "default": []},
-      "maxRows": {"type": "integer", "minimum": 0, "description": "最多抓取行数（0 表示抓取全部行）", "default": 0},
-      "timeoutMs": {"type": "integer", "minimum": 1, "description": "超时时间（毫秒）"}
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "要抓取的表格或列表容器元素",
+        "x-editor": "textbox"
+      },
+      "rowSelector": {
+        "type": "string",
+        "description": "可选：自定义每行元素选择器（留空时 <table> 自动取 tr，其它容器取直接子元素）",
+        "x-editor": "textbox"
+      },
+      "colSelectors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "可选：自定义每列子元素选择器列表（留空时自动提取单元格文本）",
+        "default": []
+      },
+      "maxRows": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "最多抓取行数（0 表示抓取全部行）",
+        "default": 0,
+        "x-editor": "spin"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "超时时间（毫秒）",
+        "x-editor": "spin"
+      }
     },
     "additionalProperties": false,
     "x-comment": "从%selector%抓取表格"
   },
   "output_schema": {
     "type": "object",
-    "required": ["rows", "rowCount", "sessionId"],
+    "required": [
+      "rows",
+      "rowCount",
+      "sessionId"
+    ],
     "properties": {
-      "rows": {"type": "array", "description": "抓取到的二维文本行列表"},
-      "rowCount": {"type": "integer", "minimum": 0},
-      "sessionId": {"type": "string"}
+      "rows": {
+        "type": "array",
+        "description": "抓取到的二维文本行列表"
+      },
+      "rowCount": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "sessionId": {
+        "type": "string"
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "rows": {"label": "数据行列表", "primary": true},
-    "rowCount": {"label": "抓取行数"}
+    "rows": {
+      "label": "数据行列表",
+      "primary": true
+    },
+    "rowCount": {
+      "label": "抓取行数"
+    }
   },
-  "errors": ["ELEMENT_NOT_FOUND", "SESSION_NOT_FOUND", "TIMEOUT", "CANCELLED", "EXECUTOR_FAILED"],
-  "implementation": {"handler": "browser.playwright:dataScraping"},
+  "errors": [
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:dataScraping"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

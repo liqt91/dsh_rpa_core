@@ -222,6 +222,41 @@ def test_unknown_reference_fails_compile(tmp_path):
     assert "nope" in message and "text" in message and "n1" in message
 
 
+def test_spin_python_expression_produces_integer(tmp_path):
+    """spin 的 Py 入口由 x-editor 派生；求值结果必须保持 integer，不是文本。"""
+    raw = {
+        "id": "spin-python",
+        "name": "spin-python",
+        "root": {
+            "type": "action",
+            "id": "wait",
+            "command": "browser.waitFor",
+            "with": {"selector": "#ok", "timeoutMs": "1000 + 250"},
+            "_exprModes": {"timeoutMs": "python"},
+        },
+    }
+    plan = WorkflowCompiler(load_catalog(COMMANDS)).compile(
+        Workflow.model_validate(raw), {"browser.control", "browser.read"}
+    )
+
+    class BrowserStub:
+        async def execute(self, invocation, cancellation):
+            from rpa_core.model.command import CommandResult
+
+            assert invocation.inputs["timeoutMs"] == 1250
+            return CommandResult.success(outputs={"found": True})
+
+    result = asyncio.run(Orchestrator(
+        load_catalog(COMMANDS),
+        ExecutorRegistry({
+            "browser.playwright": BrowserStub(),
+            "python.worker": PythonWorkerExecutor(),
+        }),
+        tmp_path / "runs",
+    ).run(plan))
+    assert result.status.value == "succeeded", result.error
+
+
 def test_unknown_reference_also_fails_at_runtime():
     """运行期防线仍在：编译被绕过（手改 plan / 旧文件）时也不静默写字面量。
 

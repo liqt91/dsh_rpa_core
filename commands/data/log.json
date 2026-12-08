@@ -7,19 +7,29 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["message"],
+    "required": [
+      "message"
+    ],
     "properties": {
       "message": {
         "type": "string",
-        "x-fx": true,
-        "description": "要打印的内容。整串只写 ${变量} 时取变量值；要和其它文本混排（如 抓到的标题是 ${title}）请切到 fx 模式，用 [变量名] 标签插入"
+        "description": "要打印的内容。整串只写 ${变量} 时取变量值；要和其它文本混排（如 抓到的标题是 ${title}）请切到 fx 模式，用 [变量名] 标签插入",
+        "x-editor": "textbox"
       },
       "level": {
         "type": "string",
-        "enum": ["info", "warn", "error"],
+        "enum": [
+          "info",
+          "warn",
+          "error"
+        ],
         "default": "info",
         "x-enum-labels": {
           "info": "信息",
@@ -34,20 +44,41 @@
   },
   "output_schema": {
     "type": "object",
-    "required": ["message"],
+    "required": [
+      "message"
+    ],
     "properties": {
-      "message": {"type": "string"},
-      "level": {"type": "string"}
+      "message": {
+        "type": "string"
+      },
+      "level": {
+        "type": "string"
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "message": {"label": "日志内容", "hidden": true},
-    "level": {"label": "日志级别", "hidden": true}
+    "message": {
+      "label": "日志内容",
+      "hidden": true
+    },
+    "level": {
+      "label": "日志级别",
+      "hidden": true
+    }
   },
-  "x-log": {"message": "message", "level": "level"},
-  "errors": ["INVALID_INPUT", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:log"},
+  "x-log": {
+    "message": "message",
+    "level": "level"
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:log"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

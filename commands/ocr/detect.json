@@ -7,14 +7,18 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
     "properties": {
       "imagePath": {
         "type": "string",
-        "x-fx": true,
-        "description": "图片文件路径。通常直接引用上一步「网页截图 / 桌面截图」输出的文件路径"
+        "description": "图片文件路径。通常直接引用上一步「网页截图 / 桌面截图」输出的文件路径",
+        "x-editor": "textbox"
       },
       "imageBase64": {
         "type": "string",
@@ -25,32 +29,62 @@
   },
   "output_schema": {
     "type": "object",
-    "required": ["boxes", "count"],
+    "required": [
+      "boxes",
+      "count"
+    ],
     "properties": {
       "boxes": {
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["x", "y", "width", "height"],
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
           "properties": {
-            "x": {"type": "integer"},
-            "y": {"type": "integer"},
-            "width": {"type": "integer"},
-            "height": {"type": "integer"}
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            }
           },
           "additionalProperties": false
         }
       },
-      "count": {"type": "integer", "minimum": 0}
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "boxes": {"label": "目标框列表"},
-    "count": {"label": "目标数量"}
+    "boxes": {
+      "label": "目标框列表"
+    },
+    "count": {
+      "label": "目标数量"
+    }
   },
-  "errors": ["INVALID_INPUT", "EXECUTOR_FAILED", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "ocr.ddddocr:detect"},
+  "errors": [
+    "INVALID_INPUT",
+    "EXECUTOR_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "ocr.ddddocr:detect"
+  },
   "default_timeout_seconds": 60,
   "retryable": true
 }

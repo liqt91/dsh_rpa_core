@@ -205,7 +205,7 @@ def test_save_rejects_mode_not_declared_by_manifest(editor):
     before = (editor.WORKSPACE / rel).read_bytes()
     result = editor.save_node_params(
         rel, "log1", {"message": "你好", "level": "info"},
-        expr_modes={"message": "python"},
+        expr_modes={"level": "python"},
     )
     assert result["ok"] is False
     assert result["code"] == "INVALID_VALUE"

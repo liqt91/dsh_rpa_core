@@ -7,10 +7,17 @@
   "capabilities": [],
   "resources": [],
   "stability": "stable",
-  "effect": {"kind": "pure", "replay": "safe", "idempotency": "none"},
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
   "input_schema": {
     "type": "object",
-    "required": ["varName", "value"],
+    "required": [
+      "varName",
+      "value"
+    ],
     "properties": {
       "varName": {
         "type": "string",
@@ -19,7 +26,13 @@
       },
       "varType": {
         "type": "string",
-        "enum": ["string", "number", "boolean", "object", "array"],
+        "enum": [
+          "string",
+          "number",
+          "boolean",
+          "object",
+          "array"
+        ],
         "default": "string",
         "x-enum-labels": {
           "string": "字符串",
@@ -31,34 +44,68 @@
         "description": "变量类型：变量值会被格式化为对应类型并给默认值（对标影刀「设置变量」）"
       },
       "value": {
-        "type": ["string", "number", "integer", "boolean", "object", "array", "null"],
-        "x-fx": true,
-        "x-python": true,
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ],
         "x-multiline": true,
-        "description": "要赋给变量的值，可为任意类型；支持变量引用与 Python 表达式"
+        "description": "要赋给变量的值，可为任意类型；支持变量引用与 Python 表达式",
+        "x-editor": "memoedit"
       }
     },
     "additionalProperties": false,
-      "x-comment": "设 %varName% = %value%"
-    },
+    "x-comment": "设 %varName% = %value%"
+  },
   "output_schema": {
     "type": "object",
-    "required": ["varName", "value"],
+    "required": [
+      "varName",
+      "value"
+    ],
     "properties": {
-      "varName": {"type": "string"},
+      "varName": {
+        "type": "string"
+      },
       "value": {
-        "type": ["string", "number", "integer", "boolean", "object", "array", "null"]
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ]
       }
     },
     "additionalProperties": false
   },
   "x-outputs": {
-    "varName": {"label": "变量名", "hidden": true},
-    "value": {"label": "变量值", "hidden": true}
+    "varName": {
+      "label": "变量名",
+      "hidden": true
+    },
+    "value": {
+      "label": "变量值",
+      "hidden": true
+    }
   },
-  "x-var-write": {"field": "varName"},
-  "errors": ["INVALID_INPUT", "TIMEOUT", "CANCELLED"],
-  "implementation": {"handler": "python.worker:setVar"},
+  "x-var-write": {
+    "field": "varName"
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:setVar"
+  },
   "default_timeout_seconds": 15,
   "retryable": true
 }

@@ -36,9 +36,10 @@
       },
       "row": {
         "type": "object",
-        "x-python": true,
+        "x-editor": "value",
         "description": "一行数据：{列 key: 值}。key 必须在展示板里已声明；未知列会被拒绝，不会自动加列。",
-        "x-custom-widget": "board-row-editor"
+        "x-custom-widget": "board-row-editor",
+        "x-editor": "value"
       }
     },
     "additionalProperties": false,

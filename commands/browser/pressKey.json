@@ -30,15 +30,15 @@
       },
       "keys": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "要按的键名，如 Escape / Enter / Tab（大小写不敏感）；一次只按一个键"
+        "description": "要按的键名，如 Escape / Enter / Tab（大小写不敏感）；一次只按一个键",
+        "x-editor": "textbox"
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "可选：把按键派发到该元素；留空派发到 document 与 body（弹层关闭常用的兜底路径）"
+        "description": "可选：把按键派发到该元素；留空派发到 document 与 body（弹层关闭常用的兜底路径）",
+        "x-editor": "textbox"
       }
     },
     "additionalProperties": false,

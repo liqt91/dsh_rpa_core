@@ -37,13 +37,15 @@
       },
       "rowId": {
         "type": "string",
-        "description": "要修改的行号（_id，如 r-1）。"
+        "description": "要修改的行号（_id，如 r-1）。",
+        "x-editor": "textbox"
       },
       "cells": {
         "type": "object",
-        "x-python": true,
+        "x-editor": "value",
         "description": "要修改的字段：{列 key: 新值}。只动这几列，其他列原样保留。",
-        "x-custom-widget": "board-row-editor"
+        "x-custom-widget": "board-row-editor",
+        "x-editor": "value"
       }
     },
     "additionalProperties": false,

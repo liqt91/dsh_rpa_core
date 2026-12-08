@@ -31,9 +31,9 @@
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "目标复选框或单选框元素"
+        "description": "目标复选框或单选框元素",
+        "x-editor": "textbox"
       },
       "operation": {
         "type": "string",
@@ -41,14 +41,20 @@
           "check",
           "uncheck",
           "toggle"
-        ], "x-enum-labels": {"check": "勾选", "uncheck": "取消勾选", "toggle": "反选"},
+        ],
+        "x-enum-labels": {
+          "check": "勾选",
+          "uncheck": "取消勾选",
+          "toggle": "反选"
+        },
         "description": "操作类型：check=勾选（默认）；uncheck=取消勾选；toggle=反转当前选中状态",
         "default": "check"
       },
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待元素或设置完成超时时间（毫秒，默认 30000）"
+        "description": "等待元素或设置完成超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false,

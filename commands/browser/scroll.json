@@ -36,23 +36,31 @@
           "bottom",
           "point",
           "page"
-        ], "x-enum-labels": {"top": "顶部", "bottom": "底部", "point": "指定坐标", "page": "向下滚动一屏"},
+        ],
+        "x-enum-labels": {
+          "top": "顶部",
+          "bottom": "底部",
+          "point": "指定坐标",
+          "page": "向下滚动一屏"
+        },
         "description": "滚动位置：top=顶部 bottom=底部 point=指定坐标(x,y) page=向下滚动一屏",
         "default": "bottom"
       },
       "selector": {
         "type": "string",
-        "x-fx": true,
         "minLength": 1,
-        "description": "可选：在指定元素内部滚动（元素有独立滚动条时），缺省滚动整个页面"
+        "description": "可选：在指定元素内部滚动（元素有独立滚动条时），缺省滚动整个页面",
+        "x-editor": "textbox"
       },
       "x": {
         "type": "number",
-        "description": "横向目标位置（position=point 时生效）"
+        "description": "横向目标位置（position=point 时生效）",
+        "x-editor": "spin"
       },
       "y": {
         "type": "number",
-        "description": "纵向目标位置（position=point 时生效）"
+        "description": "纵向目标位置（position=point 时生效）",
+        "x-editor": "spin"
       },
       "smooth": {
         "type": "boolean",
@@ -62,20 +70,35 @@
       "timeoutMs": {
         "type": "integer",
         "minimum": 1,
-        "description": "等待元素或滚动完成超时时间（毫秒，默认 30000）"
+        "description": "等待元素或滚动完成超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
       }
     },
     "additionalProperties": false,
     "x-param-groups": [
-      {"label": "常规", "auto": true},
-      {"label": "高级", "collapsed": true, "fields": ["smooth", "timeoutMs"]}
+      {
+        "label": "常规",
+        "auto": true
+      },
+      {
+        "label": "高级",
+        "collapsed": true,
+        "fields": [
+          "smooth",
+          "timeoutMs"
+        ]
+      }
     ],
     "x-depends": {
-      "x": {"position": "point"},
-      "y": {"position": "point"}
+      "x": {
+        "position": "point"
+      },
+      "y": {
+        "position": "point"
+      }
     },
-      "x-comment": "%selector%滚动到%position%"
-    },
+    "x-comment": "%selector%滚动到%position%"
+  },
   "output_schema": {
     "type": "object",
     "required": [

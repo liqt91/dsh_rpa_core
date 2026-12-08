@@ -4,17 +4,73 @@
   "executor": "desktop.uia",
   "kind": "action",
   "risk": "desktop-control",
-  "capabilities": ["desktop.control"],
-  "resources": ["desktop.session", "desktop.element"],
+  "capabilities": [
+    "desktop.control"
+  ],
+  "resources": [
+    "desktop.session",
+    "desktop.element"
+  ],
   "stability": "stable",
-  "effect": {"kind": "idempotent-write", "replay": "idempotent", "idempotency": "derived"},
-  "input_schema": {"type": "object", "required": ["elementId", "savePath"], "properties": {"sessionId": {"type": "string", "x-fx": true, "minLength": 1}, "elementId": {"type": "string", "minLength": 1}, "savePath": {"type": "string", "x-fx": true, "minLength": 1, "description": "截图保存路径"}}, "additionalProperties": false, "x-comment": "截图%elementId%保存到%savePath%"},
-  "output_schema": {"type": "object", "required": ["filePath"], "properties": {"filePath": {"type": "string"}}, "additionalProperties": false},
-  "x-outputs": {
-    "filePath": {"label": "截图路径", "primary": true}
+  "effect": {
+    "kind": "idempotent-write",
+    "replay": "idempotent",
+    "idempotency": "derived"
   },
-  "errors": ["INVALID_INPUT", "ELEMENT_NOT_FOUND", "ANCHOR_NOT_FOUND", "SESSION_NOT_FOUND", "SESSION_LOST", "EXECUTOR_FAILED"],
-  "implementation": {"handler": "desktop.uia:screenshot"},
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "elementId",
+      "savePath"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "elementId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "savePath": {
+        "type": "string",
+        "minLength": 1,
+        "description": "截图保存路径",
+        "x-editor": "textbox"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "截图%elementId%保存到%savePath%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "filePath"
+    ],
+    "properties": {
+      "filePath": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "filePath": {
+      "label": "截图路径",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "ELEMENT_NOT_FOUND",
+    "ANCHOR_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "SESSION_LOST",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "desktop.uia:screenshot"
+  },
   "default_timeout_seconds": 15,
   "retryable": false
 }

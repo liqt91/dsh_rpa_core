@@ -30,6 +30,7 @@ import pytest
 
 from rpa_core.catalog import load_catalog
 from rpa_core.gui.i18n import field_label
+from rpa_core.model.editor_caps import EDITOR_CAPS
 
 ROOT = Path(__file__).resolve().parents[2]
 CAPS = ROOT / "commands"
@@ -121,6 +122,22 @@ def test_param_groups_reference_real_fields_once(catalog):
 
 
 def test_expression_flags_never_on_enum_fields(catalog):
+    """能力由控件表派生，禁止再写 supportsFx/supportsPython 式字段开关。"""
+    problems: list[str] = []
+    for manifest in _manifests(catalog):
+        for key, declared in _visible_properties(manifest).items():
+            for old_flag in ("x-fx", "x-python"):
+                if old_flag in declared:
+                    problems.append(f"{manifest.id}.{key}: 仍写旧开关 {old_flag}")
+            editor = declared.get("x-editor")
+            if editor is not None and str(editor).lower() not in EDITOR_CAPS:
+                problems.append(f"{manifest.id}.{key}: 未知 x-editor={editor}")
+            if declared.get("x-variable-options") and editor != "select":
+                problems.append(f"{manifest.id}.{key}: 变量选项只能用于 select")
+    assert not problems, "\n".join(problems)
+
+
+def test_legacy_expression_flags_replaced_by_editor(catalog):
     """`x-fx` / `x-python` 不得与 `enum` 同时声明。
 
     枚举的合法取值是封闭集合，而表达式求值发生在 schema 校验**之前**——把

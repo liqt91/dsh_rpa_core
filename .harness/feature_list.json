@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "editor-capability-model",
+      "title": "fx/Py 由 x-editor 与控件能力表派生，文本/数字/多行统一入口；select 变量选项入下拉，旧 x-fx/x-python 有禁令",
+      "passes": true
+    },
+    {
       "id": "webpage-method-chip",
       "title": "fx 网页对象展开四个只读方法；非 Py 方法胶囊、Py 裸表达式、编译/求值/改名/JS 字面量共用受限文法，冻结包含类型表",
       "passes": true
