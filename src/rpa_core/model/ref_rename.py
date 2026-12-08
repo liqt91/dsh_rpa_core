@@ -23,10 +23,10 @@ import re
 import tokenize
 from typing import Any
 
-from rpa_core.model.references import INLINE_REFERENCE_RE
+from rpa_core.model.references import REFERENCE_TOKEN_RE
 
 # 不锚定整串：这里要找的是文本里**出现**的引用，不是判断「这整串是不是一个引用」。
-_REF = INLINE_REFERENCE_RE
+_REF = REFERENCE_TOKEN_RE
 
 
 def _swap_head(path: str, renames: dict[str, str]) -> str:

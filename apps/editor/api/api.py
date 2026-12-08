@@ -71,6 +71,7 @@ FROZEN_RES = _frozen_resources()
 if FROZEN_RES is not None:
     # i18n.js 的路径在 import 时就定死了，必须赶在 import rpa_core 之前指过去。
     os.environ.setdefault("RPA_I18N_JS", str(FROZEN_RES / "i18n.js"))
+    os.environ.setdefault("RPA_VARIABLE_TYPES_JSON", str(FROZEN_RES / "variable_types.json"))
 
 import rpa_core  # noqa: E402
 from rpa_core.capture._trace import trace as _capture_trace  # noqa: E402
@@ -110,6 +111,7 @@ from rpa_core.gui.i18n import (  # noqa: E402
 )
 from rpa_core.model.capture import ElementDescriptor  # noqa: E402
 from rpa_core.model.references import IDENTIFIER, REFERENCE_RE, has_refs  # noqa: E402
+from rpa_core.model.variable_types import method_declarations  # noqa: E402
 from rpa_core.model.inputs import (  # noqa: E402
     InputDeclarationError,
     InputEntry,
@@ -1274,7 +1276,28 @@ def variable_scopes(path: str, node_id: str) -> dict[str, Any]:
         (
             "变量",
             [
-                {"name": name, "ref": name, "origin": origins.get(name, "")}
+                {
+                    "name": name,
+                    "ref": name,
+                    "origin": origins.get(name, ""),
+                    # 影刀 fx：树随对象类型展开；只列声明为只读的零参方法。
+                    **(
+                        {
+                            "type": "webPage",
+                            "children": [
+                                {
+                                    "name": str(decl["label"]),
+                                    "ref": f"{name}.{method}()",
+                                    "kind": "method",
+                                    "returns": str(decl["returns"]),
+                                }
+                                for method, decl in method_declarations("webPage").items()
+                            ],
+                        }
+                        if name in scope.webpages
+                        else {}
+                    ),
+                }
                 for name in scope.variables
             ],
         ),

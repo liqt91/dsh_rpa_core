@@ -86,6 +86,31 @@ def test_worker_exposes_webpage_methods_only_for_declared_aliases():
     assert result.outputs["assignedVariables"] == {}
 
 
+def test_method_reference_evaluates_then_becomes_safe_text_or_js(monkeypatch):
+    from rpa_core.runtime import resolver
+
+    monkeypatch.setattr(
+        "rpa_core.workers.webpage.WebPage",
+        lambda session_id: WebPage(session_id, StubClient()),
+    )
+    scopes = {"variables": {"webpage": "session-1"}, "webpageAliases": {"webpage"}}
+    assert resolver.resolve("{{webpage.get_url()}}", scopes) == "https://a.test/"
+    assert resolver.resolve_mixed("地址：{{webpage.get_title()}}", scopes) == "地址：中文标题"
+    assert resolver.resolve_js("console.log({{webpage.get_title()}})", scopes) == (
+        'console.log("中文标题")'
+    )
+
+
+def test_webpage_deepcopy_does_not_clone_rpc_transport():
+    import copy
+    import threading
+
+    client = StubClient()
+    client.lock = threading.RLock()
+    page = WebPage("session-1", client)
+    assert copy.deepcopy(page) is page
+
+
 def test_webpage_cannot_be_serialized_as_a_python_object():
     invocation = CommandInvocation(
         command_id="python.evalExpression",

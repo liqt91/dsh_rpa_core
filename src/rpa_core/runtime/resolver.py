@@ -3,11 +3,13 @@ import re
 from typing import Any
 
 from rpa_core.model.references import (
-    INLINE_REFERENCE_RE,
+    METHOD_REFERENCE_RE,
     REFERENCE_RE,
+    REFERENCE_TOKEN_RE,
     has_refs,
     iter_refs,
 )
+from rpa_core.model.variable_types import method_declaration
 from rpa_core.model.workflow import Condition
 
 __all__ = [
@@ -55,6 +57,29 @@ def _lookup(path: str, scopes: dict[str, Any]) -> Any:
     return value
 
 
+def _call_reference(path: str, scopes: dict[str, Any]) -> Any:
+    match = METHOD_REFERENCE_RE.fullmatch("{{" + path + "}}")
+    if not match:
+        return None
+    owner, method = match.groups()
+    # 目前唯一可跨到普通/JS 参数的对象是网页会话；Py 模式仍在 worker 用真对象。
+    if path.split(".", 1)[0] not in set(scopes.get("webpageAliases") or []):
+        raise ReferenceError(f"Unknown method reference: {path}")
+    if method_declaration("webPage", method) is None:
+        raise ReferenceError(f"Method is not declared for webpage references: {method}")
+    # 延迟导入：resolver 是普通数据字段的热路径，不能为没用网页对象的流程拉起扩展通道。
+    from rpa_core.workers.webpage import WebPage
+
+    target = _lookup(owner, scopes)
+    return getattr(WebPage(str(target)), method)()
+
+
+def _lookup_reference(path: str, scopes: dict[str, Any]) -> Any:
+    if METHOD_REFERENCE_RE.fullmatch("{{" + path + "}}"):
+        return _call_reference(path, scopes)
+    return _lookup(path, scopes)
+
+
 def resolve(value: Any, scopes: dict[str, Any]) -> Any:
     """只认**整串**引用；其余一律字面量（文本里的 ``{{x}}`` 原样保留）。
 
@@ -62,9 +87,13 @@ def resolve(value: Any, scopes: dict[str, Any]) -> Any:
     那些位置没有胶囊，能写的就是一个引用或一个字面值。
     """
     if isinstance(value, str):
+        # 只有「整串就是一个零参方法」才在这里求值；文本混排仍由 x-fx/JS 分派决定。
+        token = REFERENCE_TOKEN_RE.fullmatch(value)
+        if token and token.group("method"):
+            return _lookup_reference(token.group("method"), scopes)
         match = REFERENCE_RE.fullmatch(value)
         if match:
-            return _lookup(match.group(1), scopes)
+            return _lookup_reference(match.group(1), scopes)
         return value
     if isinstance(value, list):
         return [resolve(item, scopes) for item in value]
@@ -95,16 +124,20 @@ def resolve_mixed(value: Any, scopes: dict[str, Any]) -> Any:
     例："第 {{loop.index}} 项：{{row}}" → "第 3 项：张三"
     """
     if isinstance(value, str):
+        method = REFERENCE_TOKEN_RE.fullmatch(value)
+        if method and method.group("method"):
+            return _lookup_reference(method.group("method"), scopes)
         match = REFERENCE_RE.fullmatch(value)
         if match:
-            return _lookup(match.group(1), scopes)
-        if INLINE_REFERENCE_RE.search(value) is None:
+            return _lookup_reference(match.group(1), scopes)
+        if REFERENCE_TOKEN_RE.search(value) is None:
             return value
 
         def _replace(found: re.Match) -> str:
-            return ref_to_text(_lookup(found.group(1), scopes))
+            path = found.group("method") or found.group("path")
+            return ref_to_text(_lookup_reference(path, scopes))
 
-        return INLINE_REFERENCE_RE.sub(_replace, value)
+        return REFERENCE_TOKEN_RE.sub(_replace, value)
     if isinstance(value, list):
         return [resolve_mixed(item, scopes) for item in value]
     if isinstance(value, dict):
@@ -120,8 +153,11 @@ def resolve_js(value: Any, scopes: dict[str, Any]) -> Any:
     本函数不执行代码；脚本仍在扩展的受限入口里运行。
     """
     if isinstance(value, str):
-        return INLINE_REFERENCE_RE.sub(
-            lambda found: json.dumps(_lookup(found.group(1), scopes), ensure_ascii=False),
+        return REFERENCE_TOKEN_RE.sub(
+            lambda found: json.dumps(
+                _lookup_reference(found.group("method") or found.group("path"), scopes),
+                ensure_ascii=False,
+            ),
             value,
         )
     if isinstance(value, list):

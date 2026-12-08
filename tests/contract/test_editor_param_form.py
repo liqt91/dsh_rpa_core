@@ -294,6 +294,33 @@ def test_variable_menu_uses_compiler_visible_scope(editor):
     assert "循环变量" not in catch_refs  # 出了循环体 ⇒ loop.row 不再可见
 
 
+def test_variable_menu_expands_declared_webpage_read_methods(editor):
+    rel = _make_flow(editor, [
+        {
+            "type": "action", "id": "open", "command": "browser.navigate",
+            "with": {"browserType": "msedge", "url": "https://a.test/"},
+            "output_aliases": {"sessionId": "webpage"},
+        },
+        {"type": "action", "id": "set", "command": "data.setVar",
+         "with": {"varName": "plain", "value": "x"}},
+        _log_node("target"),
+    ])
+    scope = editor.variable_scopes(rel, "target")
+    items = next(group["items"] for group in scope["groups"] if group["label"] == "变量")
+    webpage = next(item for item in items if item["ref"] == "webpage")
+    plain = next(item for item in items if item["ref"] == "plain")
+    assert webpage["type"] == "webPage"
+    assert [child["ref"] for child in webpage["children"]] == [
+        "webpage.get_url()", "webpage.get_title()", "webpage.get_html()", "webpage.get_text()"
+    ]
+    assert all(
+        child["kind"] == "method" and child["returns"] == "string"
+        for child in webpage["children"]
+    )
+    assert not any("reload" in child["ref"] for child in webpage["children"])
+    assert "children" not in plain
+
+
 def test_variable_menu_hides_later_and_self_declarations(editor):
     """自身 / 更靠后节点声明的变量不进菜单（编译器也不会放行）。
 

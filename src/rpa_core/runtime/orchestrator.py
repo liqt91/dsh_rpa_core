@@ -336,6 +336,7 @@ class Orchestrator:
                     restore_webpage_names(child)
 
         restore_webpage_names(plan.workflow.root)
+        scopes["webpageAliases"] = sorted(self._webpage_names)
         completed = set(checkpoint["completedSteps"])
         try:
             await events.initialize()
@@ -382,6 +383,7 @@ class Orchestrator:
             "loop": {},
             "workflowId": plan.workflow.id,
             "catalogDigest": plan.catalog_digest,
+            "webpageAliases": [],
         }
         try:
             await events.initialize()
@@ -1247,6 +1249,7 @@ class Orchestrator:
                 scopes.setdefault("variables", {})[alias] = result.outputs[field]
         # 网页对象类型绑定到**产出声明**，不是任意恰好装着 UUID 的字符串。
         self._webpage_names.update(_webpage_aliases(node, self.catalog))
+        scopes["webpageAliases"] = sorted(self._webpage_names)
         # 变量写入命令（manifest x-var-write）：varName 输入即目标变量名，运行值写入
         # scopes.variables。与 output_aliases 不同，这里允许覆盖同名变量（重赋值），
         # 因此编译期不对其做重复别名拦截。

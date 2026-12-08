@@ -62,6 +62,14 @@
 > `executeScript.script` 的 `x-code: javascript` 因此只负责把引用值写成 JS 字面量，
 > 不自动调用 Python 方法。影刀官方文档也把网页对象列为 Python 侧 `xbot.web.Browser`，
 > JS 的传值另走「待传入参数」，没有「网页对象方法直接变成 JS 函数」的证据。
+> ⑨ **方法胶囊已接通**（2026-12-08，依据 `rea-yigndao/影刀指令参数设置机制报告.md` §9）：
+> `resources/variable_types.json` 声明网页对象的 `get_url/get_title/get_html/get_text`
+> 四个零参只读方法；fx 树按 manifest `resourceType: webPage` 展开中文方法名。非 Py
+> 插 `{{webpage.get_url()}}` 胶囊，Py 插裸表达式；resolver 先调用真实对象再返回字符串，
+> JS 字段收到的是安全字面量而不是函数。副作用方法（reload/back/...）刻意不进 fx 树。
+> 编译、运行、改名、胶囊序列化共享 `REFERENCE_TOKEN_RE`；未知/带参/私有方法编译硬失败。
+> PPX 构建把类型表复制到 `api/resources/variable_types.json`，冻结态由
+> `RPA_VARIABLE_TYPES_JSON` 指定，不留「开发态有、打包后丢」的断链。
 
 ---
 

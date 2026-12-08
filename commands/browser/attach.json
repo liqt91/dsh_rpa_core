@@ -74,6 +74,7 @@
   "x-outputs": {
     "sessionId": {
       "label": "保存网页对象到",
+      "resourceType": "webPage",
       "primary": true
     },
     "url": {

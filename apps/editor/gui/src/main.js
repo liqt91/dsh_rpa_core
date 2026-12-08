@@ -1452,7 +1452,7 @@ function makeChipInput(field) {
 
 /** 在胶囊输入里插到光标处：`{{ref}}` 插成胶囊，`\n` 插成 `<br>`，其它文本原样插。 */
 function insertChipAtCaret(host, snippet) {
-  const match = /^\{\{([^}]*)\}\}$/.exec(snippet)
+  const match = /^\{\{((?:[^\W\d]\w*)(?:\.[^\W\d]\w*)*(?:\.[^\W\d]\w*\(\))?)\}\}$/u.exec(snippet)
   // 插入后统一补一个空文本节点：胶囊落在末尾时没有它，光标就没地方落（Chromium 行为）。
   // 换行必须插 `<br>`：contenteditable 里文本节点的 `\n` 不渲染成换行。
   let node
@@ -1557,6 +1557,37 @@ async function openScopeMenu(anchor, field, control) {
         refreshDirty()
       })
       menu.append(row)
+      // 影刀 fx：对象变量展开属性/方法。方法来自后端类型声明，前端不反射或猜名字。
+      if (item.children && item.children.length) {
+        const children = mk('div', 'scopeChildren')
+        children.hidden = true
+        const toggle = mk('button', 'scopeExpand', '▸')
+        toggle.type = 'button'
+        toggle.title = `展开${item.name}的方法`
+        toggle.setAttribute('aria-label', `展开${item.name}的方法`)
+        toggle.setAttribute('aria-expanded', 'false')
+        row.append(toggle)
+        toggle.addEventListener('click', (event) => {
+          event.stopPropagation()
+          children.hidden = !children.hidden
+          toggle.textContent = children.hidden ? '▸' : '▾'
+          toggle.setAttribute('aria-expanded', String(!children.hidden))
+        })
+        for (const child of item.children) {
+          const childRow = mk('button', 'scopeItem scopeMethod')
+          childRow.type = 'button'
+          childRow.setAttribute('role', 'option')
+          childRow.append(mk('span', 'scopeName', child.name))
+          childRow.title = inPy ? `插入 ${child.ref}` : '插入 {{' + child.ref + '}}'
+          childRow.addEventListener('click', () => {
+            insertTag(control, child.ref)
+            closeScopeMenu()
+            refreshDirty()
+          })
+          children.append(childRow)
+        }
+        menu.append(children)
+      }
     }
   }
   const rect = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 0, bottom: 0 }

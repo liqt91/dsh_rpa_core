@@ -125,6 +125,62 @@ def test_dollar_braces_and_css_selectors_stay_literal(catalog, granted):
     _compile(_flow(command, {key: "${inputs.kw} 与 div[title]"}), catalog, granted)
 
 
+def _webpage_method_flow(script: str) -> dict:
+    return {
+        "id": "method-refs",
+        "name": "method-refs",
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "open",
+                    "command": "browser.navigate",
+                    "with": {"browserType": "msedge", "url": "https://a.test/"},
+                    "output_aliases": {"sessionId": "webpage"},
+                },
+                {
+                    "type": "action",
+                    "id": "eval",
+                    "command": "browser.executeScript",
+                    "with": {"script": script},
+                },
+            ],
+        },
+    }
+
+
+def test_webpage_read_method_is_a_reference_not_a_subfield(catalog, granted):
+    """影刀式方法胶囊：整串、混排与 JS 表达式位都合法；根仍按对象可见性校验。"""
+    for script in (
+        "return {{webpage.get_url()}}",
+        "console.log({{webpage.get_title()}})",
+        "return '地址：{{webpage.get_url()}}'",
+    ):
+        _compile(_webpage_method_flow(script), catalog, granted)
+
+
+def test_webpage_method_is_whitelist_not_arbitrary_python(catalog, granted):
+    for script in (
+        "return {{webpage.reload()}}",
+        "return {{webpage._call('x')}}",
+        "return {{webpage.get_url(1)}}",
+        "return {{unknown.get_url()}}",
+    ):
+        with pytest.raises(WorkflowCompileError):
+            _compile(_webpage_method_flow(script), catalog, granted)
+
+
+def test_webpage_method_rename_keeps_call():
+    from rpa_core.model.ref_rename import rename_text
+
+    assert rename_text("前{{webpage.get_url()}}后", {"webpage": "page2"}) == (
+        "前{{page2.get_url()}}后",
+        1,
+    )
+
+
 def test_malformed_reference_is_reported(catalog, granted):
     """``{{`` 出现却拼不出合法路径（漏了 ``}}``、数字开头）⇒ 报「写法不对」，不许当字面量。"""
     command, key = _pick(catalog, need_fx=False)

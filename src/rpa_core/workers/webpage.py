@@ -45,6 +45,11 @@ class WebPage:
     def __hash__(self) -> int:
         return hash(self.session_id)
 
+    def __deepcopy__(self, memo: dict[int, Any]):
+        # worker 为「改动前后比较」会 deepcopy 变量；RPC 客户端里的锁/连接不能复制。
+        # 对象本身只是会话句柄 + 通道，复用同一对象不会复制页面数据，也不影响求值结果。
+        return self
+
     def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
         # 测试可注入最小 client，生产则注入 ExtensionExecSession；两者走同一组 RPC 方法。
         if self._client is not None and hasattr(self._client, method):

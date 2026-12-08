@@ -219,7 +219,18 @@ const sandbox = {
           ok: true,
           groups: [
             { label: '流程参数', items: [{ name: 'who', ref: 'inputs.who', origin: '流程输入' }] },
-            { label: '变量', items: [{ name: 'alpha', ref: 'alpha', origin: 'set1' }] },
+            {
+              label: '变量',
+              items: [
+                { name: 'alpha', ref: 'alpha', origin: 'set1' },
+                {
+                  name: 'webpage', ref: 'webpage', origin: 'open', type: 'webPage',
+                  children: [{
+                    name: '该网页的地址', ref: 'webpage.get_url()', kind: 'method', returns: 'string',
+                  }],
+                },
+              ],
+            },
           ],
         }
       }
@@ -433,12 +444,13 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 {{ref}} 插进光标�
   const menu = form.querySelector('.scopeMenu')
   assert(menu, '菜单没有挂进参数面板')
   const items = menu.querySelectorAll('.scopeItem')
-  assert(items.length === 2, `菜单项数量不对（流程参数 1 + 变量 1），实得 ${items.length}`)
+  const rootItems = Array.from(items).filter((item) => !item.classList.contains('scopeMethod'))
+  assert(rootItems.length === 3, `根菜单项数量不对（流程参数 1 + 变量 2），实得 ${rootItems.length}`)
 
   const control = form.querySelector('[data-key="msg"]')
   control.value = '前缀-后缀'
   control.setSelectionRange(3, 3)
-  items[0].dispatch('click')
+  rootItems[0].dispatch('click')
   // ★ 多行字符串现在走胶囊（contenteditable），而替身没有 Range/Selection，
   //   `insertChipAtCaret` 会退化成「追加到末尾」。所以这里只验「值里真的出现了
   //   `{{ref}}`」，不验光标位置——光标位置留给真机。
@@ -446,6 +458,27 @@ checkAsync('行为层：点 fx 拉清单、点菜单项把 {{ref}} 插进光标�
   // M127：插入变量不再写任何模式——「能不能混排」由 manifest 的 x-fx 决定，
   // 节点里存那个状态就会出现「写着 fx、值里一个引用都没有」的中间态。
   assert(!run('exprModes["msg"]'), `插入变量写了表达式模式：${run('exprModes["msg"]')}`)
+})
+
+checkAsync('行为层：对象 fx 展开只读方法，选中后插入方法胶囊', async () => {
+  const form = primeForm({ ...FIELD, value: '', valueText: '', set: false })
+  form.querySelector('.exprBtn.fx').dispatch('click')
+  await tick()
+  const menu = form.querySelector('.scopeMenu')
+  const control = form.querySelector('[data-key="msg"]')
+  const toggle = menu.querySelector('.scopeExpand')
+  assert(toggle, '对象变量没有展开入口')
+  const children = menu.querySelector('.scopeChildren')
+  assert(children.hidden === true, '对象方法默认应折叠')
+  toggle.dispatch('click')
+  assert(children.hidden === false, '展开按钮没有显示方法')
+  assert(control.value === '', '点展开不该插入变量')
+  const method = children.querySelector('.scopeMethod')
+  assert(method.querySelector('.scopeName').textContent === '该网页的地址', '方法中文名不对')
+  method.dispatch('click')
+  assert(control.value === '{{webpage.get_url()}}', `方法胶囊落值不对：${control.value}`)
+  assert(control.querySelector('.varChip').dataset.ref === 'webpage.get_url()', '胶囊引用丢了调用')
+  assert(!run('exprModes["msg"]'), '非 Py 插方法不该开启 Python 模式')
 })
 
 check('行为层：非胶囊控件（数字字段）的光标插入走 selectionStart', () => {
@@ -475,8 +508,9 @@ checkAsync('行为层：在 Py 模式下点 fx 插入裸变量名且保持 Py �
   const menu = form.querySelector('.scopeMenu')
   assert(menu, 'Py 模式下点 fx 没弹出变量菜单')
   const items = menu.querySelectorAll('.scopeItem')
-  assert(items.length === 2, `Py 模式下菜单项数量不对：${items.length}`)
-  items[0].dispatch('click')
+  const rootItems = Array.from(items).filter((item) => !item.classList.contains('scopeMethod'))
+  assert(rootItems.length === 3, `Py 模式下根菜单项数量不对：${rootItems.length}`)
+  rootItems[0].dispatch('click')
   assert(run('exprModes["msg"]') === 'python', '在 Py 模式下插入变量后被强切成了 fx')
   assert(control.value === 'f"hi {inputs.who', `Py 模式不应给变量套方括号：${control.value}`)
 })
@@ -1042,7 +1076,7 @@ checkAsync('入口层：非 fx 字符串参数有下拉，选项来自同一份�
     '下拉不许带 data-key（会被当参数值提交）',
   )
   const labels = Array.from(picks[0].children).map((o) => o.textContent)
-  assert(labels.length === 3, `占位 + 2 个变量应为 3 项，实得 ${JSON.stringify(labels)}`)
+  assert(labels.length === 4, `占位 + 3 个变量应为 4 项，实得 ${JSON.stringify(labels)}`)
   assert(labels[1] === 'who · 流程输入', `选项没带来源：${JSON.stringify(labels)}`)
   assert(scopeRequests().length === 1, `一个字段只该拉一次清单，实得 ${scopeRequests().length}`)
 
@@ -1133,7 +1167,7 @@ checkAsync('入口层：有 fx 的字段渲染时不预拉清单，点 fx 只拉
   // 替身只支持单类/复合类选择器，后代选择器写不得（写了会静默零命中）。
   const menu = form.querySelector('.scopeMenu')
   assert(menu, '点 fx 没弹菜单')
-  assert(menu.querySelectorAll('.scopeItem').length === 2, '菜单项没出来')
+  assert(menu.querySelectorAll('.scopeItem').length === 4, '菜单项（含方法子项）没出来')
   run('closeScopeMenu()')
 })
 
@@ -1331,11 +1365,12 @@ check('胶囊渲染：手打的 ${…} 与 a[title] 不生成胶囊（只是文�
   assert(host.children[0].nodeValue === '${a} 与 div[title]', `文本被改了：${host.children[0].nodeValue}`)
 })
 
-check('胶囊序列化：渲染结果读回原文（含多引用与中文变量名）', () => {
+check('胶囊序列化：渲染结果读回原文（含多引用、中文变量名与方法调用）', () => {
+  const original = '前{{中文}}中{{a.b}}后{{webpage.get_url()}}'
   const text = run(
-    "(() => { const h = document.createElement('div'); renderChipValue(h, '前{{中文}}中{{a.b}}后'); return readChipValue(h) })()",
+    `(() => { const h = document.createElement('div'); renderChipValue(h, ${JSON.stringify(original)}); return readChipValue(h) })()`,
   )
-  assert(text === '前{{中文}}中{{a.b}}后', `读回不一致：${text}`)
+  assert(text === original, `读回不一致：${text}`)
 })
 
 check('胶囊序列化：多行字段的 <div> 与 <br> 都归一成换行', () => {

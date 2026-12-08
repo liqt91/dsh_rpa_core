@@ -45,6 +45,14 @@ REFERENCE_RE = re.compile(REFERENCE_PATTERN)
 INLINE_REFERENCE_PATTERN = r"\{\{(" + _PATH + r")\}\}"
 INLINE_REFERENCE_RE = re.compile(INLINE_REFERENCE_PATTERN)
 
+# 方法胶囊是独立文法：只允许「对象.零参方法()」。括号里放表达式、私有属性或
+# 额外参数都不是引用；不应被当成普通变量路径静默放过。
+_METHOD_REFERENCE_PATTERN = r"\{\{(" + _PATH + r")\.(" + IDENTIFIER + r")\(\)\}\}"
+METHOD_REFERENCE_RE = re.compile(_METHOD_REFERENCE_PATTERN)
+REFERENCE_TOKEN_RE = re.compile(
+    r"\{\{(?:(?P<method>" + _PATH + r"\." + IDENTIFIER + r"\(\))|(?P<path>" + _PATH + r"))\}\}"
+)
+
 
 def has_refs(value: Any) -> bool:
     """文本里是否含引用（整串或混排都算）。
@@ -52,7 +60,7 @@ def has_refs(value: Any) -> bool:
     编辑器用它决定「这格要不要按表达式存」，保存层用它决定「不做类型强转」；
     两边必须是同一份判据，否则会出现「界面显示是引用、存盘却按字面整型解析」。
     """
-    return isinstance(value, str) and INLINE_REFERENCE_RE.search(value) is not None
+    return isinstance(value, str) and REFERENCE_TOKEN_RE.search(value) is not None
 
 
 def iter_refs(value: Any):
@@ -62,7 +70,8 @@ def iter_refs(value: Any):
     ``row``。编译期靠它做可见性校验。
     """
     if isinstance(value, str):
-        yield from INLINE_REFERENCE_RE.findall(value)
+        for match in REFERENCE_TOKEN_RE.finditer(value):
+            yield match.group("method") or match.group("path")
     elif isinstance(value, list):
         for item in value:
             yield from iter_refs(item)

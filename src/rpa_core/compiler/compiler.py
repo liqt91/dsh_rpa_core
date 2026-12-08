@@ -17,7 +17,10 @@ from rpa_core.model.inputs import (
 # 只借**语法定义**（``{{…}}`` 引用正则），不求值：
 # 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
 from rpa_core.model.references import INLINE_REFERENCE_RE as _INLINE
+from rpa_core.model.references import METHOD_REFERENCE_RE as _METHOD_REFERENCE
 from rpa_core.model.references import REFERENCE_RE as _REFERENCE
+from rpa_core.model.references import REFERENCE_TOKEN_RE as _REFERENCE_TOKEN
+from rpa_core.model.variable_types import method_declaration
 from rpa_core.model.workflow import (
     ActionNode,
     BreakNode,
@@ -296,7 +299,7 @@ def _webpage_aliases(node: ActionNode, catalog: CommandCatalog) -> list[str]:
     if manifest is None:
         return []
     declared = (manifest.x_outputs or {}).get(SESSION_OUTPUT_FIELD) or {}
-    if not declared.get("primary"):
+    if not declared.get("primary") or declared.get("resourceType") != "webPage":
         return []
     alias = (node.output_aliases or {}).get(SESSION_OUTPUT_FIELD) or ""
     return [alias] if alias else []
@@ -459,6 +462,12 @@ class WorkflowCompiler:
             ★ 整串引用 ``{{x}}`` 与混排里的 ``{{x}}`` 共用本函数：语法只有一种，作用域
             口径也就只有一份；否则「混排能编译过、整串不能」这种事没有道理可讲。
             """
+            method_match = _METHOD_REFERENCE.fullmatch("{{" + reference + "}}")
+            if method_match:
+                owner, method = method_match.groups()
+                if method_declaration("webPage", method) is None:
+                    raise WorkflowCompileError(f"Unsupported webpage method: {method}")
+                reference = owner
             root, *parts = reference.split(".")
             if root == "inputs":
                 if not parts or parts[0] not in workflow.inputs:
@@ -505,7 +514,11 @@ class WorkflowCompiler:
             原样输出字面量（运行期 `resolve` 只认整串），所以直接报错，不留静默口子。
             """
             for text in _iter_strings(value):
-                if _REFERENCE.fullmatch(text) is None and _INLINE.search(text):
+                if (
+                    _REFERENCE.fullmatch(text) is None
+                    and _METHOD_REFERENCE.fullmatch(text) is None
+                    and _REFERENCE_TOKEN.search(text)
+                ):
                     raise WorkflowCompileError(
                         f"这里只支持整格引用，不能与文本混排：{text}"
                     )
@@ -533,7 +546,7 @@ class WorkflowCompiler:
             for key, value in node.with_.items():
                 declared = dict(properties.get(key) or {})
                 for text in _iter_strings(value):
-                    whole = _REFERENCE.fullmatch(text)
+                    whole = _REFERENCE.fullmatch(text) or _METHOD_REFERENCE.fullmatch(text)
                     if whole:
                         try:
                             check_reference(
@@ -544,7 +557,10 @@ class WorkflowCompiler:
                                 f"参数 `{key}`（节点 {node.id}）：{exc}"
                             ) from exc
                         continue
-                    found = _INLINE.findall(text)
+                    found = [
+                        match.group("method") or match.group("path")
+                        for match in _REFERENCE_TOKEN.finditer(text)
+                    ]
                     if not found:
                         if "{{" in text:
                             raise WorkflowCompileError(

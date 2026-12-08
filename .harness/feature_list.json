@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "webpage-method-chip",
+      "title": "fx 网页对象展开四个只读方法；非 Py 方法胶囊、Py 裸表达式、编译/求值/改名/JS 字面量共用受限文法，冻结包含类型表",
+      "passes": true
+    },
+    {
       "id": "python-webpage-object",
       "title": "Py 模式网页对象：WebPage 封装会话 ID 与读取/导航方法（影刀式 get_url/get_title 等）；普通/JS 引用只传安全值，方法不跨进程",
       "passes": true

@@ -235,6 +235,77 @@ def test_javascript_reference_reaches_executor_as_literal(tmp_path):
     assert ScriptEchoExecutor.seen == ['console.log(123)\nconsole.log("07be-abc")']
 
 
+def test_webpage_method_reaches_javascript_executor(tmp_path, monkeypatch):
+    """对象产出 → 方法引用 → 扩展载荷：读到的 URL 是字符串字面量，不是函数对象。"""
+    from rpa_core.workers.webpage import WebPage
+
+    class MethodWebPage(WebPage):
+        def __init__(self, session_id):
+            super().__init__(session_id)
+            self._ext = type("Ext", (), {
+                "tabs_details": lambda _self, _sid, **_kw: {"value": "https://a.test/"},
+            })()
+            self._client = None
+
+    monkeypatch.setattr("rpa_core.workers.webpage.WebPage", MethodWebPage)
+    raw = {
+        "id": "webpage-method-runtime",
+        "name": "webpage-method-runtime",
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "open",
+                    "command": "browser.navigate",
+                    "with": {"browserType": "msedge", "url": "https://a.test/"},
+                    "output_aliases": {"sessionId": "webpage"},
+                },
+                {
+                    "type": "action",
+                    "id": "eval",
+                    "command": "browser.executeScript",
+                    "with": {"script": "return {{webpage.get_url()}}"},
+                },
+            ],
+        },
+    }
+    catalog = load_catalog("commands")
+    plan = WorkflowCompiler(catalog).compile(
+        Workflow.model_validate(raw), {"browser.control", "process.start"}
+    )
+
+    class BrowserStub(CommandExecutor):
+        seen = []
+
+        async def execute(self, invocation, cancellation):
+            self.seen.append(invocation)
+            if invocation.command_id == "browser.navigate":
+                return CommandResult.success(
+                    outputs={
+                        "sessionId": "session-1",
+                        "url": "https://a.test/",
+                        "resourceType": "webPage",
+                    },
+                    effects=[EffectRecord.committed(
+                        invocation, kind=EffectKind.SESSION, resource="browser.session:1"
+                    )],
+                )
+            return CommandResult.success(
+                outputs={"result": "https://a.test/", "sessionId": "session-1"},
+                effects=[EffectRecord.committed(
+                    invocation, kind=EffectKind.UNSAFE_WRITE, resource="browser.session:1:script"
+                )],
+            )
+
+    result = asyncio.run(Orchestrator(
+        catalog, ExecutorRegistry({"browser.playwright": BrowserStub()}), tmp_path / "runs"
+    ).run(plan))
+    assert result.status.value == "succeeded", result.error
+    assert BrowserStub.seen[-1].inputs["script"] == 'return "https://a.test/"'
+
+
 def test_orchestrator_var_write_reassignment(tmp_path):
     """data.setVar 可写变量：定义 → 重赋值 → 再读，后者拿到改后的值。"""
     from pathlib import Path

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "types": {
+    "webPage": {
+      "label": "网页对象",
+      "methods": {
+        "get_url": {
+          "label": "该网页的地址",
+          "returns": "string",
+          "readOnly": true
+        },
+        "get_title": {
+          "label": "该网页的标题",
+          "returns": "string",
+          "readOnly": true
+        },
+        "get_html": {
+          "label": "该网页的源代码",
+          "returns": "string",
+          "readOnly": true
+        },
+        "get_text": {
+          "label": "该网页的文本内容",
+          "returns": "string",
+          "readOnly": true
+        }
+      }
+    }
+  }
+}

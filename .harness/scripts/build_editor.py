@@ -135,8 +135,12 @@ def _stage_resources() -> None:
     if not i18n.is_file():
         raise SystemExit(f"[stage] 找不到 i18n.js：{i18n}")
     shutil.copy2(i18n, RESOURCES / "i18n.js")
+    types = ROOT / "src" / "rpa_core" / "resources" / "variable_types.json"
+    if not types.is_file():
+        raise SystemExit(f"[stage] 找不到变量类型表：{types}")
+    shutil.copy2(types, RESOURCES / "variable_types.json")
     count = len(list((RESOURCES / "commands").rglob("*.json")))
-    print(f"[stage] commands {count} 个 json + i18n.js → api/resources")
+    print(f"[stage] commands {count} 个 json + i18n.js + 变量类型表 → api/resources")
 
 
 def _version() -> str:
