@@ -72,6 +72,12 @@ class WebPage:
     def get_text(self) -> str:
         return self._details("text")
 
+    def get_scroll_y(self) -> float:
+        result = self._call("getScrollPosition", self._session_id, {
+            "direction": "vertical", "position": "current",
+        })
+        return float((result or {}).get("scrollY") or 0)
+
     def reload(self) -> None:
         self._call("tabs_history", self._session_id, "reload")
 

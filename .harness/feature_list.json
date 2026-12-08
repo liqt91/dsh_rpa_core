@@ -628,6 +628,11 @@
       "passes": true
     },
     {
+      "id": "chip-clipboard-numeric",
+      "title": "数字 fx 支持普通变量与 number 方法；胶囊 copy/cut 写 {{ref}} 文本，paste 恢复；含撤销",
+      "passes": true
+    },
+    {
       "id": "chip-editing-fixes",
       "title": "胶囊按保存选区插入，粘贴覆盖选区，撤销/重做接管；数字 fx 过滤对象，select 不盲加变量",
       "passes": true

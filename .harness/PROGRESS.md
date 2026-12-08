@@ -576,3 +576,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-08 | editor-capability-model | done | 按影刀 §11 把 fx/Py 从逐字段开关改为 x-editor + 控件能力表；编译/运行/编辑器同源派生，文本/数字/多行/对象表达式入口不再手挑，select 变量进同一下拉。UI 51/51，负向旧开关与能力收窄均红并还原；本轮不改 FieldValue.Kind 与 _exprModes。
 2026-12-08 | field-value-model | done | Py 表达式改存 {{py: <源码>}}，ActionNode 删除 _exprModes；值分 literal/text/variable/mixed/python，编译/运行/重开/改名共享。模型 roundtrip 与真 worker 求值、保存/重开、改名、能力/语法负向通过并还原；旧键硬拒绝。普通/方法胶囊仍是受限引用，不与 Py 合并。
 2026-12-08 | chip-editing-fixes | done | 修复 fx 夺选区导致末尾/最前插入：保存 Range 并在无 Selection 时复用；粘贴删选区、接管撤销/重做，fx/删除/粘贴进历史；数字 fx 过滤对象，select 撤掉未分型变量组。代码路径判据+UI 51/51+构建绿，真机交互待复核。
+2026-12-08 | chip-clipboard-numeric | done | 数字 fx 恢复普通变量、对象仅展开 number 方法（新增 webPage.get_scroll_y）；copy/cut 把选区序列化为 {{ref}} 写 text/plain，paste 恢复胶囊。源码判据、UI 51/51、对象/值模型契约与构建绿；真机手感待复核。

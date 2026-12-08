@@ -1442,6 +1442,30 @@ function makeChipInput(field) {
     }
   })
 
+  // 内部复制/剪切：contenteditable 的纯文本默认只给胶囊显示字，不带 data-ref。
+  // 统一把选区序列化为 {{path}}，本编辑器与其它输入框都能贴回同一个引用。
+  const copySelection = (event, cut) => {
+    const selection = window.getSelection && window.getSelection()
+    if (!selection || !selection.rangeCount) return
+    const range = selection.getRangeAt(0)
+    if (!host.contains(range.startContainer) || !host.contains(range.endContainer)) return
+    const fragment = range.cloneContents()
+    const text = readChipValue({ childNodes: Array.from(fragment.childNodes || []) })
+    if (!text) return
+    event.preventDefault()
+    const clipboard = event.clipboardData || window.clipboardData
+    clipboard.setData('text/plain', text)
+    if (cut) {
+      pushChipUndo(host)
+      range.deleteContents()
+      host.savedRange = range.cloneRange()
+      host.lastEditValue = readChipValue(host)
+      refreshDirty()
+    }
+  }
+  host.addEventListener('copy', (event) => copySelection(event, false))
+  host.addEventListener('cut', (event) => copySelection(event, true))
+
   // 粘贴：把剪贴板里的 `{{x}}` 文本转成胶囊，保留已有胶囊的 data-ref。
   // 多行文本按 `\n` 拆成文本节点 + `<br>`，否则 contenteditable 里换行不显示。
   host.addEventListener('paste', (event) => {
@@ -1710,17 +1734,17 @@ async function openScopeMenu(anchor, field, control) {
   for (const group of groups) {
     menu.append(mk('div', 'scopeGroup', group.label))
     for (const item of group.items) {
-      // 数字参数不能接网页对象/流程输入对象；只给可转成数字的普通变量。
-      if (field.type === 'integer' || field.type === 'number') {
-        if (item.type === 'webPage' || item.children || group.label === '流程参数') continue
-      }
-      const row = mk('button', 'scopeItem')
+      const numeric = field.type === 'integer' || field.type === 'number'
+      // 普通变量保留（值可能本来就是数字）；对象本身不能填进数字，但可展开返回数字的方法。
+      const objectOnly = item.type === 'webPage' || (item.children && item.children.length)
+      const row = mk('button', 'scopeItem' + (numeric && objectOnly ? ' scopeObjectOnly' : ''))
       row.type = 'button'
       row.setAttribute('role', 'option')
       row.append(mk('span', 'scopeName', item.name))
       if (item.origin) row.append(mk('span', 'scopeOrigin', item.origin))
       row.title = inPy ? `插入变量 ${item.ref}` : '插入 {{' + item.ref + '}}'
       row.addEventListener('click', () => {
+        if (numeric && objectOnly) return // 只能点展开箭头，不插对象本身
         insertTag(control, item.ref)
         closeScopeMenu()
         refreshDirty()
@@ -1743,6 +1767,7 @@ async function openScopeMenu(anchor, field, control) {
           toggle.setAttribute('aria-expanded', String(!children.hidden))
         })
         for (const child of item.children) {
+          if (numeric && child.returns && child.returns !== 'number') continue
           const childRow = mk('button', 'scopeItem scopeMethod')
           childRow.type = 'button'
           childRow.setAttribute('role', 'option')

@@ -23,6 +23,11 @@
           "label": "该网页的文本内容",
           "returns": "string",
           "readOnly": true
+        },
+        "get_scroll_y": {
+          "label": "该网页的纵向滚动位置",
+          "returns": "number",
+          "readOnly": true
         }
       }
     }
