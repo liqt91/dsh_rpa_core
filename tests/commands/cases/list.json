@@ -1,0 +1,236 @@
+{
+  "list.create": {
+    "notes": "纯函数（pure）+ `x-var-write`：新列表通过 `varName` 写回变量，同时从 `value` 输出。留空的 `items` 表示空列表——**不是**「未设置」，因为创建列表这个动作的结果就是「有一个列表」。",
+    "variants": [
+      {
+        "name": "create-with-initial-items",
+        "inputs": {"varName": "清单", "items": [1, 2]},
+        "expect": {
+          "outputs": {"varName": "清单", "value": [1, 2], "count": 2},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "create-empty-when-items-absent",
+        "inputs": {"varName": "空清单"},
+        "expect": {"outputs": {"varName": "空清单", "value": [], "count": 0}}
+      },
+      {
+        "name": "non-list-items-is-rejected",
+        "inputs": {"varName": "坏", "items": "abc"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.append": {
+    "notes": "函数式返回**新**列表（不原地改）：原地改会让回放与分支看到半改状态。`elem` 直接填的内容按文本写入，数字 / 对象要引用变量或切 Py——这是既有值模型的口径（`data.setVar.value` 同理），不是本命令的特殊约定。",
+    "variants": [
+      {
+        "name": "append-string",
+        "inputs": {"items": ["a"], "elem": "b", "varName": "清单"},
+        "expect": {
+          "outputs": {"varName": "清单", "value": ["a", "b"], "count": 2},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "append-null-is-explicit",
+        "inputs": {"items": ["a"], "elem": null, "varName": "清单"},
+        "expect": {"outputs": {"value": ["a", null], "count": 2}}
+      },
+      {
+        "name": "append-object-keeps-shape",
+        "inputs": {"items": [], "elem": {"标题": "A"}, "varName": "清单"},
+        "expect": {"outputs": {"value": [{"标题": "A"}], "count": 1}}
+      },
+      {
+        "name": "missing-elem-is-rejected",
+        "inputs": {"items": ["a"], "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "non-list-items-is-rejected",
+        "inputs": {"items": "abc", "elem": "b", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.setByIdx": {
+    "notes": "位置 0 起、负数从末尾数（-1 = 最后一项，对齐影刀「插入到」的负数口径）；越界**硬报错**——静默忽略会让用户的修改凭空消失。",
+    "variants": [
+      {
+        "name": "set-first-item",
+        "inputs": {"items": ["a", "b"], "index": 0, "elem": "z", "varName": "清单"},
+        "expect": {"outputs": {"value": ["z", "b"], "count": 2}, "noEffects": true}
+      },
+      {
+        "name": "set-last-item-by-negative-index",
+        "inputs": {"items": ["a", "b", "c"], "index": -1, "elem": "z", "varName": "清单"},
+        "expect": {"outputs": {"value": ["a", "b", "z"], "count": 3}}
+      },
+      {
+        "name": "set-middle-to-null",
+        "inputs": {"items": ["a", "b"], "index": 1, "elem": null, "varName": "清单"},
+        "expect": {"outputs": {"value": ["a", null], "count": 2}}
+      },
+      {
+        "name": "index-out-of-range-is-rejected",
+        "inputs": {"items": ["a"], "index": 5, "elem": "z", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "negative-index-out-of-range-is-rejected",
+        "inputs": {"items": ["a"], "index": -2, "elem": "z", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.getByIdx": {
+    "notes": "只读一条取值命令：越界报错而不是返回空值——「取不到」与「取到空」是两件事，混起来用户查不出是数据缺了还是位置抄错了。",
+    "variants": [
+      {
+        "name": "get-first-item",
+        "inputs": {"items": ["a", "b"], "index": 0},
+        "expect": {"outputs": {"value": "a"}, "noEffects": true}
+      },
+      {
+        "name": "get-last-item-by-negative-index",
+        "inputs": {"items": ["a", "b"], "index": -1},
+        "expect": {"outputs": {"value": "b"}}
+      },
+      {
+        "name": "get-object-item-keeps-type",
+        "inputs": {"items": [{"k": 1}], "index": 0},
+        "expect": {"outputs": {"value": {"k": 1}}}
+      },
+      {
+        "name": "index-out-of-range-is-rejected",
+        "inputs": {"items": ["a"], "index": 3},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.length": {
+    "notes": "纯函数（pure）。长度是标量输出，不给变量写入目标——它不会产生新列表。",
+    "variants": [
+      {
+        "name": "length-of-empty-list",
+        "inputs": {"items": []},
+        "expect": {"outputs": {"length": 0}, "noEffects": true}
+      },
+      {
+        "name": "length-of-three-items",
+        "inputs": {"items": [1, 2, 3]},
+        "expect": {"outputs": {"length": 3}}
+      },
+      {
+        "name": "non-list-items-is-rejected",
+        "inputs": {"items": "abc"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.remove": {
+    "notes": "两种删除方式（对齐影刀「删除方式」）。按内容删除时内容必须完全一致，找不到就报错——静默当成功等于「用户的删除意图没实现，流程却继续跑完」。",
+    "variants": [
+      {
+        "name": "remove-by-index",
+        "inputs": {"items": ["a", "b", "c"], "removeMode": "index", "index": 1, "varName": "清单"},
+        "expect": {"outputs": {"value": ["a", "c"], "count": 2}, "noEffects": true}
+      },
+      {
+        "name": "remove-last-by-negative-index",
+        "inputs": {"items": ["a", "b"], "removeMode": "index", "index": -1, "varName": "清单"},
+        "expect": {"outputs": {"value": ["a"], "count": 1}}
+      },
+      {
+        "name": "remove-by-content",
+        "inputs": {"items": ["a", "b", "a"], "removeMode": "elem", "elem": "a", "varName": "清单"},
+        "expect": {"outputs": {"value": ["b", "a"], "count": 2}}
+      },
+      {
+        "name": "content-not-found-is-rejected",
+        "inputs": {"items": ["a"], "removeMode": "elem", "elem": "zz", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "unknown-remove-mode-is-rejected",
+        "inputs": {"items": ["a"], "removeMode": "first", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "index-out-of-range-is-rejected",
+        "inputs": {"items": ["a"], "removeMode": "index", "index": 4, "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.sort": {
+    "notes": "纯函数（pure）。混类型列表在 Python 里抛 `TypeError`（英文），这里换成「该统一类型」的中文说法——报错语言决定用户往哪个方向查。",
+    "variants": [
+      {
+        "name": "sort-numbers-ascend",
+        "inputs": {"items": [3, 1, 2], "order": "ascend", "varName": "清单"},
+        "expect": {"outputs": {"value": [1, 2, 3], "count": 3}, "noEffects": true}
+      },
+      {
+        "name": "sort-numbers-descend",
+        "inputs": {"items": [3, 1, 2], "order": "descend", "varName": "清单"},
+        "expect": {"outputs": {"value": [3, 2, 1], "count": 3}}
+      },
+      {
+        "name": "sort-strings-ascend",
+        "inputs": {"items": ["b", "a"], "order": "ascend", "varName": "清单"},
+        "expect": {"outputs": {"value": ["a", "b"], "count": 2}}
+      },
+      {
+        "name": "mixed-types-is-rejected-with-readable-message",
+        "inputs": {"items": [1, "a"], "order": "ascend", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "unknown-order-is-rejected",
+        "inputs": {"items": [1], "order": "up", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "list.dedupe": {
+    "notes": "保序去重，用 `==` 判重而不是 `set`：字典 / 列表这类不可哈希的项在 `set` 里直接抛 `TypeError`，而「抓下来的每条数据是个对象」恰恰是最常见的场景。",
+    "variants": [
+      {
+        "name": "dedupe-keeps-first-occurrence-order",
+        "inputs": {"items": ["b", "a", "b", "c", "a"], "varName": "清单"},
+        "expect": {"outputs": {"value": ["b", "a", "c"], "count": 3}, "noEffects": true}
+      },
+      {
+        "name": "dedupe-unhashable-objects",
+        "inputs": {"items": [{"k": 1}, {"k": 1}, {"k": 2}], "varName": "清单"},
+        "expect": {"outputs": {"value": [{"k": 1}, {"k": 2}], "count": 2}}
+      },
+      {
+        "name": "dedupe-empty-list",
+        "inputs": {"items": [], "varName": "清单"},
+        "expect": {"outputs": {"value": [], "count": 0}}
+      },
+      {
+        "name": "non-list-items-is-rejected",
+        "inputs": {"items": "abc", "varName": "清单"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  }
+}

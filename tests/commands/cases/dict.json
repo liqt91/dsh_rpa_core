@@ -1,0 +1,170 @@
+{
+  "dict.create": {
+    "notes": "纯函数（pure）+ `x-var-write`。`entries` 留空 = 空字典。写入的是一份浅拷贝：直接把调用方的字典塞进 outputs 会让变量与输出共享同一个对象，后面任一命令原地改它就会同时改掉两份记录。",
+    "variants": [
+      {
+        "name": "create-with-entries",
+        "inputs": {"varName": "记录", "entries": {"标题": "A", "价格": 9.9}},
+        "expect": {
+          "outputs": {"varName": "记录", "value": {"标题": "A", "价格": 9.9}, "count": 2},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "create-empty-when-entries-absent",
+        "inputs": {"varName": "空字典"},
+        "expect": {"outputs": {"varName": "空字典", "value": {}, "count": 0}}
+      },
+      {
+        "name": "non-dict-entries-is-rejected",
+        "inputs": {"varName": "坏", "entries": ["a"]},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "dict.set": {
+    "notes": "函数式返回**新**字典（`dict(...)` 浅拷贝），键名按文本、区分大小写。值直接填的内容按文本写入，数字 / 对象要引用变量或切 Py——与 `data.setVar.value` 同一口径。",
+    "variants": [
+      {
+        "name": "set-new-key",
+        "inputs": {"dict": {"a": 1}, "key": "b", "value": "2", "varName": "记录"},
+        "expect": {
+          "outputs": {"varName": "记录", "value": {"a": 1, "b": "2"}, "count": 2},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "set-overwrites-existing-key",
+        "inputs": {"dict": {"a": 1}, "key": "a", "value": "9", "varName": "记录"},
+        "expect": {"outputs": {"value": {"a": "9"}, "count": 1}}
+      },
+      {
+        "name": "set-null-value-is-explicit",
+        "inputs": {"dict": {}, "key": "k", "value": null, "varName": "记录"},
+        "expect": {"outputs": {"value": {"k": null}, "count": 1}}
+      },
+      {
+        "name": "empty-key-is-rejected",
+        "inputs": {"dict": {}, "key": "", "value": "v", "varName": "记录"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "non-dict-input-is-rejected",
+        "inputs": {"dict": "abc", "key": "k", "value": "v", "varName": "记录"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "dict.get": {
+    "notes": "键不存在时两种档（对齐影刀）：报错 / 返回默认值。**没有「静默返空」这一档**——那样用户分不清「键的值是空」还是「键写错了」。报错时把现有键名带进消息，省一次翻字典。",
+    "variants": [
+      {
+        "name": "get-existing-key",
+        "inputs": {"dict": {"a": 1, "b": 2}, "key": "b", "missing": "raise_error"},
+        "expect": {"outputs": {"value": 2, "found": true}, "noEffects": true}
+      },
+      {
+        "name": "get-object-value-keeps-type",
+        "inputs": {"dict": {"a": {"k": [1, 2]}}, "key": "a", "missing": "raise_error"},
+        "expect": {"outputs": {"value": {"k": [1, 2]}, "found": true}}
+      },
+      {
+        "name": "missing-key-returns-default-when-declared",
+        "inputs": {"dict": {"a": 1}, "key": "zz", "missing": "return_default_value", "defaultValue": "无"},
+        "expect": {"outputs": {"value": "无", "found": false}}
+      },
+      {
+        "name": "missing-key-returns-null-without-default",
+        "inputs": {"dict": {}, "key": "zz", "missing": "return_default_value"},
+        "expect": {"outputs": {"value": null, "found": false}}
+      },
+      {
+        "name": "missing-key-raises-by-default",
+        "inputs": {"dict": {"a": 1}, "key": "zz", "missing": "raise_error"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "unknown-missing-mode-is-rejected",
+        "inputs": {"dict": {"a": 1}, "key": "a", "missing": "ignore"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "dict.keys": {
+    "notes": "纯函数（pure）。顺序 = 字典的插入顺序（JSON 解析与 `dict.set` 都保序），不排序：用户按插入顺序配的字段，取出来的键序应当一致。",
+    "variants": [
+      {
+        "name": "keys-follow-insertion-order",
+        "inputs": {"dict": {"b": 1, "a": 2}},
+        "expect": {"outputs": {"items": ["b", "a"], "count": 2}, "noEffects": true}
+      },
+      {
+        "name": "keys-of-empty-dict",
+        "inputs": {"dict": {}},
+        "expect": {"outputs": {"items": [], "count": 0}}
+      },
+      {
+        "name": "non-dict-input-is-rejected",
+        "inputs": {"dict": "abc"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "dict.values": {
+    "notes": "纯函数（pure）。顺序与 `dict.keys` 同源（插入顺序），两者按下标一一对应——这是「先取键再取值」这类拼装的地基。",
+    "variants": [
+      {
+        "name": "values-follow-insertion-order",
+        "inputs": {"dict": {"b": 1, "a": 2}},
+        "expect": {"outputs": {"items": [1, 2], "count": 2}, "noEffects": true}
+      },
+      {
+        "name": "values-of-empty-dict",
+        "inputs": {"dict": {}},
+        "expect": {"outputs": {"items": [], "count": 0}}
+      },
+      {
+        "name": "non-dict-input-is-rejected",
+        "inputs": {"dict": ["a"]},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "dict.remove": {
+    "notes": "纯函数（pure）+ 写回。删不存在的键**报错**（与列表按内容删除同一口径）：静默当成功等于「删除意图没实现，流程照常跑完」。",
+    "variants": [
+      {
+        "name": "remove-existing-key",
+        "inputs": {"dict": {"a": 1, "b": 2}, "key": "a", "varName": "记录"},
+        "expect": {
+          "outputs": {"varName": "记录", "value": {"b": 2}, "count": 1},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "remove-last-key-leaves-empty-dict",
+        "inputs": {"dict": {"a": 1}, "key": "a", "varName": "记录"},
+        "expect": {"outputs": {"value": {}, "count": 0}}
+      },
+      {
+        "name": "missing-key-is-rejected",
+        "inputs": {"dict": {"a": 1}, "key": "zz", "varName": "记录"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "empty-key-is-rejected",
+        "inputs": {"dict": {"a": 1}, "key": "", "varName": "记录"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  }
+}

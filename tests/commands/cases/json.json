@@ -1,0 +1,62 @@
+{
+  "json.parse": {
+    "notes": "纯函数（pure）。解析失败报 `INVALID_INPUT` 且**带行列号**（`json.JSONDecodeError` 的 lineno/colno）：一整段 JSON 里只说「解析失败」等于让用户自己逐字符数。JSON 的 `null` 解析成 Python 的 None，是值而不是「没解析出来」。",
+    "variants": [
+      {
+        "name": "parse-object",
+        "inputs": {"text": "{\"a\": 1, \"b\": [true, null]}"},
+        "expect": {
+          "outputs": {"value": {"a": 1, "b": [true, null]}},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "parse-array",
+        "inputs": {"text": "[1, \"a\"]"},
+        "expect": {"outputs": {"value": [1, "a"]}}
+      },
+      {
+        "name": "parse-null-literal-is-a-value",
+        "inputs": {"text": "null"},
+        "expect": {"outputs": {"value": null}}
+      },
+      {
+        "name": "invalid-json-reports-position",
+        "inputs": {"text": "{\"a\": }"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "json.stringify": {
+    "notes": "纯函数（pure）。`indent=0` 走紧凑档（`separators=(\",\", \":\")`），落盘后按行 diff 不会因为 `, ` 与 `,` 的差别整段红。★ `value` 必须引用变量：直接填字面量会被当成「一个字符串」序列化（得到带引号的文本），这是值模型的口径而非本命令的特例，出现在 v1 的说明里。",
+    "variants": [
+      {
+        "name": "stringify-compact-by-default",
+        "inputs": {"value": {"a": 1, "b": [1, 2]}},
+        "expect": {"outputs": {"text": "{\"a\":1,\"b\":[1,2]}"}, "noEffects": true}
+      },
+      {
+        "name": "stringify-with-indent",
+        "inputs": {"value": {"a": 1}, "indent": 2},
+        "expect": {"outputs": {"text": "{\n  \"a\": 1\n}"}}
+      },
+      {
+        "name": "stringify-string-value-is-quoted",
+        "inputs": {"value": "文本", "indent": 0},
+        "expect": {"outputs": {"text": "\"文本\""}}
+      },
+      {
+        "name": "stringify-list-value",
+        "inputs": {"value": [1, "a"], "indent": 0},
+        "expect": {"outputs": {"text": "[1,\"a\"]"}}
+      },
+      {
+        "name": "negative-indent-is-rejected",
+        "inputs": {"value": {"a": 1}, "indent": -1},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  }
+}

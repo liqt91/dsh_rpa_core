@@ -1,0 +1,248 @@
+{
+  "text.split": {
+    "notes": "纯函数（pure）。默认 `removeEmpty=false`：空项是真实存在的第 N 项，静默丢会让「按序号取第 4 项」错位——影刀那边是勾选项，我们保持同一档但缺省不过滤，差异写在 manifest 的 description 里。`customSeparator` 里的 `\\t` / `\\n` 是转义写法（单行控件没法直接敲换行）。",
+    "variants": [
+      {
+        "name": "split-by-space-keeps-empty-items",
+        "inputs": {"text": "a b  c", "separator": "space"},
+        "expect": {"outputs": {"items": ["a", "b", "", "c"], "count": 4}, "noEffects": true}
+      },
+      {
+        "name": "split-by-tab-standard",
+        "inputs": {"text": "a\tb\tc", "separator": "tab"},
+        "expect": {"outputs": {"items": ["a", "b", "c"], "count": 3}}
+      },
+      {
+        "name": "split-by-newline-filters-blank",
+        "notes": "「过滤空白项」只丢空项，不替用户 trim 内容：` b ` 原样保留（要 trim 请接「删除文本两端的空格」）。",
+        "inputs": {"text": "a\n\n b \n", "separator": "newline", "removeEmpty": true},
+        "expect": {"outputs": {"items": ["a", " b "], "count": 2}}
+      },
+      {
+        "name": "split-by-custom-escape-tab",
+        "inputs": {"text": "a\tb", "separator": "custom", "customSeparator": "\\t"},
+        "expect": {"outputs": {"items": ["a", "b"], "count": 2}}
+      },
+      {
+        "name": "split-by-regex-alternation",
+        "inputs": {
+          "text": "a, b，c",
+          "separator": "custom",
+          "customSeparator": "\\s*[,，]\\s*",
+          "isRegex": true
+        },
+        "expect": {"outputs": {"items": ["a", "b", "c"], "count": 3}}
+      },
+      {
+        "name": "custom-separator-empty-is-rejected",
+        "inputs": {"text": "abc", "separator": "custom"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "invalid-regex-separator-is-rejected",
+        "inputs": {"text": "abc", "separator": "custom", "customSeparator": "(", "isRegex": true},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "text.join": {
+    "notes": "纯函数（pure）。非字符串项按 `value_to_text` 摊平（与 `{{引用}}` 混排同一口径）：`null` 变空串而不是 `\"None\"`，字典变紧凑 JSON 而不是 Python repr。",
+    "variants": [
+      {
+        "name": "join-with-comma",
+        "inputs": {"items": ["a", "b", "c"], "joiner": ","},
+        "expect": {"outputs": {"text": "a,b,c"}, "noEffects": true}
+      },
+      {
+        "name": "empty-joiner-concatenates-mixed-types",
+        "inputs": {"items": [1, true, null, {"k": 2}], "joiner": ""},
+        "expect": {"outputs": {"text": "1true{\"k\": 2}"}}
+      },
+      {
+        "name": "join-with-escaped-newline",
+        "inputs": {"items": ["第一行", "第二行"], "joiner": "\\n"},
+        "expect": {"outputs": {"text": "第一行\n第二行"}}
+      },
+      {
+        "name": "empty-list-joins-to-empty-text",
+        "inputs": {"items": [], "joiner": ","},
+        "expect": {"outputs": {"text": ""}}
+      },
+      {
+        "name": "non-list-items-is-rejected",
+        "inputs": {"items": "abc", "joiner": ","},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "text.replace": {
+    "notes": "纯函数（pure）。正则档的替换内容走 `re.sub` 语义（`\\1` 引用分组）；非正则档把被替换内容当字面量，`ignoreCase` 时用 `re.escape` 包一层——两种档位共用一条 `subn` 出口，`count` 因此在两档下同义（真实替换次数）。",
+    "variants": [
+      {
+        "name": "replace-all-literal",
+        "inputs": {"text": "a-a-a", "find": "-", "replace": "+"},
+        "expect": {"outputs": {"text": "a+a+a", "count": 2}, "noEffects": true}
+      },
+      {
+        "name": "replace-first-only",
+        "inputs": {"text": "a-a-a", "find": "-", "replace": "+", "firstOnly": true},
+        "expect": {"outputs": {"text": "a+a-a", "count": 1}}
+      },
+      {
+        "name": "replace-with-empty-deletes-matches",
+        "inputs": {"text": "a1b2c", "find": "\\d+", "replace": "", "isRegex": true},
+        "expect": {"outputs": {"text": "abc", "count": 2}}
+      },
+      {
+        "name": "regex-group-backreference",
+        "inputs": {"text": "2026-12-09", "find": "(\\d+)-(\\d+)-(\\d+)", "replace": "\\3/\\2/\\1", "isRegex": true},
+        "expect": {"outputs": {"text": "09/12/2026", "count": 1}}
+      },
+      {
+        "name": "ignore-case-literal",
+        "inputs": {"text": "ABC abc", "find": "abc", "replace": "X", "ignoreCase": true},
+        "expect": {"outputs": {"text": "X X", "count": 2}}
+      },
+      {
+        "name": "empty-find-is-rejected",
+        "inputs": {"text": "abc", "find": "", "replace": "x"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "invalid-regex-find-is-rejected",
+        "inputs": {"text": "abc", "find": "(", "replace": "x", "isRegex": true},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "text.extract": {
+    "notes": "纯函数（pure）。用 `finditer().group(0)` 而不是 `findall`：带分组的正则写成 `(\\w+)@(\\w+\\.com)` 时，`findall` 返回的是被拆碎的元组，用户要的是整段匹配。",
+    "variants": [
+      {
+        "name": "extract-all-digit-runs",
+        "inputs": {"text": "a1b22", "pattern": "\\d+"},
+        "expect": {
+          "outputs": {"matches": ["1", "22"], "value": "1", "found": true, "count": 2},
+          "noEffects": true
+        }
+      },
+      {
+        "name": "extract-first-only",
+        "inputs": {"text": "a1b22", "pattern": "\\d+", "firstOnly": true},
+        "expect": {"outputs": {"matches": ["1"], "value": "1", "found": true, "count": 1}}
+      },
+      {
+        "name": "no-match-returns-empty-not-error",
+        "inputs": {"text": "abc", "pattern": "\\d+"},
+        "expect": {"outputs": {"matches": [], "value": "", "found": false, "count": 0}}
+      },
+      {
+        "name": "grouped-pattern-returns-whole-match",
+        "inputs": {"text": "联系 zhang@example.com 或 li@test.com", "pattern": "(\\w+)@(\\w+\\.com)"},
+        "expect": {
+          "outputs": {"matches": ["zhang@example.com", "li@test.com"], "count": 2, "found": true}
+        }
+      },
+      {
+        "name": "ignore-case-matches-upper-source",
+        "inputs": {"text": "ABC", "pattern": "abc", "ignoreCase": true},
+        "expect": {"outputs": {"matches": ["ABC"], "found": true, "count": 1}}
+      },
+      {
+        "name": "empty-pattern-is-rejected",
+        "inputs": {"text": "abc", "pattern": ""},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "invalid-regex-pattern-is-rejected",
+        "inputs": {"text": "abc", "pattern": "("},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "text.trim": {
+    "notes": "纯函数（pure）。三档对齐影刀「删除方式」；Python 的 `strip()` 家族把空格/制表/换行都算空白，与「空格」这个中文措辞不完全一致，故在 description 里写明。",
+    "variants": [
+      {
+        "name": "trim-both-sides",
+        "inputs": {"text": "  a  ", "side": "both"},
+        "expect": {"outputs": {"text": "a"}, "noEffects": true}
+      },
+      {
+        "name": "trim-left-only",
+        "inputs": {"text": "  a  ", "side": "left"},
+        "expect": {"outputs": {"text": "a  "}}
+      },
+      {
+        "name": "trim-right-only",
+        "inputs": {"text": "  a  ", "side": "right"},
+        "expect": {"outputs": {"text": "  a"}}
+      },
+      {
+        "name": "unknown-side-is-rejected",
+        "inputs": {"text": " a ", "side": "middle"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  },
+  "text.substring": {
+    "notes": "纯函数（pure）。越界按边界截取（Python 切片语义）：循环里遇到长短不一的文本时，报错会让流程停在「第 7 条比第 6 条短两个字符」，而用户要的本来就是空串。`startMode=text` 找不到起始文本时返回空串 + `found=false`，不报错。",
+    "variants": [
+      {
+        "name": "whole-text-begin-to-end",
+        "inputs": {"text": "abcdef", "startMode": "begin", "lengthMode": "end"},
+        "expect": {"outputs": {"text": "abcdef", "found": true}, "noEffects": true}
+      },
+      {
+        "name": "position-and-length",
+        "inputs": {"text": "abcdef", "startMode": "position", "start": 1, "lengthMode": "length", "length": 3},
+        "expect": {"outputs": {"text": "bcd"}}
+      },
+      {
+        "name": "position-zero-length-is-empty",
+        "inputs": {"text": "abcdef", "startMode": "position", "start": 0, "lengthMode": "length", "length": 0},
+        "expect": {"outputs": {"text": ""}}
+      },
+      {
+        "name": "from-text-including-marker",
+        "inputs": {"text": "价格：199 元", "startMode": "text", "startText": "199", "includeStart": true, "lengthMode": "end"},
+        "expect": {"outputs": {"text": "199 元", "found": true}}
+      },
+      {
+        "name": "from-text-excluding-marker",
+        "inputs": {"text": "价格：199 元", "startMode": "text", "startText": "价格：", "includeStart": false, "lengthMode": "end"},
+        "expect": {"outputs": {"text": "199 元", "found": true}}
+      },
+      {
+        "name": "marker-missing-returns-empty",
+        "inputs": {"text": "abc", "startMode": "text", "startText": "zz", "lengthMode": "end"},
+        "expect": {"outputs": {"text": "", "found": false}}
+      },
+      {
+        "name": "beyond-end-clamps-to-empty",
+        "inputs": {"text": "abc", "startMode": "position", "start": 9, "lengthMode": "end"},
+        "expect": {"outputs": {"text": "", "found": true}}
+      },
+      {
+        "name": "negative-start-is-rejected",
+        "inputs": {"text": "abc", "startMode": "position", "start": -1, "lengthMode": "end"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      },
+      {
+        "name": "empty-start-text-is-rejected",
+        "inputs": {"text": "abc", "startMode": "text", "startText": "", "lengthMode": "end"},
+        "expect": {"errorCode": "INVALID_INPUT"},
+        "negative": true
+      }
+    ]
+  }
+}
