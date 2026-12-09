@@ -746,6 +746,11 @@
       "id": "system-network-foundation-s2",
       "title": "M130 S2：http.request 落地（超时真生效、encoding/save 前置校验、保守 unsafe replay），新增本地靶子矩阵驱动，16 变体真跑",
       "passes": true
+    },
+    {
+      "id": "system-network-foundation-s3",
+      "title": "M130 S3：剪贴板三件套落地（平台守卫 / 占用重试 / 打开必关 / 空串与清空语义分离），矩阵以进程内替身验证",
+      "passes": true
     }
   ]
 }

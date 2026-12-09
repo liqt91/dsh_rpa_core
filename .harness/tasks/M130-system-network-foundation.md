@@ -2,6 +2,8 @@
 
 Status: `planned`
 
+进度：S1 / S2 / S3 均已完成（2026-12-09），里程碑整体收口。
+
 拍板：2026-12-09 维护者「p0、p1 评估要补哪些，p2 先不做」；任务清单序 3。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §5 P0 + 影刀本地目录
 （`web_service` 10 / `system` 9 / `clipboard` 4 条）。
@@ -73,10 +75,25 @@ Status: `planned`
 - **负向**：两刀实测红并还原——丢掉请求头（靶子回显 X-Test 变 None）、删掉 encoding
   码表前置校验（错误码从 INVALID_INPUT 漂走）。
 
-### S3 剪贴板三件套
-- `clipboard.getText` / `clipboard.setText` / `clipboard.clear`，复用 `executors.base` 的
-  win32clipboard 路径，非 Windows 报 PLATFORM_UNSUPPORTED（不留假实现）。
-- 验收：三条契约用例 + 一条真机读写回环（不在默认门禁内，需桌面环境）。
+### S3 剪贴板三件套 ✅ 已完成（2026-12-09）
+- **落地**：`executors/clipboard.py` + 3 条 manifest。独立执行器而不塞进 desktop——
+  剪贴板不属于任何窗口/会话，塞进去会逼它带一个无关的 sessionId（假参数）。
+- **平台口径**：只做 Windows（`win32clipboard`）；非 Windows 报 `PLATFORM_UNSUPPORTED`，
+  不写 xclip/pbcopy 的假实现。平台判定走模块常量 `SUPPORTED`，测试能 monkeypatch——
+  否则「非 Windows 报错」这条判据在 Windows 上永远跑不到。
+- **两个环境错误分开报**：剪贴板被其它程序占用（10 × 50ms 重试后报「held by another process」）
+  与 pywin32 没装（报「clipboard requires pywin32」，别混成平台不支持）。
+- **打开必须关闭**：`_opened_clipboard()` 上下文管理器包 `CloseClipboard`——漏关会把整机剪贴板锁住。
+- **测试分层（关键取舍）**：`tests/commands/conftest.py` 的 M36 防线**禁止测试进程碰真实剪贴板**
+  （会落到开发者当前聚焦的窗口上）。守卫自己给的两条路是「打桩」或「移进 RPA_DESKTOP_E2E=1」。
+  本轮走打桩：矩阵驱动装进程内模拟剪贴板，证明接线与语义（先清空再写、写后读得到、
+  清空后无文本、占用重试）；**OS 层真回环（写完记事本能粘贴）不算已验**，已登记 BACKLOG。
+- **语义钉开**：`setText("")` 是「有空文本格式」而不是「没有任何格式」，后者要 `clear`；
+  用例表把两种语义各钉一条（原先我把它们混成一条，矩阵直接红出来）。
+- **实测**：10 条单测（假后端，含 pywin32 缺失、重试耗尽、非字符串 text）+ 9 条矩阵变体全绿；
+  `check_param_consumption` / `error_contract` / `command_matrix` / `command_labels` /
+  `editor_workspace_contract` / `architecture` 全绿。三刀负向实测红并还原
+  （去平台守卫 / clear 不清 / 写前不清空）。
 
 ## 风险
 

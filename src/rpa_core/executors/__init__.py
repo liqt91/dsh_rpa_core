@@ -2,6 +2,7 @@ import sys
 
 from .base import CommandExecutor
 from .browser import PlaywrightExecutor
+from .clipboard import ClipboardExecutor
 from .desktop import DesktopExecutor
 from .desktop_auto import AutoDesktopExecutor
 from .desktop_image import DesktopImageExecutor
@@ -13,6 +14,7 @@ from .system import SystemExecutor
 
 __all__ = [
     "AutoDesktopExecutor",
+    "ClipboardExecutor",
     "CommandExecutor",
     "DesktopExecutor",
     "DesktopImageExecutor",

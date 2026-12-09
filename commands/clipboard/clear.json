@@ -1,0 +1,35 @@
+{
+  "id": "clipboard.clear",
+  "version": "1.0.0",
+  "executor": "clipboard",
+  "kind": "action",
+  "risk": "desktop-control",
+  "capabilities": [],
+  "resources": [
+    "clipboard"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "x-comment": "清空剪贴板"
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "errors": [
+    "EXECUTOR_FAILED",
+    "PLATFORM_UNSUPPORTED"
+  ],
+  "implementation": {
+    "handler": "clipboard:clear"
+  },
+  "default_timeout_seconds": 10,
+  "retryable": false
+}

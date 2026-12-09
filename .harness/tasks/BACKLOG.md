@@ -2029,3 +2029,13 @@ P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
 
 - `system.terminateProcess` 目前只支持按 PID。按名称终止需要先枚举进程（无 psutil 依赖），
   且必须精确匹配 + 多匹配硬报错，防止误杀；另立切片，不与应用层进程管理混在一起。
+
+## M130 S3 尾巴（2026-12-09）
+
+- **剪贴板 OS 层真回环未验**：`tests/commands/conftest.py` 的 M36 防线禁止测试进程碰真实剪贴板，
+  所以矩阵驱动用进程内替身（证明接线与语义），但「`clipboard.setText` 写完记事本能粘贴出来」
+  没有实测。出路：写进 `RPA_DESKTOP_E2E=1` 的桌面 E2E（跑完还原用户剪贴板），另立小任务。
+- 顺带记录一个既有盲区：`check_param_consumption.py` 对**零参数命令**直接 `continue`
+  （不计 checked 也不计 skipped），所以 `clipboard.getText` / `clipboard.clear` 不出现在计数里。
+  零参数命令没有「声明了不读」的风险，暂不改；但计数对不上（88 manifests vs 86 checked）时
+  别误判成有命令被跳过。

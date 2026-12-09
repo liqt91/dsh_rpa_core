@@ -827,6 +827,7 @@ def main() -> int:
         # 等子命令的导入链不触碰 pywinauto → COM 初始化。
         from rpa_core.executors import (
             AutoDesktopExecutor,
+            ClipboardExecutor,
             DesktopExecutor,
             DesktopImageExecutor,
             ExecutorRegistry,
@@ -849,6 +850,8 @@ def main() -> int:
             "system": SystemExecutor(),
             # M130 S2：HTTP 请求（标准库 urllib）
             "http": HttpExecutor(),
+            # M130 S3：剪贴板三件套（仅 Windows，非 Windows 报 PLATFORM_UNSUPPORTED）
+            "clipboard": ClipboardExecutor(),
             # OCR 指令族（M60）：常驻 worker 承载 ddddocr，首次调用才拉起子进程
             "ocr.ddddocr": OcrExecutor(),
         }

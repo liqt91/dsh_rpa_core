@@ -5,6 +5,9 @@
 // tests/contract/test_editor_i18n.py 用门禁锁同步：改目录不改本表 = full gate 红。
 window.RPA_I18N = {
   commands: {
+    "clipboard.clear": "清空剪贴板",
+    "clipboard.getText": "获取剪贴板文本",
+    "clipboard.setText": "设置剪贴板内容",
     "http.request": "HTTP 请求",
     "system.runApplication": "启动程序",
     "system.runCommand": "运行命令",

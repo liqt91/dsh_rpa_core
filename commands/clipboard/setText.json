@@ -1,0 +1,46 @@
+{
+  "id": "clipboard.setText",
+  "version": "1.0.0",
+  "executor": "clipboard",
+  "kind": "action",
+  "risk": "desktop-control",
+  "capabilities": [],
+  "resources": [
+    "clipboard"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "要写入剪贴板的文本；空串即清空内容（保留剪贴板格式）",
+        "x-editor": "memoedit"
+      }
+    },
+    "x-comment": "设置剪贴板内容为 %text%"
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "EXECUTOR_FAILED",
+    "PLATFORM_UNSUPPORTED"
+  ],
+  "implementation": {
+    "handler": "clipboard:set_text"
+  },
+  "default_timeout_seconds": 10,
+  "retryable": false
+}

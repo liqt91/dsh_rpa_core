@@ -98,6 +98,8 @@ EXECUTOR_FILES = {
     "system": ("src/rpa_core/executors/system.py",),
     # M130 S2：HTTP 请求，标准库 urllib。
     "http": ("src/rpa_core/executors/http.py",),
+    # M130 S3：剪贴板三件套。
+    "clipboard": ("src/rpa_core/executors/clipboard.py",),
     # M60 OCR：实现在 worker 子进程（`ocr_worker.handle` 里按 `command_id == "<id>"` 显式分派），
     # 执行器只负责子进程生命周期，故两处都登记。
     "ocr.ddddocr": (

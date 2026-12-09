@@ -1,0 +1,141 @@
+{
+  "clipboard.getText": {
+    "notes": "M130 S3：读剪贴板文本。`setup.clipboard` 是驱动私有约定：执行前把剪贴板置成给定文本（空串=清空），驱动在模块收尾时还原用户原本的剪贴板内容。",
+    "variants": [
+      {
+        "name": "reads-what-is-on-the-clipboard",
+        "inputs": {},
+        "setup": {
+          "clipboard": "hello"
+        },
+        "expect": {
+          "outputs": {
+            "text": "hello"
+          },
+          "effect": "read"
+        }
+      },
+      {
+        "name": "multiline-and-unicode-text-comes-back-intact",
+        "notes": "中文 + 换行 + 制表符原样返回：剪贴板是 UNICODETEXT，编码/换行被吃掉就是 bug。",
+        "inputs": {},
+        "setup": {
+          "clipboard": "第一行 line1\nsecond\tline2"
+        },
+        "expect": {
+          "outputs": {
+            "text": "第一行 line1\nsecond\tline2"
+          },
+          "effect": "read"
+        }
+      },
+      {
+        "name": "no-text-on-the-clipboard-is-an-empty-string",
+        "notes": "边界：剪贴板里没有文本格式时返回空串而不是报错——流程自己判空比让引擎猜更安全。",
+        "inputs": {},
+        "setup": {
+          "clipboard": ""
+        },
+        "expect": {
+          "outputs": {
+            "text": ""
+          },
+          "effect": "read"
+        },
+        "negative": true
+      }
+    ]
+  },
+  "clipboard.setText": {
+    "notes": "M130 S3：写剪贴板文本。断言用 `expectClipboard`（驱动在命令跑完后读真实剪贴板比对）——只看返回值等于没验，写没写进去才是语义。",
+    "variants": [
+      {
+        "name": "overwrites-the-previous-content",
+        "inputs": {
+          "text": "new"
+        },
+        "setup": {
+          "clipboard": "old"
+        },
+        "expectClipboard": "new",
+        "expect": {
+          "effect": "unsafe-write",
+          "effectDetails": {
+            "operation": "setText",
+            "length": 3
+          }
+        }
+      },
+      {
+        "name": "empty-string-clears-the-text-but-keeps-the-format",
+        "notes": "写空串 = 剪贴板里有「空文本」这个格式，而不是「没有任何格式」（后者要 clipboard.clear）。这一条把两种语义钉开，免得把 setText(\"\") 当成 clear。",
+        "inputs": {
+          "text": ""
+        },
+        "setup": {
+          "clipboard": "junk"
+        },
+        "expectClipboard": "",
+        "expect": {
+          "effect": "unsafe-write"
+        },
+        "negative": true
+      },
+      {
+        "name": "non-string-text-is-invalid",
+        "notes": "text 必须是字符串；给 null 直接拒，不 str() 一下就把 'None' 写进用户的剪贴板。",
+        "inputs": {
+          "text": null
+        },
+        "setup": {
+          "clipboard": "keep"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      }
+    ]
+  },
+  "clipboard.clear": {
+    "notes": "M130 S3：清空剪贴板。",
+    "variants": [
+      {
+        "name": "empties-the-clipboard",
+        "inputs": {},
+        "setup": {
+          "clipboard": "junk"
+        },
+        "expectClipboardEmpty": true,
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "clears-a-multiline-clipboard",
+        "notes": "多行文本也要清干净（EmptyClipboard 与内容长度无关，这条防的是「只清了首行」这类手写实现）。",
+        "inputs": {},
+        "setup": {
+          "clipboard": "line1\nline2\nline3"
+        },
+        "expectClipboardEmpty": true,
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "clearing-an-empty-clipboard-is-not-an-error",
+        "notes": "边界：已经是空的再清一次不该报错（幂等语义）。",
+        "inputs": {},
+        "setup": {
+          "clipboard": ""
+        },
+        "expectClipboardEmpty": true,
+        "expect": {
+          "effect": "unsafe-write"
+        },
+        "negative": true
+      }
+    ]
+  }
+}
