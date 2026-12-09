@@ -706,6 +706,11 @@
       "id": "yingdao-parity-v2",
       "title": "影刀对标 v2：426 条本地目录逐参数比对，产出结构性差异与 P0/P1 清单；desktop 合并立 M128；补两条指令中文名并新增双向同步闸门",
       "passes": true
+    },
+    {
+      "id": "desktop-backend-merge-s1",
+      "title": "M128 S1：win32 独有的组合按键/菜单选择上提到 desktop 统一指令面，与旧 id 同实现，双后端指令集契约改为完全相等",
+      "passes": true
     }
   ]
 }

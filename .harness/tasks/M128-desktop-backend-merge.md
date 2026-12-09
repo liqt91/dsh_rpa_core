@@ -1,6 +1,8 @@
 # M128：desktop 双后端合并成单指令面
 
-Status: `planned`
+Status: `active`
+
+进度：S1 已完成（2026-12-09），S2 待做。
 
 拍板：2026-12-09 维护者「desktop 的 uia/win32 合并吧，对标影刀」。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §2-①——影刀桌面只有**一套** `win32.*`
@@ -19,10 +21,14 @@ UIA / Win32 降为实现细节，用户在指令面板和流程里只看到一�
 
 ## 切片
 
-### S1 独有能力上提
+### S1 独有能力上提 ✅ 已完成（2026-12-09）
 - 新增 `desktop.hotkey`、`desktop.menuSelect` 两份 manifest（executor 仍走 win32 实现）。
 - i18n 中文名去掉「（Win32）」后缀；`check_command_labels` 保持双向绿。
 - 验收：两条新指令有用例表变体；`desktop.win32.hotkey/menuSelect` 此时仍在（S3 才删）。
+- **实测**：`tests/unit/test_desktop_unified_commands.py` 4 条（catalog 路由、两 id 同走
+  send_keys / menu_select、会话错误不变）；`test_desktop_contract.py` 的共享清单加入这两条，
+  并改为「两集合必须完全相等」；桌面相关 45 项用例全绿；param_consumption / command_matrix /
+  error_contract / host_boundary 绿。两条负向（执行器分支删掉新 id、删 manifest）实测红并还原。
 
 ### S2 后端分派层
 - `desktop.*` 的 executor 指到分派层：**UIA 优先，仅在后端能力缺失时回退 Win32**，

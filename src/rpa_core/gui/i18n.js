@@ -48,6 +48,8 @@ window.RPA_I18N = {
     "desktop.win32.input": "控件输入（Win32）",
     "desktop.win32.getText": "读取控件文本（Win32）",
     "desktop.win32.closeSession": "关闭会话（Win32）",
+    "desktop.hotkey": "组合按键",
+    "desktop.menuSelect": "菜单选择",
     "desktop.win32.hotkey": "组合按键（Win32）",
     "desktop.win32.menuSelect": "菜单选择（Win32）",
     "desktop.activateWindow": "激活窗口（UIA）",

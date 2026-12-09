@@ -397,7 +397,9 @@ class Win32DesktopExecutor(CommandExecutor):
                 ],
             )
 
-        if command == "desktop.win32.menuSelect":
+        # M128 S1：统一指令面 `desktop.menuSelect` 与旧 `desktop.win32.menuSelect` 同实现。
+        # 字面量元组是参数消费门禁的审计口径，两个 id 都要在。
+        if command in ("desktop.win32.menuSelect", "desktop.menuSelect"):
             path = inputs.get("menuPath") or []
             if not path:
                 return CommandResult.failure(ErrorCode.INVALID_INPUT, "menuPath is required")
@@ -413,7 +415,8 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.hotkey":
+        # M128 S1：同上，`desktop.hotkey` 与 `desktop.win32.hotkey` 同实现。
+        if command in ("desktop.win32.hotkey", "desktop.hotkey"):
             send_keys(str(inputs["keys"]))
             return CommandResult.success(
                 effects=[

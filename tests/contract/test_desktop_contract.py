@@ -32,6 +32,10 @@ SHARED_DESKTOP_COMMANDS = (
     "select",
     "drag",
     "getWindowList",
+    # M128 S1：win32 独有能力上提到统一面；两条 manifest 除 id 外逐字一致，
+    # 所以它们同样走下面的双后端参数/生命周期契约。
+    "hotkey",
+    "menuSelect",
 )
 
 
@@ -201,11 +205,16 @@ def test_desktop_backend_manifests_share_lifecycle_contract():
             assert "timeoutMs" in win32["input_schema"]["properties"], name
 
 
-def test_uia_and_win32_command_sets_diverge_only_in_win32_extras():
+def test_unified_command_set_has_no_win32_only_extras():
+    """M128 S1：hotkey/menuSelect 上提后，win32 不再持有「独有指令」。
+
+    S3 会整份删除 `commands/desktop_win32/`；在那之前两个集合必须完全相等，
+    再出现「只有一边有」的指令就是新的分叉。
+    """
     uia = {path.stem for path in (ROOT / "commands" / "desktop").glob("*.json")}
     win32 = {path.stem for path in (ROOT / "commands" / "desktop_win32").glob("*.json")}
     assert uia == set(SHARED_DESKTOP_COMMANDS)
-    assert win32 - uia == {"hotkey", "menuSelect"}
+    assert win32 == uia, f"统一面与 win32 面分叉了：{win32 ^ uia}"
 
 
 def test_uia_attach_does_not_trigger_full_desktop_enumeration():
