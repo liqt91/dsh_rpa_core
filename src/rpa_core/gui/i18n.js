@@ -146,6 +146,7 @@ window.RPA_I18N = {
   // 属性字段中文标签：公共键 + 按命令覆盖
   fields: {
     sessionId: "会话 ID",
+    backend: "后端选择",
     resourceType: "资源类型",
     browserType: "浏览器类型",
     output_name: "输出变量名",

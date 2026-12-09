@@ -1,7 +1,7 @@
 {
   "id": "desktop.menuSelect",
   "version": "1.0.0",
-  "executor": "desktop.win32",
+  "executor": "desktop.auto",
   "kind": "action",
   "risk": "desktop-control",
   "capabilities": [

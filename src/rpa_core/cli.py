@@ -826,6 +826,7 @@ def main() -> int:
         # 延迟导入 executors：仅在实际跑工作流时加载，保证 GUI/catalog/validate
         # 等子命令的导入链不触碰 pywinauto → COM 初始化。
         from rpa_core.executors import (
+            AutoDesktopExecutor,
             DesktopExecutor,
             DesktopImageExecutor,
             ExecutorRegistry,
@@ -835,9 +836,10 @@ def main() -> int:
         )
         # 元素自愈（M28 S1）：执行器需要流程目录来反查 <flowDir>/elements/*.json 的候选
         browser = PlaywrightExecutor(flow_dir=flow_dir)
+        desktop_uia = DesktopExecutor()
         executors = {
             "browser.playwright": browser,
-            "desktop.uia": DesktopExecutor(),
+            "desktop.uia": desktop_uia,
             # 桌面图像定位（M75 S4）：显式 driver=image 的第 4 层定位，不静默降级
             "desktop.image": DesktopImageExecutor(),
             "python.worker": PythonWorkerExecutor(),
@@ -845,10 +847,15 @@ def main() -> int:
             "ocr.ddddocr": OcrExecutor(),
         }
         # Win32DesktopExecutor仅在Windows上可用
+        desktop_win32 = None
         if sys.platform == "win32":
             from rpa_core.executors import Win32DesktopExecutor  # noqa: PLC0415 延迟导入
 
-            executors["desktop.win32"] = Win32DesktopExecutor()
+            desktop_win32 = Win32DesktopExecutor()
+            executors["desktop.win32"] = desktop_win32
+        # M128 S2：`desktop.*` 指令面统一走分派层（UIA 优先，仅「找不到窗口」回退）。
+        # 两个后端仍各留注册名，供旧 `desktop.win32.*` id 使用（S3 才删）。
+        executors["desktop.auto"] = AutoDesktopExecutor(desktop_uia, desktop_win32)
         registry = ExecutorRegistry(executors)
         try:
             workspace_dir = args.workspace or Path(

@@ -31,13 +31,22 @@ UIA / Win32 降为实现细节，用户在指令面板和流程里只看到一�
   并改为「两集合必须完全相等」；桌面相关 45 项用例全绿；param_consumption / command_matrix /
   error_contract / host_boundary 绿。两条负向（执行器分支删掉新 id、删 manifest）实测红并还原。
 
-### S2 后端分派层
+### S2 后端分派层 ✅ 已完成（2026-12-09）
 - `desktop.*` 的 executor 指到分派层：**UIA 优先，仅在后端能力缺失时回退 Win32**，
   回退必须留证据事件（`backend_fallback`）；**执行失败不回退**（与「能退让就退让（留证据），
   互斥就报错」的既有口径一致，避免把真错误伪装成成功）。
 - 两后端实现文件不动，只动注册与分派。
 - 验收：同一 `desktop.click` 分别在 UIA 可用 / UIA 能力缺失两种情形下各跑一次，
   断言落到的后端与证据事件；回退不发生在外部效果已执行之后。
+- **落地**：新增 `executors/desktop_auto.py`（`AutoDesktopExecutor`）+ `cli.py` 注册
+  `desktop.auto`；19 份 `commands/desktop/*.json` 的 executor 全部指向它；
+  `attachWindow` 新增 `backend`（auto/uia/win32，默认 auto）。
+- **实测**：`tests/unit/test_desktop_auto_dispatch.py` 7 条（独有能力静态路由、UIA 优先、
+  找不到才回退、执行失败不回退、显式 backend、未知会话走 UIA 报错、**省略 sessionId 跟随最近后端**）。
+- 证据写在 `result.diagnostics`：`desktopBackend` / `desktopBackendFallback`。
+- 门禁修复：`EXECUTOR_FILES` 补 `desktop.auto`（分派层 + 两后端三份文件），
+  否则 19 条会「无实现文件映射」被跳过——**skipped ≠ passed**；用例表补 backend 三个枚举变体。
+- 两条负向（任何失败都回退 / 不回记最近后端）实测红并逐字节还原。
 
 ### S3 删除 win32 指令面
 - 删 `commands/desktop_win32/` 19 份 manifest；`param_consumption` / `command_matrix` /

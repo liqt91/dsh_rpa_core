@@ -1,7 +1,7 @@
 {
   "id": "desktop.getText",
   "version": "1.0.0",
-  "executor": "desktop.uia",
+  "executor": "desktop.auto",
   "kind": "query",
   "risk": "read",
   "capabilities": [

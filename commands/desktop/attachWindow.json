@@ -1,7 +1,7 @@
 {
   "id": "desktop.attachWindow",
   "version": "1.0.0",
-  "executor": "desktop.uia",
+  "executor": "desktop.auto",
   "kind": "lifecycle",
   "risk": "desktop-control",
   "capabilities": [
@@ -67,6 +67,21 @@
         "minimum": 1,
         "description": "操作超时（毫秒），覆盖默认 15s；复杂桌面环境可增大",
         "x-editor": "spin"
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "uia",
+          "win32"
+        ],
+        "x-enum-labels": {
+          "auto": "自动（UIA 优先，找不到再试 Win32）",
+          "uia": "UIA",
+          "win32": "Win32"
+        },
+        "default": "auto",
+        "description": "后端选择：默认自动；仅当某后端「找不到窗口」时才换另一个，执行失败不会重试"
       }
     },
     "additionalProperties": false,

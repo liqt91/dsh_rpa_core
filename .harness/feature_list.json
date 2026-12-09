@@ -711,6 +711,11 @@
       "id": "desktop-backend-merge-s1",
       "title": "M128 S1：win32 独有的组合按键/菜单选择上提到 desktop 统一指令面，与旧 id 同实现，双后端指令集契约改为完全相等",
       "passes": true
+    },
+    {
+      "id": "desktop-backend-merge-s2",
+      "title": "M128 S2：desktop 统一走 AutoDesktopExecutor 分派层，UIA 优先且仅找不到窗口才回退，执行失败不重试，会话归属有记忆",
+      "passes": true
     }
   ]
 }

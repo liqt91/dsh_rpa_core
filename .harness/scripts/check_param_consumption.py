@@ -80,6 +80,13 @@ COMMANDS_DIR = ROOT / "commands"
 EXECUTOR_FILES = {
     "browser.": ("src/rpa_core/executors/browser.py",),
     "desktop.uia": ("src/rpa_core/executors/desktop.py",),
+    # M128 S2：`desktop.*` 统一走分派层；分派层只做路由，参数消费仍在两个后端实现里，
+    # 所以三个文件都登记——只登记 desktop_auto.py 会让 19 条全部「跳过 = 假绿」。
+    "desktop.auto": (
+        "src/rpa_core/executors/desktop_auto.py",
+        "src/rpa_core/executors/desktop.py",
+        "src/rpa_core/executors/desktop_win32.py",
+    ),
     "desktop.win32": ("src/rpa_core/executors/desktop_win32.py",),
     # M75 S4 桌面图像定位：命令分派在 executor，实际定位委托 capture（两处都登记）
     "desktop.image": (

@@ -1,7 +1,7 @@
 {
   "id": "desktop.drag",
   "version": "1.0.0",
-  "executor": "desktop.uia",
+  "executor": "desktop.auto",
   "kind": "action",
   "risk": "desktop-control",
   "capabilities": [

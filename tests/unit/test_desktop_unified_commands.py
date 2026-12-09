@@ -33,12 +33,13 @@ def executor():
     return exe
 
 
-def test_catalog_routes_unified_ids_to_win32_implementation():
+def test_catalog_routes_unified_ids_to_auto_dispatch():
     catalog = load_catalog("commands")
     for name in ("hotkey", "menuSelect"):
         unified = catalog[f"desktop.{name}"]
         legacy = catalog[f"desktop.win32.{name}"]
-        assert unified.executor == legacy.executor == "desktop.win32"
+        # M128 S2：统一面走分派层；实现 handler 不变，由分派层静态路由到 Win32
+        assert unified.executor == "desktop.auto"
         assert unified.implementation == legacy.implementation
 
 

@@ -215,6 +215,84 @@
         },
         "negative": true,
         "notes": "两个类名字段同时给 → 执行器前置拒绝 INVALID_INPUT（与 win32 侧同口径）。"
+      },
+      {
+        "name": "explicit-win32-backend",
+        "notes": "显式指定 backend=win32：绕过 auto 的 UIA 优先，直连 Win32 后端（M128 S2 新参数变体）。",
+        "inputs": {
+          "title": "{appTitle}",
+          "matchMode": "exact",
+          "timeoutMs": 5000,
+          "operationTimeoutMs": 2000,
+          "backend": "win32"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "resourceType": "windowHandle"
+          },
+          "outputKeys": [
+            "sessionId",
+            "resourceType",
+            "processId",
+            "workWindowId"
+          ],
+          "effect": "session"
+        }
+      },
+      {
+        "name": "explicit-auto-backend",
+        "notes": "显式 auto（默认档）：UIA 优先，找不到窗口才回退 Win32。（M128 S2 枚举覆盖变体）",
+        "inputs": {
+          "title": "{appTitle}",
+          "matchMode": "exact",
+          "timeoutMs": 5000,
+          "operationTimeoutMs": 2000,
+          "backend": "auto"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "resourceType": "windowHandle"
+          },
+          "outputKeys": [
+            "sessionId",
+            "resourceType",
+            "processId",
+            "workWindowId"
+          ],
+          "effect": "session"
+        }
+      },
+      {
+        "name": "explicit-uia-backend",
+        "notes": "显式 backend=uia：只用 UIA，不触发任何回退。（M128 S2 枚举覆盖变体）",
+        "inputs": {
+          "title": "{appTitle}",
+          "matchMode": "exact",
+          "timeoutMs": 5000,
+          "operationTimeoutMs": 2000,
+          "backend": "uia"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "resourceType": "windowHandle"
+          },
+          "outputKeys": [
+            "sessionId",
+            "resourceType",
+            "processId",
+            "workWindowId"
+          ],
+          "effect": "session"
+        }
       }
     ]
   },
