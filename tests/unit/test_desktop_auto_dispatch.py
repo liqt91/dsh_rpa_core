@@ -25,20 +25,31 @@ def _invocation(command_id: str, inputs: dict[str, Any] | None = None) -> Comman
 
 
 class FakeBackend:
-    def __init__(self, attach_result: CommandResult | None = None):
+    def __init__(
+        self,
+        attach_result: CommandResult | None = None,
+        *,
+        attach_session: str = "s1",
+        execute_result: CommandResult | None = None,
+    ):
         self.calls: list[str] = []
         self._sessions: dict[str, object] = {}
+        self._last_session_id: str | None = None
         self.attach_result = attach_result or CommandResult.success(
-            outputs={"sessionId": "s1"}
+            outputs={"sessionId": attach_session}
         )
+        self.attach_session = attach_session
+        self.execute_result = execute_result or CommandResult.success()
 
     async def execute(self, invocation, cancellation):
         self.calls.append(invocation.command_id)
         if invocation.command_id == "desktop.attachWindow":
             if self.attach_result.status == "success":
-                self._sessions["s1"] = object()
+                self._sessions[self.attach_session] = object()
+                # 真后端会把新会话设为最近激活；临时直取的分派层必须恢复它
+                self._last_session_id = self.attach_session
             return self.attach_result
-        return CommandResult.success()
+        return self.execute_result
 
 
 def _run(coro):
@@ -147,3 +158,91 @@ def test_omitted_session_follows_the_last_used_backend():
     _run(auto.execute(_invocation("desktop.click"), None))  # 故意不写 sessionId
     assert win32.calls[-1] == "desktop.click"
     assert "desktop.click" not in uia.calls
+
+
+# ---- M129 S1：免会话直取 ---------------------------------------------------
+# 四类路径 + 临时会话不污染会话表。假后端不占真桌面，断言的是「哪条路径被调用、
+# 会话表/最近激活前后是否一致」，不假装真的点了窗口。
+
+def test_direct_target_attaches_then_cleans_the_temporary_session():
+    """无 sessionId + 有定位条件 → 现场 attach → 原命令复用同会话 → 用完清干净。"""
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    before_sessions = dict(uia._sessions)
+    before_last = uia._last_session_id
+    result = _run(
+        auto.execute(
+            _invocation("desktop.click", {"title": "MyWindow", "elementId": "e1"}), None
+        )
+    )
+    assert result.status == "success"
+    assert result.diagnostics["desktopDirectTarget"] == "temporary"
+    assert result.diagnostics["temporarySessionCleanup"] == "detached"
+    # 先 attach、再 click；两后端只用了 UIA
+    assert uia.calls == ["desktop.attachWindow", "desktop.click"]
+    assert win32.calls == []
+    # 会话表与最近激活逐项回到原样
+    assert uia._sessions == before_sessions
+    assert uia._last_session_id == before_last
+    assert auto._session_backend == {}
+    assert auto._last is None
+
+
+def test_direct_target_does_not_fall_back_to_last_session_on_failure():
+    """直取失败绝不能回退到最近激活会话——那会把操作打到别的窗口上。"""
+    not_found = CommandResult.failure(ErrorCode.ELEMENT_NOT_FOUND, "no such window")
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    # 先建一个正常会话，确认「最近激活」存在（auto 下 UIA 先试、失败会回退 Win32，
+    # 所以这里不绑具体后端——那个归属由 M128 的回退用例钉）。
+    _run(auto.execute(_invocation("desktop.attachWindow", {"title": "Other"}), None))
+    assert auto._last is not None
+    # 再把两后端都切成「找不到」——只让 UIA 失败会触发 M128 的合法回退，
+    # 那就不是「直取失败」而是「回退后成功」了。
+    for backend in (uia, win32):
+        backend.attach_result = not_found
+    result = _run(
+        auto.execute(
+            _invocation("desktop.click", {"title": "Missing", "elementId": "e1"}), None
+        )
+    )
+    assert result.status == "error"
+    assert "ELEMENT_NOT_FOUND" in str(result.error)
+    assert result.diagnostics["desktopDirectTarget"] == "attach-failed"
+    # 原会话还在，且 click 没有被执行
+    assert uia.calls.count("desktop.click") == 0
+    assert "s1" in uia._sessions
+
+
+def test_direct_target_rejects_both_target_sources():
+    """sessionId + 定位条件并存 → INVALID_INPUT，防止两个目标来源打架。"""
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    result = _run(
+        auto.execute(
+            _invocation(
+                "desktop.click", {"sessionId": "s1", "title": "W", "elementId": "e1"}
+            ),
+            None,
+        )
+    )
+    assert result.status == "error"
+    assert "INVALID_INPUT" in str(result.error)
+    assert uia.calls == [] and win32.calls == []
+
+
+def test_direct_target_ignores_timeout_only_inputs():
+    """只给 backend/timeoutMs 不算「指定窗口」，不能误触发直取。"""
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    result = _run(
+        auto.execute(
+            _invocation(
+                "desktop.click", {"backend": "win32", "timeoutMs": 2000, "elementId": "e1"}
+            ),
+            None,
+        )
+    )
+    assert result.status == "success"
+    assert "desktop.attachWindow" not in uia.calls + win32.calls
+    assert "desktopDirectTarget" not in result.diagnostics

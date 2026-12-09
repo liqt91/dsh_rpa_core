@@ -571,6 +571,135 @@
           "errorCode": "SESSION_NOT_FOUND"
         },
         "negative": true
+      },
+      {
+        "name": "direct-title-locates-the-window",
+        "notes": "M129 S1：免会话直取——给 title 现场 attach 临时会话；无 sessionId。",
+        "inputs": {
+          "title": "{appTitle}",
+          "elementId": "{element:count}",
+          "clickType": "single",
+          "button": "left",
+          "clickPosition": "center",
+          "postDelayMs": 0,
+          "matchMode": "exact",
+          "backend": "auto"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-handle-locates-the-window",
+        "notes": "M129 S1：handle 是 Win32 HWND，显式 backend=win32；matchMode=contains 覆盖枚举。",
+        "inputs": {
+          "handle": "{handle}",
+          "backend": "win32",
+          "elementId": "{element:count}",
+          "matchMode": "contains"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-classname-locates-the-window",
+        "notes": "M129 S1：className 通道 + matchMode=regex 覆盖枚举第三值；类名由 {windowClass} 按 HWND 现取，不写死机器级哈希段。",
+        "inputs": {
+          "className": "{windowClass}",
+          "elementId": "{element:count}",
+          "backend": "uia",
+          "matchMode": "regex"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-classnamere-and-processid-are-accepted",
+        "notes": "M129 S1：classNameRe + processId 一起给；只验证字段被消费，不验证匹配语义。",
+        "inputs": {
+          "classNameRe": "WindowsForms10",
+          "processId": "{pid}",
+          "elementId": "{element:count}"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-invalid-handle-fails-without-fallback",
+        "notes": "M129 S1：无效句柄在 attach 阶段就失败（EXECUTOR_FAILED），不能回退到最近会话去点别的窗口。",
+        "inputs": {
+          "handle": "999999999",
+          "backend": "win32",
+          "timeoutMs": 200,
+          "elementId": "{element:count}"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "errorCode": "EXECUTOR_FAILED"
+        },
+        "negative": true
+      },
+      {
+        "name": "direct-zero-process-id-is-invalid",
+        "notes": "M129 S1：processId 的 minimum=1 边界；0 在 schema 层拒绝。",
+        "inputs": {
+          "processId": 0,
+          "elementId": "{element:count}"
+        },
+        "setup": {
+          "find": {
+            "count": {
+              "automationId": "countButton",
+              "controlType": "Button"
+            }
+          }
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
       }
     ]
   },

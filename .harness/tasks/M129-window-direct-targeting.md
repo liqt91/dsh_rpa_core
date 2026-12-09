@@ -38,11 +38,21 @@ Status: `planned`
 
 ## 切片
 
-### S1 助手抽取 + 单条试点
-抽共享 `attach_window()`；`desktop.click` 一条跑通直取路径。
-验收：直取成功 / 找不到（ELEMENT_NOT_FOUND）/ 多匹配（ELEMENT_AMBIGUOUS）/
-两来源并存（INVALID_INPUT）四种路径各一条用例；**临时会话不写回最近激活、用完 detach、
-会话表无残留**（断言 `_sessions` 与 `_last_session_id` 前后一致）；效果记录标 `temporary`。
+### S1 助手抽取 + 单条试点 ✅ 已完成（2026-12-09）
+**实现取向调整**：M128 合并后分派层已是唯一入口，不抽两后端共享函数（那会在两处各写一遍）；
+改为在 `desktop_auto.py` 包装临时会话——合成 `desktop.attachWindow` 走 `_attach(track=False)`，
+两后端实现不动，真收口到一处。
+- **落地**：`DIRECT_TARGET_COMMANDS` 字面量元组（S1 仅 `desktop.click`，门禁按字面量审计）；
+  `DIRECT_TARGET_PARAMS` 复用 attachWindow 的 7 个定位参数名；`_execute_direct` 建/清临时会话，
+  诊断写 `desktopDirectTarget=temporary` / `temporarySessionCleanup=detached`。
+- **实测**：13 条假后端单测（直取成功、两后端都找不到不回退、两来源并存拒、只给
+  backend/timeoutMs 不误触发）+ 4 条新增直取用例表变体（title/handle/className/processId 等，
+  数值参数补边界值）；`{windowClass}` 占位符按 HWND 现取类名，不写死机器级哈希段。
+  参数消费 / 用例表 / 参数面板 / 卡片摘要判据全绿。
+- **三刀负向**实测红并还原：不清理临时会话、两来源并存不报错、临时 attach 污染最近激活。
+- **坑**：只让 UIA attach 失败会触发 M128 的合法回退（直取「成功」在 win32 上），
+  测「直取失败」必须两后端都失败；参数消费门禁只认字面量 `inputs.get("x")`，
+  字典推导 + 变量键会判「从未读取」。
 
 ### S2 全量铺开
 19 条指令接入同一参数组（manifest + 用例表变体 + i18n 中文标签）。

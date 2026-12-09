@@ -195,6 +195,22 @@ def _window_handle(title: str) -> str:
     return str(int(handle or 0))
 
 
+def _window_class(handle: str) -> str:
+    """按 HWND 现取窗口类名（M129 S1 的 `{windowClass}` 占位符）。
+
+    取不到返回空串：那样直取变体会以 ELEMENT_NOT_FOUND 失败而不是静默命中别的窗口，
+    失败原因看得见。
+    """
+    try:
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(256)
+        ctypes.windll.user32.GetClassNameW(int(handle), buf, 256)
+        return buf.value
+    except Exception:
+        return ""
+
+
 def _list_control_class_names(title: str) -> dict[str, str]:
     """靶子里 ListBox / ComboBox 的**完整类名**（`{listBoxClass}` / `{comboBoxClass}`）。
 
@@ -257,6 +273,9 @@ async def _prepare(
         "appTitle": app.title,
         "pid": app.pid,
         "handle": _window_handle(app.title),
+        # M129 S1：窗口类名也现取，别把 WinForms 动态哈希段写死进用例表
+        # （类名是机器级常量，跨机器会变——写死就是假绿灯）。
+        "windowClass": _window_class(_window_handle(app.title)),
         "windowCenterX": center[0],
         "windowCenterY": center[1],
     }

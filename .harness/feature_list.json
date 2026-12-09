@@ -721,6 +721,11 @@
       "id": "desktop-backend-merge-s3-s4",
       "title": "M128 S3/S4：删除 win32 指令面（19 份 manifest），legacy id 编译期与执行期双硬拒，handle 上提并硬路由；文档改为统一指令面口径",
       "passes": true
+    },
+    {
+      "id": "window-direct-targeting-s1",
+      "title": "M129 S1：desktop.click 免会话直取试点——临时会话建清与最近激活隔离、两来源互斥、失败不回退，用例表四变体",
+      "passes": true
     }
   ]
 }
