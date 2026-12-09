@@ -5,6 +5,7 @@ from .browser import PlaywrightExecutor
 from .desktop import DesktopExecutor
 from .desktop_auto import AutoDesktopExecutor
 from .desktop_image import DesktopImageExecutor
+from .http import HttpExecutor
 from .ocr import OcrExecutor
 from .python_worker import PythonWorkerExecutor
 from .registry import ExecutorRegistry
@@ -16,6 +17,7 @@ __all__ = [
     "DesktopExecutor",
     "DesktopImageExecutor",
     "ExecutorRegistry",
+    "HttpExecutor",
     "OcrExecutor",
     "PlaywrightExecutor",
     "PythonWorkerExecutor",

@@ -48,11 +48,30 @@ Status: `planned`
 - **负向教训**：删保护 PID 守卫后测试真的杀了当前进程（rc=15），证明守卫有牙；
   判定脚本按「rc=15」识别这种特殊红。
 
-### S2 HTTP 请求
-- `http.request`：方法枚举、URL、自定义头、体、连接/读取超时、返回编码、
-  响应体写入变量（x-outputs 唯一声明源）、非 2xx 是否报错的开关。
-- 只用标准库；超时必须真的传给 `urlopen`，不写假开关。
-- 验收：本地 HTTP 靶子（不起外网）测 GET/POST/超时/非 2xx 四条；负向证明超时参数真生效。
+### S2 HTTP 请求 ✅ 已完成（2026-12-09）
+- **落地**：`executors/http.py` + `commands/http/request.json`（8 个参数：url/method/headers/
+  body/timeoutSeconds/encoding/save/failOnError），只用标准库 urllib，cli 注册 `http` 执行器。
+- **效果声明取保守值**：方法由用户给、POST/PUT 会改远端，所以整条命令按
+  `unsafe-write` + `replay=unsafe` 声明（GET 的只读性写在 method 的 description 里）。
+  用 `read/safe` 等于允许崩溃后自动重放，保不住「只发一次」。
+- **新增 `risk: network`**：`CommandRisk` 原先没有网络取值，硬塞进 `read` 会让风险声明说谎；
+  全仓无消费者按 risk 取值分支（仅字段透传），所以加一个枚举值是安全的。
+- **两个前置校验**（都在请求发出前）：encoding 查 `codecs.lookup`、save 只认
+  variable/discard。理由一致——字符集写错不该先改完远端再报错；save 写错不许静默退化成
+  「不写 body」。
+- **用例表改成真跑得起来的样子**：原先 16 个变体全标 `knownGap`（URL 指向 127.0.0.1:1，
+  没有靶子），静态闸门直接判红——**knownGap 不许用来凑覆盖率**，这是它该有的行为。
+  改为 `{baseUrl}` 占位符 + 新增 `tests/commands/test_http_matrix.py`（本地
+  `ThreadingHTTPServer` 随机端口，四个端点 /ok /echo /missing /slow），16 个变体真跑全绿。
+- **实测 bug**：`asyncio.to_thread(urllib.request.urlopen, request, timeout_s)` 把 float
+  当**第二个位置参数**传给了 urlopen 的 `data`（URLError: unknown url type），真 bug；
+  改关键字 `timeout=`。
+- **判据覆盖面**：`check_error_contract` 抓出「找不到分派点」——我用了反向守卫
+  `if invocation.command_id != "http.request"`，闸门只认 `command == "<id>"` 字面量切片。
+  改回正向分派；`check_editor_workspace_contract` 抓出 `effect.kind=read` 必须配
+  `replay=safe` 的模型约束。两处都是提交前跑全闸门抓到的。
+- **负向**：两刀实测红并还原——丢掉请求头（靶子回显 X-Test 变 None）、删掉 encoding
+  码表前置校验（错误码从 INVALID_INPUT 漂走）。
 
 ### S3 剪贴板三件套
 - `clipboard.getText` / `clipboard.setText` / `clipboard.clear`，复用 `executors.base` 的

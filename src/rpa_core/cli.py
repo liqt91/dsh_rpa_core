@@ -830,6 +830,7 @@ def main() -> int:
             DesktopExecutor,
             DesktopImageExecutor,
             ExecutorRegistry,
+            HttpExecutor,
             OcrExecutor,
             PlaywrightExecutor,
             PythonWorkerExecutor,
@@ -846,6 +847,8 @@ def main() -> int:
             "python.worker": PythonWorkerExecutor(),
             # M130 S1：系统进程指令（起程序 / 运行命令）
             "system": SystemExecutor(),
+            # M130 S2：HTTP 请求（标准库 urllib）
+            "http": HttpExecutor(),
             # OCR 指令族（M60）：常驻 worker 承载 ddddocr，首次调用才拉起子进程
             "ocr.ddddocr": OcrExecutor(),
         }

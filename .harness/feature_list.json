@@ -741,6 +741,11 @@
       "id": "system-network-foundation-s1",
       "title": "M130 S1：启动程序/运行命令/按 PID 终止进程三条系统指令，修 Windows 命令行切分 bug，进程面守卫与风险枚举判据齐备",
       "passes": true
+    },
+    {
+      "id": "system-network-foundation-s2",
+      "title": "M130 S2：http.request 落地（超时真生效、encoding/save 前置校验、保守 unsafe replay），新增本地靶子矩阵驱动，16 变体真跑",
+      "passes": true
     }
   ]
 }

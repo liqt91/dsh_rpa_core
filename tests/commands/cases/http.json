@@ -1,0 +1,288 @@
+{
+  "http.request": {
+    "notes": "M130 S2：HTTP 请求。`{baseUrl}` 由 tests/commands/test_http_matrix.py 起本地回环 server 后物化——用例表不指向外部网络、不写死端口。靶子端点：/ok=200 hello，/echo=回显 method|body|X-Test，/missing=404 nope，/slow=1s 后 200。",
+    "variants": [
+      {
+        "name": "get-saves-body-and-status",
+        "notes": "GET + save=variable + encoding=utf-8：响应体进 body，status 是整数。",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "method": "GET",
+          "save": "variable",
+          "encoding": "utf-8",
+          "timeoutSeconds": 5
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 200,
+            "body": "hello"
+          },
+          "outputKeys": [
+            "status",
+            "body"
+          ],
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "post-sends-headers-and-body",
+        "notes": "POST + headers + body：靶子回显三者，证请求头与请求体真的发出去了。",
+        "inputs": {
+          "url": "{baseUrl}/echo",
+          "method": "POST",
+          "headers": {
+            "X-Test": "v"
+          },
+          "body": "hi",
+          "timeoutSeconds": 5
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 200,
+            "body": "POST|hi|v"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "put-sends-method-and-body",
+        "notes": "PUT：枚举值覆盖 + 靶子回显 method/body，证方法真被用上。",
+        "inputs": {
+          "url": "{baseUrl}/echo",
+          "method": "PUT",
+          "body": "x",
+          "timeoutSeconds": 6
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 200,
+            "body": "PUT|x|None"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "patch-method",
+        "inputs": {
+          "url": "{baseUrl}/echo",
+          "method": "PATCH",
+          "body": "p",
+          "timeoutSeconds": 2
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "body": "PATCH|p|None"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "delete-method",
+        "inputs": {
+          "url": "{baseUrl}/echo",
+          "method": "DELETE",
+          "timeoutSeconds": 3
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "body": "DELETE||None"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "head-method-drops-body",
+        "notes": "HEAD + save=discard：只留 status，body 不产出。",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "method": "HEAD",
+          "save": "discard",
+          "timeoutSeconds": 7
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 200
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "save-discard-keeps-only-status",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "method": "GET",
+          "save": "discard",
+          "timeoutSeconds": 8
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 200
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "non-2xx-is-returned-by-default",
+        "notes": "默认 failOnError=false：404 原样返回状态码与响应体，不报错。",
+        "inputs": {
+          "url": "{baseUrl}/missing",
+          "method": "GET",
+          "timeoutSeconds": 9
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "status": 404,
+            "body": "nope"
+          },
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "fail-on-error-rejects-the-4xx",
+        "notes": "failOnError=true 时 404 变 EXECUTOR_FAILED，details 带状态码与响应体（证据不丢）。",
+        "inputs": {
+          "url": "{baseUrl}/missing",
+          "method": "GET",
+          "failOnError": true,
+          "timeoutSeconds": 10
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "EXECUTOR_FAILED",
+          "errorDetails": {
+            "status": 404,
+            "body": "nope"
+          }
+        }
+      },
+      {
+        "name": "unknown-encoding-is-rejected-before-sending",
+        "notes": "字符集先查码表再发请求：不存在的编码在发出前就 INVALID_INPUT，不让请求先改远端再报错。",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "encoding": "no-such-codec",
+          "timeoutSeconds": 11
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "unknown-save-mode-is-rejected",
+        "notes": "save 只有 variable/discard；未知值硬拒，不静默退化成「不写 body」。",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "save": "to-file",
+          "timeoutSeconds": 12
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "empty-url-is-invalid",
+        "inputs": {
+          "url": ""
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "unsupported-method-is-invalid",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "method": "TRACE"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "zero-timeout-is-invalid",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "timeoutSeconds": 0
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "negative-timeout-is-invalid",
+        "inputs": {
+          "url": "{baseUrl}/ok",
+          "timeoutSeconds": -1
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "timeout-really-cuts-a-slow-response",
+        "notes": "靶子 /slow 睡 1s，timeoutSeconds=0.2 必须报 TIMEOUT 且不干等——超时真传给了 urlopen。",
+        "inputs": {
+          "url": "{baseUrl}/slow",
+          "timeoutSeconds": 0.2
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "TIMEOUT"
+        },
+        "negative": true
+      }
+    ]
+  }
+}

@@ -31,6 +31,9 @@ class CommandRisk(StrEnum):
     BROWSER_CONTROL = "browser-control"
     DESKTOP_CONTROL = "desktop-control"
     PROCESS_START = "process-start"
+    # 出站网络（M130）：既不是 read（POST/PUT 会改远端状态），也不属于任何本地控制面。
+    # 原先没有这个取值，HTTP 请求只能硬塞进 read —— 那会让「只读」的风险声明说谎。
+    NETWORK = "network"
     DEVELOPER = "developer"
 
 

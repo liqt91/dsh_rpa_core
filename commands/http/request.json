@@ -1,0 +1,132 @@
+{
+  "id": "http.request",
+  "version": "1.0.0",
+  "executor": "http",
+  "kind": "action",
+  "risk": "network",
+  "capabilities": [],
+  "resources": [
+    "http.request"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "url"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "minLength": 1,
+        "description": "完整 URL（含 http/https 协议）",
+        "x-editor": "textbox"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "GET",
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE",
+          "HEAD"
+        ],
+        "default": "GET",
+        "x-enum-labels": {
+          "GET": "GET",
+          "POST": "POST",
+          "PUT": "PUT",
+          "PATCH": "PATCH",
+          "DELETE": "DELETE",
+          "HEAD": "HEAD"
+        },
+        "description": "HTTP 方法。GET/HEAD 只读，其余会改远端状态；整条命令按 unsafe replay 声明，崩溃后不会自动重放（保守取向：不在于「多数调用是 GET」）"
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "请求头（键为头名，值为字符串）；不写 Content-Type 时不自动补"
+      },
+      "body": {
+        "type": "string",
+        "description": "请求体原文（按 encoding 编码为字节；HEAD 请求忽略）",
+        "x-editor": "memoedit"
+      },
+      "timeoutSeconds": {
+        "type": "number",
+        "minimum": 0.001,
+        "default": 30,
+        "description": "连接与读取总超时（秒）；超时报 TIMEOUT",
+        "x-editor": "spin"
+      },
+      "encoding": {
+        "type": "string",
+        "default": "utf-8",
+        "description": "响应体解码字符集",
+        "x-editor": "textbox"
+      },
+      "save": {
+        "type": "string",
+        "enum": [
+          "variable",
+          "discard"
+        ],
+        "default": "variable",
+        "x-enum-labels": {
+          "variable": "写入变量",
+          "discard": "只取状态码"
+        },
+        "description": "响应体是否写入 body 输出（discard 只保留 status）"
+      },
+      "failOnError": {
+        "type": "boolean",
+        "default": false,
+        "description": "非 2xx 是否报错；默认 false，此时原样返回状态码与响应体"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "HTTP %method% %url%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "status"
+    ],
+    "properties": {
+      "status": {
+        "type": "integer"
+      },
+      "body": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "status": {
+      "label": "状态码"
+    },
+    "body": {
+      "label": "响应体",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "http:request"
+  },
+  "default_timeout_seconds": 30,
+  "retryable": false
+}
