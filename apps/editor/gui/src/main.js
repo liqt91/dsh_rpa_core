@@ -2957,9 +2957,13 @@ async function openFlow(path) {
     el.run.disabled = RUN.running || !currentPath
     // 打开即刷新元素资产：摊开「AI 生成的占位元素」并给出捕获入口
     await refreshElements()
-    // 打开流程后只预选第一张可编辑卡片，默认不主动弹出编辑框（双击再展示）
+    // 打开流程后只预选第一张可编辑卡片，默认不主动弹出编辑框（双击再展示）。
+    // ★ 但**不能抢用户已经做的事**：上面 await refreshElements() 要跑一趟 RPC（约 1s），
+    //   这期间用户可能已经点了别的指令、甚至打开了它的编辑窗。这时再自动选中第一张，
+    //   选中态被顶掉、编辑窗也被切到第一条指令——所以「没人动过」才预选。
+    const untouched = !selected && el.float && el.float.hidden !== false
     const firstEditable = cards.find((card) => card.kind !== 'group' && card.id)
-    if (firstEditable) await selectCard(firstEditable)
+    if (firstEditable && untouched) await selectCard(firstEditable)
     return flow
   } catch (error) {
     const failure = {

@@ -686,6 +686,16 @@
       "id": "float-modal-delete-popover",
       "title": "删除确认改成贴着删除按钮的气泡（不再用系统 confirm）；节点编辑窗改模态：打开时黑色遮罩罩住其它区域，关闭即收起，不再反复弹未保存提示",
       "passes": true
+    },
+    {
+      "id": "webpage-session-tab-binding",
+      "title": "网页对象方法先把会话 ID 换算成 tabId 再调扩展（修复 get_url 等报 No matching signature），无绑定时给清晰错误",
+      "passes": true
+    },
+    {
+      "id": "openflow-no-selection-steal",
+      "title": "打开流程的自动预选不抢用户已选中/正在编辑的指令：只在没人动过时预选第一张",
+      "passes": true
     }
   ]
 }

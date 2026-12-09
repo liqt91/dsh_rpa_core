@@ -1964,3 +1964,13 @@
   这需要扩展 manifest 的 `x-custom-widget` 与表单渲染器。
 - **列被编辑后的处理方案**：目前系统列只读、业务列随便改。如果用户要「来源列被改了
   就拒绝」或「改了就记日志」，需要再加 `board.append` / `board.update` 的 `onEdit` 策略。
+
+## 2026-12-09 顺手发现的红（本轮未清，均与当日改动无关）
+
+- `tests/unit/test_runtime_float.py::test_gui_start_run_does_not_pass_float_flag`：断言 GUI `start_run`
+  不传 `--float`，而源码里仍 `argv.append("--float")`。在本分支 HEAD 上即红，未排查归属（疑似 xhs 浮层功能的欠账）。
+- `scripts/check_console_shell.mjs` 第 8 条：`console.js` 已拆成 `console/*.js`，脚本剥掉 import 后沙箱缺
+  `createSchedulesView`。该脚本未被任何门禁清单引用，所以一直没被发现；要么补沙箱 stub，要么把它纳入/移出门禁。
+- `tests/contract/test_xhs_*.py` 的 `test_copy_matches_main` 类：主 `workflows/` 与 `apps/xhs-workbench/workflows/`
+  副本不一致（当日 `workflows/xhs-modal-lazy/workflow.json` 有 q 的未提交改动，疑似同源）。是否同步副本由 q 定。
+- 环境级老问题仍在：`.venv` 坏 ⇒ 子进程用例报 `No module named 'pydantic'` / `.venv/Scripts/python.exe` rc=5。

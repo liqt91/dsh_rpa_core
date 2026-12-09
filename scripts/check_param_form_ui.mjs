@@ -358,6 +358,17 @@ const sandbox = {
       }
       if (name === 'rpa.saveNodeParams') return saveResponse
       if (name === 'rpa.deleteNode') return deleteResponse
+      // 用例可按住这笔 RPC 来制造「刷新元素清单要 1 秒」的真实时序
+      if (name === 'rpa.listElements' && shim.holdElements) return shim.holdElements
+      if (name === 'rpa.openFlow') {
+        return {
+          ok: true, name: '探针流程', path: args.path, sha: 'sha1', inputs: {},
+          cards: [
+            { id: 'a', kind: 'action', command: 'data.log', label: '甲', no: 1, depth: 0 },
+            { id: 'b', kind: 'action', command: 'data.log', label: '乙', no: 2, depth: 0 },
+          ],
+        }
+      }
       return { ok: true, missing: [], resolved: [], elements: [] }
     },
   },
@@ -1018,6 +1029,37 @@ check('编辑窗关闭就收遮罩（开着不关画布就点不动）', () => {
   run('el.floatMask.hidden = false')
   run('closeNodeFloat()')
   assert(run('el.floatMask.hidden') === true, '关掉编辑窗后遮罩还留着（画布再也点不动）')
+})
+
+checkAsync('打开流程：没人动过才预选第一张可编辑卡片', async () => {
+  run('closeNodeFloat()')
+  run('selected = null')
+  await run('openFlow("workflows/probe/workflow.json")')
+  assert(run('selected && selected.id') === 'a', `打开后没预选第一条：${run('selected && selected.id')}`)
+  assert(run('el.float.hidden') === true, '预选不该顺手弹出编辑窗')
+})
+
+checkAsync('打开流程：自动预选不抢走用户已打开的编辑窗', async () => {
+  // 2026-12-09 真机反馈：打开流程约 1s 后跳到第一条指令，连正在看的编辑窗也被切走。
+  // 时序根因：openFlow 末尾的预选排在 await refreshElements() 之后，那段 RPC 期间
+  // 用户已经能点别的指令。这里就模拟这个交错——openFlow 挂起时用户选中了乙。
+  run('closeNodeFloat()')
+  run('selected = null')
+  // 把「刷新元素清单」按住：openFlow 已经重置完状态、正等这笔 RPC —— 这才是真机上
+  // 用户能插进来点别的指令的时间窗（若不等它就点，测到的是 openFlow 响应未回的阶段）。
+  let release = null
+  shim.holdElements = new Promise((res) => { release = () => res({ ok: true, elements: [] }) })
+  try {
+    const pending = run('openFlow("workflows/probe/workflow.json")')
+    await tick()
+    await run('selectCard({ id: "b", kind: "action", label: "乙" }, { openFloat: true })')
+    release()
+    await pending
+  } finally {
+    shim.holdElements = null
+  }
+  assert(run('selected && selected.id') === 'b', `自动预选把用户选中的指令挤掉了：${run('selected && selected.id')}`)
+  assert(run('el.floatTitle.textContent') === '乙', `编辑窗被切到第一条指令：${run('el.floatTitle.textContent')}`)
 })
 
 checkAsync('删除确认：气泡贴着删除按钮，取消不发删除，确认才发', async () => {
