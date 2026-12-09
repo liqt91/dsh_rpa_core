@@ -1985,3 +1985,11 @@
 - **通用工作台做壳、平台能力做成包**（小红书/抖音/微博复用同一侧边栏）：见
   `.harness/adr/0025-platform-packs-on-generic-workbench.md`。前提是 ppx dev 通用壳先打磨好，
   且壳里要先补「导航/视图注册点」；小红书作第一个包，不同时开抖音/微博。
+
+## 指令对标（2026-12-09 盘点）
+
+- 报告：`docs/yingdao-command-parity-2026-12-09.md`（98 条全量参数签名 + 域级缺口 + 已核参数表）。
+  P0 候选：process 域（打开程序/运行命令行）、HTTP 请求、字符串/列表/字典操作集、JSON 读解析、
+  文件复制/移动/重命名/遍历、剪贴板读写。P1：真 Excel 读写、切换标签页/iframe 指令化、循环相似元素闭环。
+- 小修待做：`board.update`、`browser.pressKey` 在 `RPA_I18N.commands` 缺中文名（面板回退英文 id）；
+  现有 i18n 门禁只守字段标签，不守指令名清单。
