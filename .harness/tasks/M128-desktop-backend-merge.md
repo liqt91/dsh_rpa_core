@@ -1,8 +1,9 @@
 # M128：desktop 双后端合并成单指令面
 
-Status: `active`
+Status: `planned`
 
 进度：S1 已完成（2026-12-09），S2 待做。
+（全仓只允许一个 active 任务单，M52 仍占用；本片完成事实以本节记录为准。）
 
 拍板：2026-12-09 维护者「desktop 的 uia/win32 合并吧，对标影刀」。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §2-①——影刀桌面只有**一套** `win32.*`
