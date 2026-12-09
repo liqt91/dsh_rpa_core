@@ -33,6 +33,61 @@
           "effect": "unsafe-write"
         },
         "notes": "空会话串的实测语义（2026-09-22 执行层首跑校正）：`resolve_session_id` 把空串当「未提供」（`str(requested or '').strip()` 为空即回退），于是命令落到**默认会话**上，并不存在「拿空串去匹配某个会话」这一步——这才是『空串不是通配符』的真实含义。 本命令只吃会话，所以回退之后就是一次正常执行；`missing-session-is-explicit` 那条才是真正的失败路径。"
+      },
+      {
+        "name": "direct-title-locates-window",
+        "inputs": {
+          "keys": "{VK_F5}",
+          "title": "{appTitle}",
+          "matchMode": "exact",
+          "backend": "auto"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        },
+        "notes": "M129 S2：免会话直取——title + matchMode + backend"
+      },
+      {
+        "name": "direct-classname-processid-locate-window",
+        "inputs": {
+          "keys": "{VK_F5}",
+          "className": "{windowClass}",
+          "processId": "{pid}",
+          "backend": "uia"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        },
+        "notes": "M129 S2：className + processId（className 等值）+ backend=uia"
+      },
+      {
+        "name": "direct-classnamere-handle-locate-window",
+        "inputs": {
+          "keys": "{VK_F5}",
+          "classNameRe": ".*",
+          "handle": "{handle}",
+          "backend": "win32",
+          "matchMode": "contains"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        },
+        "notes": "M129 S2：classNameRe + handle + matchMode；handle 走 win32 直连"
+      },
+      {
+        "name": "direct-locator-boundaries",
+        "inputs": {
+          "keys": "{VK_F5}",
+          "handle": "999999999",
+          "processId": 0,
+          "matchMode": "regex",
+          "backend": "win32"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "notes": "M129 S2：数值下限（handle/processId）+ matchMode=regex 取值；无效值应在 attach 阶段失败，不回退最近会话。",
+        "negative": true
       }
     ]
   },
@@ -94,6 +149,73 @@
         "expect": {
           "errorCode": "SESSION_NOT_FOUND"
         }
+      },
+      {
+        "name": "direct-title-locates-window",
+        "notes": "M129 S2：免会话直取——title + matchMode + backend",
+        "inputs": {
+          "menuPath": [
+            "Actions",
+            "Increment"
+          ],
+          "title": "{appTitle}",
+          "matchMode": "exact",
+          "backend": "auto"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-classname-processid-locate-window",
+        "notes": "M129 S2：className + processId（className 等值）+ backend=uia",
+        "inputs": {
+          "menuPath": [
+            "Actions",
+            "Increment"
+          ],
+          "className": "{windowClass}",
+          "processId": "{pid}",
+          "backend": "uia"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-classnamere-handle-locate-window",
+        "notes": "M129 S2：classNameRe + handle + matchMode；handle 走 win32 直连",
+        "inputs": {
+          "menuPath": [
+            "Actions",
+            "Increment"
+          ],
+          "classNameRe": ".*",
+          "handle": "{handle}",
+          "backend": "win32",
+          "matchMode": "contains"
+        },
+        "expect": {
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "direct-locator-boundaries",
+        "notes": "M129 S2：数值下限（handle/processId）+ matchMode=regex 取值；无效值应在 attach 阶段失败，不回退最近会话。",
+        "inputs": {
+          "menuPath": [
+            "Actions",
+            "Increment"
+          ],
+          "handle": "999999999",
+          "processId": 0,
+          "matchMode": "regex",
+          "backend": "win32"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
       }
     ]
   }

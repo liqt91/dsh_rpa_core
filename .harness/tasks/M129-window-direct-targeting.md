@@ -54,10 +54,18 @@ Status: `planned`
   测「直取失败」必须两后端都失败；参数消费门禁只认字面量 `inputs.get("x")`，
   字典推导 + 变量键会判「从未读取」。
 
-### S2 全量铺开
-19 条指令接入同一参数组（manifest + 用例表变体 + i18n 中文标签）。
-验收：`check_param_consumption` / `check_command_matrix` / `check_command_labels` 绿；
-至少 click / input / activateWindow / closeSession 四条有直取契约用例，其余走共享路径的静态判据。
+### S2 全量铺开 ✅ 已完成（2026-12-09）
+**16 条**（S1 的 click + 本片 16 = 17 条收 sessionId 的指令）接入同一参数组；
+`attachWindow` / `getWindowList` 不需要会话——给它们加定位参数是假开关，刻意不加。
+- **落地**：manifest 加 7 参数 + 「目标窗口（免会话直取）」分组；分派层字面量元组内联 17 条
+  （引用常量会让参数消费门禁瞎）；用例表每指令 4 变体（title / className+processId /
+  classNameRe+handle / 数值边界），数值边界与 matchMode=regex 取值一次覆盖。
+- **实测**：`check_param_consumption` / `check_command_matrix` / `check_command_labels` 全绿；
+  新增 `test_direct_target_params_cover_every_session_command` 从 manifest 现算覆盖集合，
+  新指令漏接或给无会话指令硬加都会红；相关 90 项 pytest 绿。
+- **负向**：删掉 moveWindow 的 title 参数，新判据实测红并还原。
+- **口径修正**：`classNameRe: '.*'` 与 `handle` 同给时 Win32 走 handle 直连分支，
+  其余筛选被忽略——变体只证「字段被消费 + 不误触发」，不据此宣称组合匹配语义。
 
 ### S3 编辑器「目标窗口」分组
 参数面板加分组：会话下拉 / 直取表单二选一（互斥由 S1 的校验兜底，UI 只做呈现）。

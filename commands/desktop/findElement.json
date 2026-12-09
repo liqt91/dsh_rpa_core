@@ -156,10 +156,84 @@
         "type": "integer",
         "minimum": 1,
         "x-editor": "spin"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "className": {
+        "type": "string",
+        "minLength": 1,
+        "description": "窗口类型名（可选）；两个后端都是等值比较（不受 matchMode 影响）；与 classNameRe 互斥",
+        "x-editor": "textbox"
+      },
+      "classNameRe": {
+        "type": "string",
+        "minLength": 1,
+        "description": "窗口类型名的正则（search），可选；用于跨机器匹配含动态哈希的类名；与 className 互斥"
+      },
+      "processId": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "进程 ID（可选）",
+        "x-editor": "spin"
+      },
+      "matchMode": {
+        "type": "string",
+        "enum": [
+          "exact",
+          "contains",
+          "regex"
+        ],
+        "x-enum-labels": {
+          "exact": "精确匹配",
+          "contains": "包含匹配",
+          "regex": "正则匹配"
+        },
+        "description": "标题匹配方式（只作用于 title，className 恒为等值）",
+        "default": "exact"
+      },
+      "handle": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "窗口句柄（Win32 HWND，可选）；给出时按句柄直连，不再按标题/类名枚举；仅 Win32 后端支持，指定 backend=uia 会报 INVALID_INPUT",
+        "x-editor": "spin"
+      },
+      "backend": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "uia",
+          "win32"
+        ],
+        "x-enum-labels": {
+          "auto": "自动（UIA 优先，找不到再试 Win32）",
+          "uia": "UIA",
+          "win32": "Win32"
+        },
+        "default": "auto",
+        "description": "后端选择：默认自动；仅当某后端「找不到窗口」时才换另一个，执行失败不会重试"
       }
     },
     "additionalProperties": false,
-    "x-comment": "查找元素"
+    "x-comment": "查找元素",
+    "x-param-groups": [
+      {
+        "label": "目标窗口（免会话直取）",
+        "collapsed": true,
+        "fields": [
+          "title",
+          "className",
+          "classNameRe",
+          "processId",
+          "matchMode",
+          "handle",
+          "backend"
+        ],
+        "notes": "不填 sessionId 而填任一窗口定位条件时现场直取；两者不能同时给"
+      }
+    ]
   },
   "output_schema": {
     "type": "object",

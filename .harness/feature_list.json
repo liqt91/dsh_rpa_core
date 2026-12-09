@@ -726,6 +726,11 @@
       "id": "window-direct-targeting-s1",
       "title": "M129 S1：desktop.click 免会话直取试点——临时会话建清与最近激活隔离、两来源互斥、失败不回退，用例表四变体",
       "passes": true
+    },
+    {
+      "id": "window-direct-targeting-s2",
+      "title": "M129 S2：17 条收 sessionId 的桌面指令全量接入免会话直取参数组，用例表四变体 + 现算覆盖闭合判据",
+      "passes": true
     }
   ]
 }

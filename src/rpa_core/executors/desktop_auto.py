@@ -28,8 +28,26 @@ BACKENDS = ("auto", "uia", "win32")
 
 # M129：支持「免会话直取」的命令。字面量元组是参数消费门禁的审计口径
 # （`_command_names` 只认 `command in ("...",)`），换成变量或集合引用门禁就看不见。
-# S1 只放 click 一条试点；S2 全量铺开时在这里补齐 19 条。
-DIRECT_TARGET_COMMANDS = ("desktop.click",)
+# 17 条收 sessionId 的指令全在这里；attachWindow / getWindowList 不需要会话，不能加。
+DIRECT_TARGET_COMMANDS = (
+    "desktop.activateWindow",
+    "desktop.click",
+    "desktop.closeSession",
+    "desktop.drag",
+    "desktop.findElement",
+    "desktop.getSelectedText",
+    "desktop.getText",
+    "desktop.getWindowTitle",
+    "desktop.hotkey",
+    "desktop.input",
+    "desktop.menuSelect",
+    "desktop.moveWindow",
+    "desktop.resizeWindow",
+    "desktop.screenshot",
+    "desktop.select",
+    "desktop.setWindowState",
+    "desktop.setWindowVisible",
+)
 # attachWindow 已有的窗口定位参数，直取时直接复用（不引入第二套名字）。
 DIRECT_TARGET_PARAMS = (
     "title",
@@ -91,8 +109,28 @@ class AutoDesktopExecutor(CommandExecutor):
             return await self._attach(invocation, cancellation)
         command = invocation.command_id
         inputs = invocation.inputs
-        # M129 S1：显式分支读全部定位参数（门禁按字面量命令名审计，不能抽成变量）。
-        if command in ("desktop.click",):
+        # M129 S2：字面量元组必须**内联**——门禁的 `_command_names` 只认
+        # `command in ("...",)`，引用 DIRECT_TARGET_COMMANDS 变量会让它瞎（自查不到
+        # 任何命令的参数消费）。两处重复是门禁口径的硬要求，不是冗余。
+        if command in (
+            "desktop.activateWindow",
+            "desktop.click",
+            "desktop.closeSession",
+            "desktop.drag",
+            "desktop.findElement",
+            "desktop.getSelectedText",
+            "desktop.getText",
+            "desktop.getWindowTitle",
+            "desktop.hotkey",
+            "desktop.input",
+            "desktop.menuSelect",
+            "desktop.moveWindow",
+            "desktop.resizeWindow",
+            "desktop.screenshot",
+            "desktop.select",
+            "desktop.setWindowState",
+            "desktop.setWindowVisible",
+        ):
             session = str(inputs.get("sessionId") or "").strip()
             # 每个键都逐个字面量读：参数消费门禁只认 `inputs.get("x")` 形状，
             # 字典推导 + 变量键在 AST 里是 `inputs.get(name)`，门禁会判「从未读取」。

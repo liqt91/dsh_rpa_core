@@ -201,6 +201,33 @@ def test_desktop_manifests_share_lifecycle_contract():
             assert "timeoutMs" in manifest["input_schema"]["properties"], name
 
 
+def test_direct_target_params_cover_every_session_command():
+    """M129 S2：收 sessionId 的桌面指令必须全部声明直取参数组。
+
+    从 manifest 现算「该收的」和「已声明的」两边，不写死 17 条——新增指令漏接会红，
+    给 attachWindow/getWindowList 硬加（它们不需要会话）也会红。
+    """
+    locator = {"title", "className", "classNameRe", "processId", "matchMode", "handle", "backend"}
+    need, have = set(), set()
+    for path in (ROOT / "commands" / "desktop").glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        props = set(data["input_schema"]["properties"])
+        if "sessionId" not in props:
+            # attachWindow 本身就是定位源、getWindowList 枚举全桌面，两者天然持有
+            # 这些参数（不算直取组），别用「无 sessionId 就不能有」误伤。
+            assert data["id"] in (
+                "desktop.attachWindow", "desktop.getWindowList"
+            ), f"{data['id']}: 出现了新的无会话指令，需明确它要不要直取"
+            continue
+        need.add(data["id"])
+        assert locator <= props, f"{data['id']}: 缺直取参数 {sorted(locator - props)}"
+        groups = data["input_schema"].get("x-param-groups") or []
+        owners = [name for g in groups for name in (g.get("fields") or []) if name in locator]
+        assert set(owners) == locator, f"{data['id']}: 参数组没认领全部直取参数"
+        have.add(data["id"])
+    assert need == have and len(need) >= 15, "直取覆盖集合不闭合"
+
+
 def test_win32_command_dir_is_retired():
     """M128 S3：win32 指令面整份退役；后端实现保留在 executors/desktop_win32.py。
 
