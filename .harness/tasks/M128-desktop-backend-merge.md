@@ -1,6 +1,6 @@
 # M128：desktop 双后端合并成单指令面
 
-Status: planned
+Status: `planned`
 
 拍板：2026-12-09 维护者「desktop 的 uia/win32 合并吧，对标影刀」。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §2-①——影刀桌面只有**一套** `win32.*`
