@@ -75,9 +75,15 @@ def _call_reference(path: str, scopes: dict[str, Any]) -> Any:
     if method_declaration("webPage", method) is None:
         raise ReferenceError(f"Method is not declared for webpage references: {method}")
     # 延迟导入：resolver 是普通数据字段的热路径，不能为没用网页对象的流程拉起扩展通道。
-    from rpa_core.workers.webpage import WebPage
+    from rpa_core.workers.webpage import WebPage, WebPageSessionError, session_tab_id
 
-    return getattr(WebPage(str(target)), method)()
+    # 扩展只认 tabId：会话 ID 先按步骤记录里的绑定换算，查不到就在 WebPage 里明说，
+    # 而不是把 UUID 传给 chrome.tabs.get（真实报错是 "No matching signature"）。
+    page = WebPage(str(target), tab_id=session_tab_id(scopes, target))
+    try:
+        return getattr(page, method)()
+    except WebPageSessionError as exc:
+        raise ReferenceError(str(exc)) from exc
 
 
 def _lookup_reference(path: str, scopes: dict[str, Any]) -> Any:

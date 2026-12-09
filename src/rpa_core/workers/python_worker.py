@@ -19,7 +19,7 @@ from rpa_core.model.command import (
 from rpa_core.model.errors import ErrorCode
 from rpa_core.workers import board_store as _board
 from rpa_core.workers import data_table as _table
-from rpa_core.workers.webpage import WebPage
+from rpa_core.workers.webpage import WebPage, session_tab_id
 
 _TEMPLATE_PLACEHOLDER = re.compile(r"\{([A-Za-z_]\w*)\}")
 
@@ -221,8 +221,15 @@ def _eval_expression(invocation: CommandInvocation) -> CommandResult:
     builtins = invocation.inputs.get("builtins") or {}
     # 普通/JS 引用仍拿到会话 ID；这里只替换 Py 命名空间里的对象绑定。
     webpage_aliases = set(invocation.inputs.get("webpageAliases") or [])
+    # 会话 ID → tabId 的换算也带进子进程：builtins.steps 里有会话绑定记录，
+    # 不换算的话对象方法会把 UUID 当 tabId 传给 chrome.tabs.get。
+    tab_scopes = {"steps": builtins.get("steps") or {}}
     variables = {
-        key: WebPage(value) if key in webpage_aliases and isinstance(value, str) else value
+        key: (
+            WebPage(value, tab_id=session_tab_id(tab_scopes, value))
+            if key in webpage_aliases and isinstance(value, str)
+            else value
+        )
         for key, value in variables.items()
     }
     before = copy.deepcopy(variables)

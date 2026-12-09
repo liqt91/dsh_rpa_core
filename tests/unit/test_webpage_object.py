@@ -4,9 +4,27 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from rpa_core.model.command import CommandInvocation
 from rpa_core.workers.python_worker import execute
-from rpa_core.workers.webpage import WebPage
+from rpa_core.workers.webpage import WebPage, WebPageSessionError
+
+
+def scopes_with_binding(tab_id="123"):
+    """会话 ID → tabId 的绑定记录，与真实运行里 `打开网页` 写进 scopes.steps 的同形。"""
+    return {
+        "variables": {"webpage": "session-1"},
+        "webpageAliases": {"webpage"},
+        "steps": {
+            "open": {
+                "outputs": {"sessionId": "session-1"},
+                "effects": [
+                    {"resource": "browser.session:session-1", "details": {"tabId": tab_id}}
+                ],
+            }
+        },
+    }
 
 
 class StubClient:
@@ -36,7 +54,7 @@ class StubClient:
 
 def test_webpage_methods_use_existing_session_rpc():
     client = StubClient()
-    page = WebPage("session-1", client)
+    page = WebPage("session-1", client, tab_id="123")
     assert page.session_id == "session-1"
     assert str(page) == "session-1"
     assert page.get_url() == "https://a.test/"
@@ -48,9 +66,18 @@ def test_webpage_methods_use_existing_session_rpc():
     page.stop_loading()
     page.wait_load(timeout=1.5)
     page.activate()
-    assert client.calls[-1] == ("tabs.activate", {"tabId": "session-1"})
-    assert ("tabs.waitLoad", "session-1", 1500) in client.calls
-    assert ("tabs.history", "session-1", "reload") in client.calls
+    # 扩展只认整数 tabId：RPC 里必须是换算后的 tabId，不是会话 UUID
+    # （真机报错：chrome.tabs.get 收到 NaN → "No matching signature"）。
+    assert client.calls[-1] == ("tabs.activate", {"tabId": "123"})
+    assert ("tabs.waitLoad", "123", 1500) in client.calls
+    assert ("tabs.history", "123", "reload") in client.calls
+    assert client.calls[0] == ("tabs.details", "123", "url")
+
+
+def test_webpage_without_tab_binding_fails_clearly():
+    page = WebPage("session-1", StubClient())
+    with pytest.raises(WebPageSessionError, match="tabId"):
+        page.get_url()
 
 
 def test_worker_exposes_webpage_methods_only_for_declared_aliases():
@@ -66,15 +93,19 @@ def test_worker_exposes_webpage_methods_only_for_declared_aliases():
             },
             "variables": {"webpage": "session-1", "not_a_webpage": "07be-abc"},
             "webpageAliases": ["webpage"],
+            # worker 子进程也拿得到绑定：builtins.steps 里就是会话 → tabId 的记录
+            "builtins": {"steps": scopes_with_binding()["steps"]},
         },
     )
     # 只替换传输工厂，执行的是真 worker 求值函数，不是复制出来的假实现。
     import rpa_core.workers.python_worker as worker
 
+    client = StubClient()
     original = worker.WebPage
+
     class StubWebPage(WebPage):
-        def __init__(self, session_id):
-            super().__init__(session_id, StubClient())
+        def __init__(self, session_id, tab_id=None):
+            super().__init__(session_id, client, tab_id=tab_id)
 
     worker.WebPage = StubWebPage
     try:
@@ -84,21 +115,34 @@ def test_worker_exposes_webpage_methods_only_for_declared_aliases():
     assert result.status == "success", result.error
     assert result.outputs["values"] == {"url": "https://a.test/", "plain": "07be-abc"}
     assert result.outputs["assignedVariables"] == {}
+    assert client.calls == [("tabs.details", "123", "url")]
 
 
 def test_method_reference_evaluates_then_becomes_safe_text_or_js(monkeypatch):
     from rpa_core.runtime import resolver
 
+    client = StubClient()
     monkeypatch.setattr(
         "rpa_core.workers.webpage.WebPage",
-        lambda session_id: WebPage(session_id, StubClient()),
+        lambda session_id, tab_id=None: WebPage(session_id, client, tab_id=tab_id),
     )
-    scopes = {"variables": {"webpage": "session-1"}, "webpageAliases": {"webpage"}}
+    scopes = scopes_with_binding()
     assert resolver.resolve("{{webpage.get_url()}}", scopes) == "https://a.test/"
     assert resolver.resolve_mixed("地址：{{webpage.get_title()}}", scopes) == "地址：中文标题"
     assert resolver.resolve_js("console.log({{webpage.get_title()}})", scopes) == (
         'console.log("中文标题")'
     )
+    # 三次求值都必须换成 tabId；任何一次漏换算，真机就是 No matching signature
+    assert [call[1] for call in client.calls] == ["123", "123", "123"]
+
+
+def test_method_reference_without_binding_is_clear_error_not_signature_error():
+    from rpa_core.runtime import resolver
+
+    scopes = scopes_with_binding()
+    scopes["steps"] = {}  # 会话还在变量里，但没有任何标签页绑定记录
+    with pytest.raises(resolver.ReferenceError, match="tabId"):
+        resolver.resolve_js("console.log({{webpage.get_url()}})", scopes)
 
 
 def test_webpage_deepcopy_does_not_clone_rpc_transport():

@@ -240,8 +240,11 @@ def test_webpage_method_reaches_javascript_executor(tmp_path, monkeypatch):
     from rpa_core.workers.webpage import WebPage
 
     class MethodWebPage(WebPage):
-        def __init__(self, session_id):
-            super().__init__(session_id)
+        seen_tabs = []
+
+        def __init__(self, session_id, tab_id=None):
+            super().__init__(session_id, tab_id=tab_id)
+            MethodWebPage.seen_tabs.append(tab_id)
             self._ext = type("Ext", (), {
                 "tabs_details": lambda _self, _sid, **_kw: {"value": "https://a.test/"},
             })()
@@ -289,7 +292,8 @@ def test_webpage_method_reaches_javascript_executor(tmp_path, monkeypatch):
                         "resourceType": "webPage",
                     },
                     effects=[EffectRecord.committed(
-                        invocation, kind=EffectKind.SESSION, resource="browser.session:1"
+                        invocation, kind=EffectKind.SESSION, resource="browser.session:session-1",
+                        details={"operation": "navigate", "tabId": "123"},
                     )],
                 )
             return CommandResult.success(
@@ -304,6 +308,8 @@ def test_webpage_method_reaches_javascript_executor(tmp_path, monkeypatch):
     ).run(plan))
     assert result.status.value == "succeeded", result.error
     assert BrowserStub.seen[-1].inputs["script"] == 'return "https://a.test/"'
+    # 端到端换算也要到位：方法引用拿到的是 tabId，不是会话 UUID
+    assert MethodWebPage.seen_tabs == ["123"]
 
 
 def test_orchestrator_var_write_reassignment(tmp_path):

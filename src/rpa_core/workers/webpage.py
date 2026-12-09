@@ -14,17 +14,35 @@ from typing import Any
 from rpa_core.executors.browser_ext import ExtensionExecSession
 
 
+class WebPageSessionError(RuntimeError):
+    """会话存在但换算不到标签页：这是绑定缺失，不是浏览器的「签名不匹配」。"""
+
+
 class WebPage:
     """绑定一个 RPA 网页会话的 Python 对象。
 
     读取方法每次调用都取当前页的值，不缓存 URL/标题；页面跳转后对象仍然代表同一会话。
     ``transport`` 仅供测试注入，生产默认使用与执行器相同的本地扩展通道。
+
+    ★ 扩展通道只认 **整数 tabId**，而本会话 ID 是 RPA 侧生成的 UUID。两者不是一回事：
+    直接拿会话 ID 调 `chrome.tabs.get` 会得到 `No matching signature`。所以构造时必须
+    带上 ``tab_id``（由 ``session_tab_id`` 从运行作用域的步骤记录里查出来）。
     """
 
-    def __init__(self, session_id: str, transport: Any = None):
+    def __init__(self, session_id: str, transport: Any = None, tab_id: str | None = None):
         self._session_id = str(session_id)
+        self._tab_id = str(tab_id or "")
         self._ext = transport or ExtensionExecSession()
         self._client = getattr(self._ext, "client", None)
+
+    def _rpc_tab_id(self) -> str:
+        """RPC 用的目标标签页。查不到就明说，别把 UUID 塞进 `chrome.tabs.get` 让它报签名错。"""
+        if not self._tab_id:
+            raise WebPageSessionError(
+                f"网页会话 {self._session_id} 没有绑定到标签页（tabId 未知）："
+                "请先「打开网页 / 附加网页」取得会话，再调用对象方法"
+            )
+        return self._tab_id
 
     @property
     def session_id(self) -> str:
@@ -57,7 +75,7 @@ class WebPage:
         return getattr(self._ext, method)(*args, **kwargs)
 
     def _details(self, info_type: str) -> str:
-        result = self._call("tabs_details", self._session_id, info_type=info_type)
+        result = self._call("tabs_details", self._rpc_tab_id(), info_type=info_type)
         return str(result.get("value") or "")
 
     def get_url(self) -> str:
@@ -73,20 +91,32 @@ class WebPage:
         return self._details("text")
 
     def reload(self) -> None:
-        self._call("tabs_history", self._session_id, "reload")
+        self._call("tabs_history", self._rpc_tab_id(), "reload")
 
     def back(self) -> None:
-        self._call("tabs_history", self._session_id, "back")
+        self._call("tabs_history", self._rpc_tab_id(), "back")
 
     def forward(self) -> None:
-        self._call("tabs_history", self._session_id, "forward")
+        self._call("tabs_history", self._rpc_tab_id(), "forward")
 
     def stop_loading(self) -> None:
-        self._call("stop_loading", self._session_id)
+        self._call("stop_loading", self._rpc_tab_id())
 
     def wait_load(self, timeout: float = 30) -> None:
         seconds = max(0.1, float(timeout))
-        self._call("wait_load", self._session_id, timeout_ms=int(seconds * 1000))
+        self._call("wait_load", self._rpc_tab_id(), timeout_ms=int(seconds * 1000))
 
     def activate(self) -> None:
-        self._call("submit", "tabs.activate", {"tabId": self._session_id})
+        self._call("submit", "tabs.activate", {"tabId": self._rpc_tab_id()})
+
+
+def session_tab_id(scopes: Any, session_id: Any) -> str:
+    """从运行作用域查 ``sessionId → tabId``（与跨进程续接共用同一份还原口径）。
+
+    步骤记录里的 ``effects`` 带着 ``browser.session:<sid>`` 与 ``details.tabId``，
+    resolver（编排进程）与 python worker（子进程）都能据此换算，不需要回问执行器。
+    """
+    from rpa_core.executors.browser import session_bindings_from_scopes
+
+    tabs, _hosts, _last = session_bindings_from_scopes(scopes)
+    return tabs.get(str(session_id), "")
