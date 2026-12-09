@@ -1991,5 +1991,8 @@
 - 报告：`docs/yingdao-command-parity-2026-12-09.md`（98 条全量参数签名 + 域级缺口 + 已核参数表）。
   P0 候选：process 域（打开程序/运行命令行）、HTTP 请求、字符串/列表/字典操作集、JSON 读解析、
   文件复制/移动/重命名/遍历、剪贴板读写。P1：真 Excel 读写、切换标签页/iframe 指令化、循环相似元素闭环。
-- 小修待做：`board.update`、`browser.pressKey` 在 `RPA_I18N.commands` 缺中文名（面板回退英文 id）；
-  现有 i18n 门禁只守字段标签，不守指令名清单。
+- [x] 小修已清：`board.update`、`browser.pressKey` 补中文名；新增 `check_command_labels.py`
+  （双向：缺名/指向已删指令都红）并挂进 `check_all.py`。
+- 报告已升 v2（逐参数版，影刀 426 条本地目录）。desktop 双后端合并由 q 拍板，
+  任务单 `.harness/tasks/M128-desktop-backend-merge.md`（S1 独有能力上提 → S2 分派层 →
+  S3 删 win32 面 → S4 文档），未开工。

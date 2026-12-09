@@ -701,6 +701,11 @@
       "id": "backlog-float-console-shell",
       "title": "清 BACKLOG 两条：--float 判据改成「默认不传/show_float 才传」的行为断言；console shell 补 createSchedulesView stub 并把 import 名单改为现算",
       "passes": true
+    },
+    {
+      "id": "yingdao-parity-v2",
+      "title": "影刀对标 v2：426 条本地目录逐参数比对，产出结构性差异与 P0/P1 清单；desktop 合并立 M128；补两条指令中文名并新增双向同步闸门",
+      "passes": true
     }
   ]
 }
