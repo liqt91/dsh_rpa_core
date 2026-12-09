@@ -1,0 +1,96 @@
+{
+  "id": "text.extract",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "pattern"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-editor": "memoedit",
+        "description": "文本内容：要从中提取的文本"
+      },
+      "pattern": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox",
+        "description": "正则表达式：如 \\d+ 提取数字、(\\w+)@(\\w+\\.com) 提取邮箱"
+      },
+      "firstOnly": {
+        "type": "boolean",
+        "default": false,
+        "description": "只取第一个匹配项（默认取全部匹配）"
+      },
+      "ignoreCase": {
+        "type": "boolean",
+        "default": false,
+        "description": "忽略大小写"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "从%text%里按%pattern%提取内容"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "matches",
+      "value",
+      "found",
+      "count"
+    ],
+    "properties": {
+      "matches": {
+        "type": "array"
+      },
+      "value": {
+        "type": "string"
+      },
+      "found": {
+        "type": "boolean"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "第一个匹配项",
+      "primary": true
+    },
+    "matches": {
+      "label": "全部匹配项"
+    },
+    "found": {
+      "label": "是否匹配到"
+    },
+    "count": {
+      "label": "匹配数量"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_extract"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

@@ -1,0 +1,64 @@
+{
+  "id": "text.join",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "待聚合的列表（可整格引用一个列表变量）"
+      },
+      "joiner": {
+        "type": "string",
+        "x-editor": "textbox",
+        "default": "",
+        "description": "连接符：留空 = 直接相连；可写 \\n / \\t 表示换行与制表"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "把%items%聚合成文本"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "text": {
+      "label": "聚合文本",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_join"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

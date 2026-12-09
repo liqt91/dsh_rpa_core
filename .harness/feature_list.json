@@ -751,6 +751,26 @@
       "id": "system-network-foundation-s3",
       "title": "M130 S3：剪贴板三件套落地（平台守卫 / 占用重试 / 打开必关 / 空串与清空语义分离），矩阵以进程内替身验证",
       "passes": true
+    },
+    {
+      "id": "data-value-model-probe",
+      "title": "M131 S0：对象值模型实测——列表/字典经 {{引用}} 保类型往返，array 参数须带 x-editor 才能在编辑器里写引用（data.limit.items 补声明）",
+      "passes": true
+    },
+    {
+      "id": "data-processing-text",
+      "title": "M131 S1：文本六条（分割/聚合/替换/正则提取/去空白/截取），分隔符四档 + 正则 + 过滤空白项，39 变体真跑",
+      "passes": true
+    },
+    {
+      "id": "data-processing-list",
+      "title": "M131 S2：列表八条函数式（不原地改）——创建/追加/按位读写/删除/长度/排序/去重，位置负数与越界硬报错，35 变体真跑",
+      "passes": true
+    },
+    {
+      "id": "data-processing-dict-json",
+      "title": "M131 S3+S4：字典六条（缺键两档、无静默返空）+ json.parse/stringify + data.readJson（失败带行列号），63 变体真跑",
+      "passes": true
     }
   ]
 }

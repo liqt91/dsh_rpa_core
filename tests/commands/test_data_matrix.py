@@ -47,7 +47,7 @@ from tests.commands.matrix import (
     prepare_setup,
 )
 
-NAMESPACES = ("data", "workflow")
+NAMESPACES = ("data", "workflow", "text", "list", "dict", "json")
 
 # 变体名里的 `::` 等字符在 Windows 上不是合法文件名字符，建目录前先净化
 _INVALID_NAME_CHARS = '<>:"/\\|?*'

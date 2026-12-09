@@ -1,0 +1,81 @@
+{
+  "id": "dict.create",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "varName"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string",
+        "pattern": "^[^\\W\\d]\\w*$",
+        "description": "把新建的字典存到这个变量名"
+      },
+      "entries": {
+        "type": "object",
+        "x-editor": "value",
+        "description": "初始键值对，如 {\"标题\": \"A\", \"价格\": 9.9}；留空 = 空字典"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "新建字典%varName%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "varName",
+      "value",
+      "count"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string"
+      },
+      "value": {
+        "type": "object"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "结果字典",
+      "primary": true
+    },
+    "count": {
+      "label": "键数量"
+    },
+    "varName": {
+      "label": "写入变量",
+      "hidden": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:dict_create"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true,
+  "x-var-write": {
+    "field": "varName"
+  }
+}

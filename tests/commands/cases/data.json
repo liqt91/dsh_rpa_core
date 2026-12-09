@@ -1902,5 +1902,110 @@
         "negative": true
       }
     ]
+  },
+  "data.readJson": {
+    "notes": "读文件（read）+ M131 S4。与 `data.readText` 对称：同一套 workspace 约束与 UTF-8 口径，只多一步 JSON 解析。解析失败与文件不存在都报 `INVALID_INPUT`（前者带行列号）。`effect=read` 由 `_read_effect` 给证据——非 pure 命令必须自证，读也一样。",
+    "variants": [
+      {
+        "name": "reads-object-from-file",
+        "setup": {
+          "files": [
+            {
+              "path": "ws/a.json",
+              "text": "{\"标题\": \"A\", \"价格\": 9.9}"
+            }
+          ]
+        },
+        "inputs": {
+          "workspace": "{tmp}/ws",
+          "path": "a.json"
+        },
+        "expect": {
+          "outputs": {
+            "value": {
+              "标题": "A",
+              "价格": 9.9
+            }
+          },
+          "outputPaths": {
+            "path": "{tmp}/ws/a.json"
+          },
+          "effect": "read"
+        }
+      },
+      {
+        "name": "reads-array-from-file",
+        "setup": {
+          "files": [
+            {
+              "path": "ws/b.json",
+              "text": "[1, 2, 3]"
+            }
+          ]
+        },
+        "inputs": {
+          "workspace": "{tmp}/ws",
+          "path": "b.json"
+        },
+        "expect": {
+          "outputs": {
+            "value": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "name": "invalid-json-reports-position",
+        "setup": {
+          "files": [
+            {
+              "path": "ws/bad.json",
+              "text": "{\"a\": }"
+            }
+          ]
+        },
+        "inputs": {
+          "workspace": "{tmp}/ws",
+          "path": "bad.json"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "missing-file-is-rejected",
+        "inputs": {
+          "workspace": "{tmp}/ws",
+          "path": "none.json"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "path-outside-workspace-is-denied",
+        "setup": {
+          "files": [
+            {
+              "path": "outside.json",
+              "text": "{}"
+            }
+          ]
+        },
+        "inputs": {
+          "workspace": "{tmp}/ws",
+          "path": "{tmp}/outside.json"
+        },
+        "expect": {
+          "errorCode": "CAPABILITY_DENIED"
+        },
+        "negative": true
+      }
+    ]
   }
 }

@@ -20,7 +20,9 @@
     ],
     "properties": {
       "items": {
-        "type": "array"
+        "type": "array",
+        "x-editor": "value",
+        "description": "要截取的列表：可填 JSON 数组字面量，也可整格引用一个列表变量（如 {{清单}}）"
       },
       "count": {
         "type": "integer",

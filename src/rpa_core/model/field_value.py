@@ -68,3 +68,25 @@ def serialized_text(value: Any) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False)
+
+
+def value_to_text(value: Any) -> str:
+    """把任意值摊成文本：**唯一口径**，引用混排与数据处理指令共用。
+
+    为什么必须只有一份：`{{清单}}` 混排进一句话、`text.join` 把一个列表拼成文本、
+    `json.stringify` 落盘前取文本——三处若各写一份，`None` 到底变成 `""` 还是
+    `"None"`、布尔是 `true` 还是 `True`，就会按命令不同而不同，用户看到的是
+    「同一份数据，不同指令拼出来不一样」。
+
+    取值口径：字符串原样；`None` → 空串（不是 `"None"`，那是 Python 的 repr 泄漏）；
+    布尔 → JSON 的 `true`/`false`；列表与字典 → JSON 文本（紧凑、不转义中文）。
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)

@@ -1,0 +1,122 @@
+{
+  "id": "list.remove",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "items",
+      "removeMode",
+      "varName"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "要操作的列表（可整格引用一个列表变量）"
+      },
+      "removeMode": {
+        "type": "string",
+        "enum": [
+          "index",
+          "elem"
+        ],
+        "default": "index",
+        "x-enum-labels": {
+          "index": "按位置删除",
+          "elem": "按内容删除"
+        },
+        "description": "删除方式（对标影刀「删除方式」）"
+      },
+      "index": {
+        "type": "integer",
+        "x-editor": "spin",
+        "description": "待删除的位置：0 表示第 1 项，-1 表示最后一项"
+      },
+      "elem": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ],
+        "x-editor": "memoedit",
+        "description": "待删除的内容：必须与列表里某一项完全一致"
+      },
+      "varName": {
+        "type": "string",
+        "pattern": "^[^\\W\\d]\\w*$",
+        "description": "把删除后的新列表写回这个变量（通常就是原变量名）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "从%items%删除%removeMode%",
+    "x-depends": {
+      "index": {
+        "removeMode": "index"
+      },
+      "elem": {
+        "removeMode": "elem"
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "varName",
+      "value",
+      "count"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string"
+      },
+      "value": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "结果列表",
+      "primary": true
+    },
+    "count": {
+      "label": "项数"
+    },
+    "varName": {
+      "label": "写入变量",
+      "hidden": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:list_remove"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true,
+  "x-var-write": {
+    "field": "varName"
+  }
+}

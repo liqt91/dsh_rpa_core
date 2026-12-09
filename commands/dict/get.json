@@ -1,0 +1,112 @@
+{
+  "id": "dict.get",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "dict",
+      "key",
+      "missing"
+    ],
+    "properties": {
+      "dict": {
+        "type": "object",
+        "x-editor": "value",
+        "description": "要操作的字典（可整格引用一个字典变量）"
+      },
+      "key": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox",
+        "description": "键名（按文本处理，区分大小写）"
+      },
+      "missing": {
+        "type": "string",
+        "enum": [
+          "raise_error",
+          "return_default_value"
+        ],
+        "default": "raise_error",
+        "x-enum-labels": {
+          "raise_error": "报错",
+          "return_default_value": "返回默认值"
+        },
+        "description": "键不存在时怎么办（对标影刀「键不存在时」）"
+      },
+      "defaultValue": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ],
+        "x-editor": "memoedit",
+        "description": "键不存在时要返回的默认值（选「返回默认值」时才用）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "取%dict%里%key%的值",
+    "x-depends": {
+      "defaultValue": {
+        "missing": "return_default_value"
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "value",
+      "found"
+    ],
+    "properties": {
+      "value": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ]
+      },
+      "found": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "取到的值",
+      "primary": true
+    },
+    "found": {
+      "label": "键是否存在"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:dict_get"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

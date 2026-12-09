@@ -98,6 +98,18 @@ UNSLICED_DECLARED: dict[str, str] = {
     "data.table.exportCsv": "同上",
     "data.table.getCell": "同上",
     "data.table.setCell": "同上",
+    # M131：这几条 handler 只「取值 → 组结果」，唯一的失败路径是入参守卫
+    # （`_require_list` / `_require_dict` / `_require_key`）抛的 `INVALID_INPUT`，
+    # 码写在守卫里而不在 handler 体里。把守卫复制进 8 个 handler 能骗过本门禁，
+    # 代价是同一条校验规则（含提示文案）散成 8 份——那才是真的会漂。
+    "dict.create": "码由入参守卫 _require_dict 给出，handler 体只组结果",
+    "dict.keys": "同上",
+    "dict.set": "同上",
+    "dict.values": "同上",
+    "list.create": "码由入参守卫 _require_list 给出，handler 体只组结果",
+    "list.dedupe": "同上",
+    "list.getByIdx": "同上（另含 _require_index）",
+    "list.length": "同上",
 }
 
 

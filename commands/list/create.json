@@ -1,0 +1,81 @@
+{
+  "id": "list.create",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "varName"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string",
+        "pattern": "^[^\\W\\d]\\w*$",
+        "description": "把新建的列表存到这个变量名"
+      },
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "初始内容（留空 = 空列表）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "新建列表%varName%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "varName",
+      "value",
+      "count"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string"
+      },
+      "value": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "结果列表",
+      "primary": true
+    },
+    "count": {
+      "label": "项数"
+    },
+    "varName": {
+      "label": "写入变量",
+      "hidden": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:list_create"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true,
+  "x-var-write": {
+    "field": "varName"
+  }
+}

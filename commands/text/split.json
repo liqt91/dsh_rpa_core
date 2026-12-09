@@ -1,0 +1,103 @@
+{
+  "id": "text.split",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "separator"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-editor": "memoedit",
+        "description": "要分割的文本"
+      },
+      "separator": {
+        "type": "string",
+        "enum": [
+          "space",
+          "tab",
+          "newline",
+          "custom"
+        ],
+        "default": "space",
+        "x-enum-labels": {
+          "space": "空格符",
+          "tab": "制表符",
+          "newline": "换行符",
+          "custom": "自定义分隔符"
+        },
+        "description": "按什么分割（对标影刀「分隔符类型」）"
+      },
+      "customSeparator": {
+        "type": "string",
+        "x-editor": "textbox",
+        "description": "自定义分隔符：可写 \\n / \\t 表示换行与制表；勾「正则表达式」时按正则解释"
+      },
+      "isRegex": {
+        "type": "boolean",
+        "default": false,
+        "description": "把分隔符当正则表达式（如 \\s+|[,，]）"
+      },
+      "removeEmpty": {
+        "type": "boolean",
+        "default": false,
+        "description": "丢弃分割出来的空白项（默认保留，空项是真实存在的第 N 项）"
+      }
+    },
+    "additionalProperties": false,
+    "x-depends": {
+      "customSeparator": {
+        "separator": "custom"
+      }
+    },
+    "x-comment": "用%separator%分割%text%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "items",
+      "count"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "items": {
+      "label": "分割结果",
+      "primary": true
+    },
+    "count": {
+      "label": "项数"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_split"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

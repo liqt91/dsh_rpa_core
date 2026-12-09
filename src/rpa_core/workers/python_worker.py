@@ -17,6 +17,7 @@ from rpa_core.model.command import (
     EffectRecord,
 )
 from rpa_core.model.errors import ErrorCode
+from rpa_core.model.field_value import value_to_text
 from rpa_core.workers import board_store as _board
 from rpa_core.workers import data_table as _table
 from rpa_core.workers.webpage import WebPage, session_tab_id
@@ -553,6 +554,471 @@ def _execute_board_update(invocation: CommandInvocation) -> CommandResult:
     )
 
 
+class _ValueInputError(ValueError):
+    """数据处理指令的入参不合型 / 取值越界。
+
+    错误码**由 raise 现场给出**，不在一个统一的捕获点里硬编码：`check_error_contract`
+    按「命令分支 / 注册表 handler 体里出现的 `ErrorCode.X`」切片，码写在捕获点会让这
+    23 条命令集体落进 `unsliced`（「不可静态证明」），从此不受错误契约检查——那正是
+    这个门禁要防的「静默出口」。写在 raise 现场，代价是重复一个常量，换来的是
+    每条命令的错误面都真的被查过。
+    """
+
+    def __init__(self, code: ErrorCode, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+_STANDARD_DELIMITERS = {"space": " ", "tab": "\t", "newline": "\n"}
+
+# 单行控件里按回车就是提交表单，所以「换行」只能写成 `\n`；这层还原不是语法糖，
+# 而是这个控件形态下唯一能表达换行的办法。
+_ESCAPE_SEQUENCES = {"\\n": "\n", "\\t": "\t", "\\r": "\r", "\\\\": "\\"}
+
+
+def _expand_escapes(text: str) -> str:
+    return re.sub(r"\\(?:[ntr]|\\)", lambda found: _ESCAPE_SEQUENCES[found.group(0)], text)
+
+
+def _require_text(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"{label}必须是文本")
+    return value
+
+
+def _text_split(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "文本内容")
+    mode = str(invocation.inputs.get("separator") or "space")
+    custom = invocation.inputs.get("customSeparator")
+    as_regex = bool(invocation.inputs.get("isRegex", False))
+    remove_empty = bool(invocation.inputs.get("removeEmpty", False))
+    if mode == "custom":
+        delimiter = _expand_escapes(str(custom or ""))
+        if not delimiter:
+            raise _ValueInputError(
+                ErrorCode.INVALID_INPUT, "分隔符选「自定义」时必须填分隔符内容"
+            )
+    elif mode in _STANDARD_DELIMITERS:
+        delimiter = _STANDARD_DELIMITERS[mode]
+    else:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的分隔符类型：{mode}")
+    if as_regex:
+        try:
+            parts = re.compile(delimiter).split(text)
+        except re.error as exc:
+            raise _ValueInputError(
+                ErrorCode.INVALID_INPUT, f"分隔符不是合法的正则表达式：{exc}"
+            ) from exc
+    else:
+        parts = text.split(delimiter)
+    if remove_empty:
+        parts = [item for item in parts if item.strip()]
+    return CommandResult.success(value=parts, outputs={"items": parts, "count": len(parts)})
+
+
+def _text_join(invocation: CommandInvocation) -> CommandResult:
+    items = invocation.inputs.get("items")
+    joiner_text = invocation.inputs.get("joiner")
+    if not isinstance(items, list):
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT, "待转换的列表必须是列表（可整格引用一个列表变量）"
+        )
+    joiner = _expand_escapes("" if joiner_text is None else str(joiner_text))
+    text = joiner.join(value_to_text(item) for item in items)
+    return CommandResult.success(value=text, outputs={"text": text})
+
+
+def _text_replace(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "内容源")
+    find = invocation.inputs.get("find")
+    replacement = invocation.inputs.get("replace")
+    as_regex = bool(invocation.inputs.get("isRegex", False))
+    ignore_case = bool(invocation.inputs.get("ignoreCase", False))
+    first_only = bool(invocation.inputs.get("firstOnly", False))
+    if not isinstance(find, str) or find == "":
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "被替换内容不能为空")
+    target = "" if replacement is None else str(replacement)
+    flags = re.IGNORECASE if ignore_case else 0
+    if as_regex:
+        try:
+            pattern = re.compile(find, flags)
+        except re.error as exc:
+            raise _ValueInputError(
+                ErrorCode.INVALID_INPUT, f"被替换内容不是合法的正则表达式：{exc}"
+            ) from exc
+    else:
+        pattern = re.compile(re.escape(find), flags)
+    replaced, count = pattern.subn(target, text, count=1 if first_only else 0)
+    return CommandResult.success(value=replaced, outputs={"text": replaced, "count": count})
+
+
+def _text_extract(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "文本内容")
+    pattern_text = invocation.inputs.get("pattern")
+    first_only = bool(invocation.inputs.get("firstOnly", False))
+    ignore_case = bool(invocation.inputs.get("ignoreCase", False))
+    if not isinstance(pattern_text, str) or pattern_text == "":
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "正则表达式不能为空")
+    try:
+        pattern = re.compile(pattern_text, re.IGNORECASE if ignore_case else 0)
+    except re.error as exc:
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT, f"正则表达式无效：{exc}"
+        ) from exc
+    # `findall` 在带分组时返回元组而不是整段匹配，用户看到的是被拆碎的片段；
+    # `finditer().group(0)` 才是「提取到的内容」这个语义。
+    matches = [found.group(0) for found in pattern.finditer(text)]
+    if first_only:
+        matches = matches[:1]
+    first = matches[0] if matches else ""
+    return CommandResult.success(
+        value=first,
+        outputs={"matches": matches, "value": first, "found": bool(matches), "count": len(matches)},
+    )
+
+
+def _text_trim(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "原始文本")
+    side = str(invocation.inputs.get("side") or "both")
+    if side == "left":
+        result = text.lstrip()
+    elif side == "right":
+        result = text.rstrip()
+    elif side == "both":
+        result = text.strip()
+    else:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的删除方式：{side}")
+    return CommandResult.success(value=result, outputs={"text": result})
+
+
+def _text_substring(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "文本内容")
+    start_mode = str(invocation.inputs.get("startMode") or "begin")
+    start_index = invocation.inputs.get("start")
+    start_text = invocation.inputs.get("startText")
+    include_start = bool(invocation.inputs.get("includeStart", True))
+    length_mode = str(invocation.inputs.get("lengthMode") or "end")
+    length = invocation.inputs.get("length")
+    if start_mode == "begin":
+        begin = 0
+    elif start_mode == "position":
+        begin = int(start_index or 0)
+        if begin < 0:
+            raise _ValueInputError(
+                ErrorCode.INVALID_INPUT, "起始位置不能是负数（0 表示第 1 个字符）"
+            )
+    elif start_mode == "text":
+        if not isinstance(start_text, str) or start_text == "":
+            raise _ValueInputError(ErrorCode.INVALID_INPUT, "起始文本不能为空")
+        found_at = text.find(start_text)
+        if found_at < 0:
+            return CommandResult.success(value="", outputs={"text": "", "found": False})
+        begin = found_at if include_start else found_at + len(start_text)
+    else:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的起始位置方式：{start_mode}")
+    if length_mode == "end":
+        end = len(text)
+    elif length_mode == "length":
+        count = int(length or 0)
+        if count < 0:
+            raise _ValueInputError(ErrorCode.INVALID_INPUT, "截取长度不能是负数")
+        end = begin + count
+    else:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的截取方式：{length_mode}")
+    # 越界按边界截取（与 Python 切片一致）：循环里拿长度不一的文本时，越界报错会让
+    # 流程半夜停在「第 7 条数据比第 6 条少两个字符」这种地方，而用户要的本来就是空串。
+    result = text[begin:end]
+    return CommandResult.success(value=result, outputs={"text": result, "found": True})
+
+
+def _require_list(value: Any, label: str = "列表") -> list:
+    if not isinstance(value, list):
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT, f"{label}必须是列表（可整格引用一个列表变量）"
+        )
+    return value
+
+
+def _require_index(value: Any, length: int, label: str = "项位置") -> int:
+    """位置可以是负数（-1 = 最后一项），越界**硬报错**——静默给 None 会让流程半夜写坏数据。"""
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"{label}必须是整数")
+    position = value if value >= 0 else length + value
+    if position < 0 or position >= length:
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT,
+            f"{label} {value} 超出范围（列表长度 {length}，负数从末尾数起）",
+        )
+    return position
+
+
+def _list_result(var_name: Any, items: list) -> CommandResult:
+    """列表类命令的统一出口：返回新列表 + 目标变量名（写回由 orchestrator 按声明完成）。"""
+    return CommandResult.success(
+        value=items,
+        outputs={"varName": "" if var_name is None else str(var_name), "value": items,
+                 "count": len(items)},
+    )
+
+
+def _list_create(invocation: CommandInvocation) -> CommandResult:
+    items = invocation.inputs.get("items")
+    var_name = invocation.inputs.get("varName")
+    if items is None:
+        items = []
+    return _list_result(var_name, _require_list(items))
+
+
+def _list_append(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    var_name = invocation.inputs.get("varName")
+    if "elem" not in invocation.inputs:
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT, "新增内容不能为空（要追加空值请显式填 null）"
+        )
+    # 函数式：返回**新**列表而不是原地改。原地改会让回放与分支看到「半改状态」——
+    # 同一个列表变量在两个分支里各 append 一次，谁先谁后决定结果，这是不可复现的根源。
+    return _list_result(var_name, [*items, invocation.inputs.get("elem")])
+
+
+def _list_set_by_idx(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    var_name = invocation.inputs.get("varName")
+    position = _require_index(invocation.inputs.get("index"), len(items))
+    if "elem" not in invocation.inputs:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "修改项不能为空（要设为空值请显式填 null）")
+    result = list(items)
+    result[position] = invocation.inputs.get("elem")
+    return _list_result(var_name, result)
+
+
+def _list_get_by_idx(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    position = _require_index(invocation.inputs.get("index"), len(items))
+    return CommandResult.success(value=items[position], outputs={"value": items[position]})
+
+
+def _list_remove(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    var_name = invocation.inputs.get("varName")
+    mode = str(invocation.inputs.get("removeMode") or "index")
+    result = list(items)
+    if mode == "index":
+        position = _require_index(invocation.inputs.get("index"), len(result))
+        del result[position]
+    elif mode == "elem":
+        if "elem" not in invocation.inputs:
+            raise _ValueInputError(ErrorCode.INVALID_INPUT, "按内容删除时必须填待删除的内容")
+        try:
+            position = result.index(invocation.inputs.get("elem"))
+        except ValueError as exc:
+            # 静默当成功是更坏的选择：用户的删除意图没实现，流程却继续往下跑完。
+            raise _ValueInputError(
+                ErrorCode.INVALID_INPUT, "列表里没有这一项（按内容删除要求内容完全一致）"
+            ) from exc
+        del result[position]
+    else:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的删除方式：{mode}")
+    return _list_result(var_name, result)
+
+
+def _list_length(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    return CommandResult.success(value=len(items), outputs={"length": len(items)})
+
+
+def _list_sort(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    var_name = invocation.inputs.get("varName")
+    order = str(invocation.inputs.get("order") or "ascend")
+    if order not in ("ascend", "descend"):
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的排序方式：{order}")
+    try:
+        result = sorted(items, reverse=order == "descend")
+    except TypeError as exc:
+        # 混类型的列表在 Python 里直接抛 TypeError（'<' not supported between str and int）。
+        # 这条消息是英文的，必须换成「用户看得懂 + 知道该改成什么」的说法，否则排查方向
+        # 会跑到「引擎坏了」而不是「这份数据里数字和文本混在一起」。
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT,
+            "列表里的项类型不一致（如数字与文本混在一起），无法排序；"
+            "请先统一类型再排，或改用「列表聚合成文本」自己拼接",
+        ) from exc
+    return _list_result(var_name, result)
+
+
+def _list_dedupe(invocation: CommandInvocation) -> CommandResult:
+    items = _require_list(invocation.inputs.get("items"))
+    var_name = invocation.inputs.get("varName")
+    # 保序去重，用 `==` 判重：字典/列表这类不可哈希的项在 `set` 里会直接抛 TypeError，
+    # 而「抓下来的每条数据是个对象」恰恰是最常见的场景。
+    result: list = []
+    for item in items:
+        if not any(item == seen for seen in result):
+            result.append(item)
+    return _list_result(var_name, result)
+
+
+def _require_dict(value: Any) -> dict:
+    if not isinstance(value, dict):
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT, "字典必须是字典（可整格引用一个字典变量）"
+        )
+    return value
+
+
+def _require_key(value: Any) -> str:
+    if not isinstance(value, str) or value == "":
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "键名不能为空（键名按文本处理）")
+    return value
+
+
+def _dict_result(var_name: Any, record: dict) -> CommandResult:
+    return CommandResult.success(
+        value=record,
+        outputs={"varName": "" if var_name is None else str(var_name), "value": record,
+                 "count": len(record)},
+    )
+
+
+def _dict_create(invocation: CommandInvocation) -> CommandResult:
+    entries = invocation.inputs.get("entries")
+    var_name = invocation.inputs.get("varName")
+    if entries is None:
+        entries = {}
+    # 浅拷贝：直接把调用方的字典塞进 outputs 会让「同一个对象」在变量与 outputs 之间共享，
+    # 后面某条命令原地改它（Py 表达式里很容易）就同时改了「结果」与「变量」两份记录。
+    return _dict_result(var_name, dict(_require_dict(entries)))
+
+
+def _dict_set(invocation: CommandInvocation) -> CommandResult:
+    record = _require_dict(invocation.inputs.get("dict"))
+    key = _require_key(invocation.inputs.get("key"))
+    var_name = invocation.inputs.get("varName")
+    result = dict(record)
+    result[key] = invocation.inputs.get("value")
+    return _dict_result(var_name, result)
+
+
+def _dict_get(invocation: CommandInvocation) -> CommandResult:
+    record = _require_dict(invocation.inputs.get("dict"))
+    key = _require_key(invocation.inputs.get("key"))
+    missing = str(invocation.inputs.get("missing") or "raise_error")
+    # 先校验档位再看键在不在：键存在就提前返回会让「未知档位」这种拼写错误永远不报，
+    # 等到流程真的走到缺键那天才炸（而且换了一条分支，排查方向全错）。
+    if missing not in ("raise_error", "return_default_value"):
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, f"未知的键不存在处理方式：{missing}")
+    if key in record:
+        found = record[key]
+        return CommandResult.success(value=found, outputs={"value": found, "found": True})
+    if missing == "return_default_value":
+        default = invocation.inputs.get("defaultValue")
+        return CommandResult.success(value=default, outputs={"value": default, "found": False})
+    # 键名要出现在消息里：只报「键不存在」等于让用户自己去翻字典有哪几个键。
+    raise _ValueInputError(
+        ErrorCode.INVALID_INPUT,
+        f"字典里没有键「{key}」（现有键：{'、'.join(sorted(record)) or '空'}）",
+    )
+
+
+def _dict_keys(invocation: CommandInvocation) -> CommandResult:
+    record = _require_dict(invocation.inputs.get("dict"))
+    keys = list(record.keys())
+    return CommandResult.success(value=keys, outputs={"items": keys, "count": len(keys)})
+
+
+def _dict_values(invocation: CommandInvocation) -> CommandResult:
+    record = _require_dict(invocation.inputs.get("dict"))
+    values = list(record.values())
+    return CommandResult.success(value=values, outputs={"items": values, "count": len(values)})
+
+
+def _dict_remove(invocation: CommandInvocation) -> CommandResult:
+    record = _require_dict(invocation.inputs.get("dict"))
+    key = _require_key(invocation.inputs.get("key"))
+    var_name = invocation.inputs.get("varName")
+    if key not in record:
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT,
+            f"字典里没有键「{key}」（现有键：{'、'.join(sorted(record)) or '空'}）",
+        )
+    result = dict(record)
+    del result[key]
+    return _dict_result(var_name, result)
+
+
+def _json_parse(invocation: CommandInvocation) -> CommandResult:
+    text = _require_text(invocation.inputs.get("text", ""), "要解析的文本")
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        # 位置必须进消息：一整段 JSON 里报「解析失败」等于让用户自己逐字符数。
+        raise _ValueInputError(
+            ErrorCode.INVALID_INPUT,
+            f"JSON 解析失败：第 {exc.lineno} 行第 {exc.colno} 列 — {exc.msg}",
+        ) from exc
+    return CommandResult.success(value=value, outputs={"value": value})
+
+
+def _json_stringify(invocation: CommandInvocation) -> CommandResult:
+    if "value" not in invocation.inputs:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "要转换的内容不能为空")
+    value = invocation.inputs.get("value")
+    indent = int(invocation.inputs.get("indent") or 0)
+    if indent < 0:
+        raise _ValueInputError(ErrorCode.INVALID_INPUT, "缩进不能是负数")
+    if indent:
+        text = json.dumps(value, ensure_ascii=False, indent=indent)
+    else:
+        # 紧凑档：分隔符去掉多余空格，落盘后按行 diff 才不会因为 ", " 与 "," 的差别整段红。
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return CommandResult.success(value=text, outputs={"text": text})
+
+
+# ★ 必须是**裸赋值**的字典字面量：`check_param_consumption` / `check_error_contract`
+#   靠 `ast.Assign` 认注册表，写成 `X: dict[str, Any] = {...}`（AnnAssign）会让两张门禁
+#   都看不见这 6 条——参数门禁把它们降级成「通用读取」（跨命令掩蔽），错误门禁直接判
+#   「找不到分派点」。实测就是这么红的。
+_VALUE_HANDLERS = {
+    "dict.create": _dict_create,
+    "dict.get": _dict_get,
+    "dict.keys": _dict_keys,
+    "dict.remove": _dict_remove,
+    "dict.set": _dict_set,
+    "dict.values": _dict_values,
+    "json.parse": _json_parse,
+    "json.stringify": _json_stringify,
+    "list.append": _list_append,
+    "list.create": _list_create,
+    "list.dedupe": _list_dedupe,
+    "list.getByIdx": _list_get_by_idx,
+    "list.length": _list_length,
+    "list.remove": _list_remove,
+    "list.setByIdx": _list_set_by_idx,
+    "list.sort": _list_sort,
+    "text.extract": _text_extract,
+    "text.join": _text_join,
+    "text.replace": _text_replace,
+    "text.split": _text_split,
+    "text.substring": _text_substring,
+    "text.trim": _text_trim,
+}
+
+
+def _execute_value_command(invocation: CommandInvocation) -> CommandResult:
+    """数据处理集统一入口：注册表分派，异常按 raise 现场给的错误码折成失败。"""
+    handler = _VALUE_HANDLERS.get(invocation.command_id)
+    if handler is None:
+        return CommandResult.failure(
+            ErrorCode.COMMAND_NOT_FOUND,
+            f"Unsupported data value command: {invocation.command_id}",
+        )
+    try:
+        return handler(invocation)
+    except _ValueInputError as exc:
+        return CommandResult.failure(exc.code, str(exc))
+
+
 def execute(invocation: CommandInvocation) -> CommandResult:
     if invocation.command_id == "board.append":
         return _execute_board_append(invocation)
@@ -560,6 +1026,8 @@ def execute(invocation: CommandInvocation) -> CommandResult:
         return _execute_board_update(invocation)
     if invocation.command_id.startswith("data.table."):
         return _execute_table_command(invocation)
+    if invocation.command_id in _VALUE_HANDLERS:
+        return _execute_value_command(invocation)
     if invocation.command_id == "python.evalExpression":
         # 内部通道（无 manifest）：供 orchestrator 在 worker 子进程内求值 x-python 表达式字段
         return _eval_expression(invocation)
@@ -604,6 +1072,29 @@ def execute(invocation: CommandInvocation) -> CommandResult:
         return CommandResult.success(
             value=text,
             outputs={"text": text, "path": str(output_path)},
+            effects=_read_effect(invocation, output_path),
+        )
+    if invocation.command_id == "data.readJson":
+        workspace, output_path = _resolve_output_path(invocation.inputs)
+        if not _within_workspace(workspace, output_path):
+            return CommandResult.failure(
+                ErrorCode.CAPABILITY_DENIED, "Path must stay inside workspace"
+            )
+        if not output_path.is_file():
+            return CommandResult.failure(
+                ErrorCode.INVALID_INPUT, f"File not found: {output_path}"
+            )
+        try:
+            value = json.loads(output_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return CommandResult.failure(
+                ErrorCode.INVALID_INPUT,
+                f"{output_path.name} 不是合法 JSON："
+                f"第 {exc.lineno} 行第 {exc.colno} 列 — {exc.msg}",
+            )
+        return CommandResult.success(
+            value=value,
+            outputs={"value": value, "path": str(output_path)},
             effects=_read_effect(invocation, output_path),
         )
     if invocation.command_id == "data.appendText":

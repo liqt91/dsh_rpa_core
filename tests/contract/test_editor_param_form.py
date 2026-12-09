@@ -492,6 +492,46 @@ def test_save_accepts_references_and_python_on_non_string_typed_fields(editor):
     assert field["valueText"] == '{"姓名": inputs.who}'
 
 
+def test_array_param_takes_a_variable_reference_not_only_a_json_literal(editor):
+    """M131 S0：`type: array` 的参数必须能整格引用一个列表变量。
+
+    这是「数据处理集」35 条指令的地基之一。数组参数在保存链上有一条专属的分叉：
+    非引用文本要被 `json.loads` 强转成 list（`_coerce`），引用文本则必须**原样落盘**，
+    否则用户写 `{{清单}}` 会得到「不是合法 JSON」。分叉的开关是字段的 `fx` 能力，
+    而能力只从 `x-editor` 派生 —— 所以这里同时钉住三件事：字段元数据有 fx、
+    引用保存成原样、非引用的坏值仍然被拒（负向：不能为了放行引用而放行一切）。
+    """
+    rel = _make_flow(
+        editor,
+        [
+            {"type": "action", "id": "limit1", "command": "data.limit",
+             "with": {"items": [1, 2, 3], "count": 2}},
+        ],
+        inputs={"清单": [1, 2, 3]},
+    )
+
+    field = next(
+        item for item in editor.node_detail(rel, "limit1")["fields"] if item["key"] == "items"
+    )
+    assert field["type"] == "array"
+    assert field["fx"] is True
+
+    saved = editor.save_node_params(
+        rel, "limit1", {"items": "{{inputs.清单}}", "count": "2"}
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+    assert _node(editor, rel)["with"]["items"] == "{{inputs.清单}}"
+
+    # 引用之外仍是 JSON 字面量口径：合法就转成 list，非法就拒（不能顺手把校验一起放开）
+    literal = editor.save_node_params(rel, "limit1", {"items": "[1, 2]", "count": "1"})
+    assert literal["ok"] is True, literal
+    assert _node(editor, rel)["with"]["items"] == [1, 2]
+
+    bad = editor.save_node_params(rel, "limit1", {"items": "不是 JSON", "count": "1"})
+    assert bad["ok"] is False and bad["code"] == "INVALID_VALUE"
+
+
 def test_foreach_items_accepts_unquoted_ref_and_exposes_fx(editor):
     """forEach.items 支持不带引号的 {{...}}，详情回显不包多余引号，且带变量入口。"""
     rel = _make_flow(

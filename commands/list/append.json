@@ -1,0 +1,96 @@
+{
+  "id": "list.append",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "items",
+      "elem",
+      "varName"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "要操作的列表（可整格引用一个列表变量）"
+      },
+      "elem": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ],
+        "x-editor": "memoedit",
+        "description": "新增内容：直接填的内容按文本写入；要写入数字 / 对象请引用变量（如 {{编号}}）或用右上角 Py 表达式"
+      },
+      "varName": {
+        "type": "string",
+        "pattern": "^[^\\W\\d]\\w*$",
+        "description": "把追加后的新列表写回这个变量（通常就是原变量名）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "往%items%末尾追加%elem%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "varName",
+      "value",
+      "count"
+    ],
+    "properties": {
+      "varName": {
+        "type": "string"
+      },
+      "value": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "结果列表",
+      "primary": true
+    },
+    "count": {
+      "label": "项数"
+    },
+    "varName": {
+      "label": "写入变量",
+      "hidden": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:list_append"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true,
+  "x-var-write": {
+    "field": "varName"
+  }
+}

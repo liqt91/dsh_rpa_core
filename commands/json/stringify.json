@@ -1,0 +1,74 @@
+{
+  "id": "json.stringify",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "value"
+    ],
+    "properties": {
+      "value": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ],
+        "x-editor": "value",
+        "description": "要转成文本的对象 / 列表（必须引用变量，如 {{结果}}）；直接填字面量会按「一个字符串」序列化，得到带引号的文本"
+      },
+      "indent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10,
+        "default": 0,
+        "x-editor": "spin",
+        "description": "缩进空格数：0 = 紧凑一行（写文件做 diff 时用 2）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "把%value%转成 JSON 文本"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "text": {
+      "label": "JSON 文本",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:json_stringify"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

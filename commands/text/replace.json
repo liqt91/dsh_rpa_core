@@ -1,0 +1,93 @@
+{
+  "id": "text.replace",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "find"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-editor": "memoedit",
+        "description": "内容源：要执行替换的文本"
+      },
+      "find": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox",
+        "description": "被替换的内容：勾「正则表达式」时按正则解释，替换内容里可用 \\1 引用分组"
+      },
+      "replace": {
+        "type": "string",
+        "x-editor": "textbox",
+        "default": "",
+        "description": "替换为：留空 = 删除被匹配到的内容"
+      },
+      "isRegex": {
+        "type": "boolean",
+        "default": false,
+        "description": "把被替换内容当正则表达式"
+      },
+      "ignoreCase": {
+        "type": "boolean",
+        "default": false,
+        "description": "忽略大小写"
+      },
+      "firstOnly": {
+        "type": "boolean",
+        "default": false,
+        "description": "只替换第一个匹配项（默认全部替换）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "把%text%里的%find%替换成%replace%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "count"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "text": {
+      "label": "替换结果",
+      "primary": true
+    },
+    "count": {
+      "label": "替换次数"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_replace"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

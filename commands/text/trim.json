@@ -1,0 +1,74 @@
+{
+  "id": "text.trim",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "side"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-editor": "memoedit",
+        "description": "原始文本"
+      },
+      "side": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "both"
+        ],
+        "default": "both",
+        "x-enum-labels": {
+          "left": "左端的空格",
+          "right": "右端的空格",
+          "both": "两端的空格"
+        },
+        "description": "删除哪一端的空白（空格 / 制表 / 换行都算）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "删除%text%的%side%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "text": {
+      "label": "处理后的文本",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_trim"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

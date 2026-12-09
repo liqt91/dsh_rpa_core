@@ -1,0 +1,83 @@
+{
+  "id": "data.readJson",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "query",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [
+    "workspace.filesystem"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "workspace",
+      "path"
+    ],
+    "properties": {
+      "workspace": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "x-editor": "textbox"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "读取 JSON 文件%path%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "value",
+      "path"
+    ],
+    "properties": {
+      "value": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ]
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "value": {
+      "label": "文件内容",
+      "primary": true
+    },
+    "path": {
+      "label": "文件路径"
+    }
+  },
+  "errors": [
+    "CAPABILITY_DENIED",
+    "INVALID_INPUT",
+    "SCRIPT_FAILED",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:read_json"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

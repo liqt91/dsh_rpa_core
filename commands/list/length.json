@@ -1,0 +1,58 @@
+{
+  "id": "list.length",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "要操作的列表（可整格引用一个列表变量）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "取%items%的长度"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "length"
+    ],
+    "properties": {
+      "length": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "length": {
+      "label": "列表长度",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:list_length"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

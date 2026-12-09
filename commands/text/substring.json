@@ -1,0 +1,131 @@
+{
+  "id": "text.substring",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "startMode",
+      "lengthMode"
+    ],
+    "properties": {
+      "text": {
+        "type": "string",
+        "x-editor": "memoedit",
+        "description": "文本内容"
+      },
+      "startMode": {
+        "type": "string",
+        "enum": [
+          "begin",
+          "position",
+          "text"
+        ],
+        "default": "begin",
+        "x-enum-labels": {
+          "begin": "从第一个字符开始",
+          "position": "从指定位置开始",
+          "text": "从指定文本开始"
+        },
+        "description": "从哪儿开始截"
+      },
+      "start": {
+        "type": "integer",
+        "minimum": 0,
+        "x-editor": "spin",
+        "description": "起始字符的位置：0 表示第 1 个字符"
+      },
+      "startText": {
+        "type": "string",
+        "x-editor": "textbox",
+        "description": "起始文本：从它第一次出现的位置开始截"
+      },
+      "includeStart": {
+        "type": "boolean",
+        "default": true,
+        "description": "结果里包含起始文本本身"
+      },
+      "lengthMode": {
+        "type": "string",
+        "enum": [
+          "end",
+          "length"
+        ],
+        "default": "end",
+        "x-enum-labels": {
+          "end": "截取到末尾",
+          "length": "截取指定长度"
+        },
+        "description": "截到哪儿为止"
+      },
+      "length": {
+        "type": "integer",
+        "minimum": 0,
+        "x-editor": "spin",
+        "description": "截取长度（字符数）"
+      }
+    },
+    "additionalProperties": false,
+    "x-depends": {
+      "start": {
+        "startMode": "position"
+      },
+      "startText": {
+        "startMode": "text"
+      },
+      "includeStart": {
+        "startMode": "text"
+      },
+      "length": {
+        "lengthMode": "length"
+      }
+    },
+    "x-comment": "从%text%截取一段"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "text",
+      "found"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "found": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "text": {
+      "label": "截取结果",
+      "primary": true
+    },
+    "found": {
+      "label": "是否找到起始文本"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:text_substring"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

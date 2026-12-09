@@ -1,0 +1,65 @@
+{
+  "id": "dict.values",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "dict"
+    ],
+    "properties": {
+      "dict": {
+        "type": "object",
+        "x-editor": "value",
+        "description": "要操作的字典（可整格引用一个字典变量）"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "取%dict%的值列表"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "items",
+      "count"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "items": {
+      "label": "值列表",
+      "primary": true
+    },
+    "count": {
+      "label": "值的数量"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:dict_values"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

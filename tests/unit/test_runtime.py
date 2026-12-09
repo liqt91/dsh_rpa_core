@@ -424,3 +424,98 @@ def test_orchestrator_accepts_chinese_variable_names(tmp_path):
     assert variables["测试变量"] == "你好"
     assert variables["普通结果"] == "你好"
     assert variables["混排结果"] == "值=你好"
+
+
+def test_object_values_survive_as_values_not_text(tmp_path):
+    """M131 S0：对象值（列表 / 字典）能当**值**在变量与参数之间往返，不被字符串化。
+
+    这是「数据处理集」35 条指令的地基：`text.join` 要拿真列表、`dict.set` 要拿真字典、
+    `json.stringify` 要拿真对象。地基若靠「转成 JSON 文本再各自解析」凑，就会出现
+    「`"1"` 与 `1`」「`["a"]` 与 `"a"`」这类安静的类型漂移（任务单 §风险第一条）。
+
+    本用例走**真实编排器 + 真子进程 worker**，一次性钉住四件事：
+
+    1. `x-var-write` 写进 variables 的列表/字典保持原类型（checkpoint 是落盘事实，不是内存）；
+    2. 没声明 `x-fx` 的 `type: array` 参数也能整串引用取值（`resolve` 口径保类型）；
+    3. 值真的以数组形状过了 input_schema 校验并抵达 worker（`count` 取自数组长度）；
+    4. 混排文本仍按 `ref_to_text` 摊成 JSON 文本——「变成文本」必须是因为用户写了混排，
+       不是因为管线见不得对象。
+    """
+    from pathlib import Path
+
+    from rpa_core.executors.python_worker import PythonWorkerExecutor
+
+    root = Path(__file__).resolve().parents[2]
+    catalog = load_catalog(root / "commands")
+    raw = {
+        "id": "object-value-model",
+        "name": "object-value-model",
+        "root": {
+            "type": "sequence",
+            "id": "root",
+            "children": [
+                {
+                    "type": "action",
+                    "id": "make-list",
+                    "command": "data.setVar",
+                    "with": {
+                        "varName": "清单",
+                        "varType": "array",
+                        "value": ["a", "b", {"k": 2}],
+                    },
+                },
+                {
+                    "type": "action",
+                    "id": "read-list",
+                    "command": "data.limit",
+                    "with": {"items": "{{清单}}", "count": 2},
+                },
+                {
+                    "type": "action",
+                    "id": "make-dict",
+                    "command": "data.setVar",
+                    "with": {"varName": "字典", "varType": "object", "value": {"k": [1, 2]}},
+                },
+                {
+                    "type": "action",
+                    "id": "read-dict",
+                    "command": "data.setVar",
+                    "with": {"varName": "直接引用", "varType": "object", "value": "{{字典}}"},
+                },
+                {
+                    "type": "action",
+                    "id": "mixed",
+                    "command": "data.setVar",
+                    "with": {"varName": "混排", "varType": "string", "value": "共{{清单}}"},
+                },
+            ],
+        },
+    }
+    plan = WorkflowCompiler(catalog).compile(Workflow.model_validate(raw), set())
+
+    async def run():
+        runner = Orchestrator(
+            catalog,
+            ExecutorRegistry({"python.worker": PythonWorkerExecutor()}),
+            tmp_path / "runs",
+        )
+        return await runner.run(plan)
+
+    result = asyncio.run(run())
+    assert result.status.value == "succeeded", result.error
+    run_dir = tmp_path / "runs" / result.run_id
+    checkpoint = json.loads((run_dir / "checkpoint.json").read_text(encoding="utf-8"))
+    variables = checkpoint["scopes"]["variables"]
+    assert variables["清单"] == ["a", "b", {"k": 2}]
+    assert variables["字典"] == {"k": [1, 2]}
+    assert variables["直接引用"] == {"k": [1, 2]}
+    # 混排是「用户要文本」的显式动作 ⇒ 按 ref_to_text 摊成 JSON，而不是被管线悄悄转掉
+    assert variables["混排"] == '共["a", "b", {"k": 2}]'
+
+    # 数组真的走到了 worker：limit 的 count 是切片后长度，值被切对才可能相等
+    steps = {}
+    for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)
+        if event.get("type") == "stepCompleted":
+            steps[event["node_id"]] = event["payload"]
+    assert steps["read-list"]["outputs"] == {"items": ["a", "b"], "count": 2}

@@ -85,14 +85,30 @@ ftp 12、image 4、workqueue 4、resourcesfile 4、xzip 2、base64 2、asset 1�
 | --- | --- | --- |
 | `process.start` / `process.kill` | process 7 条 | 打开程序、运行命令行、结束进程；桌面自动化的入口 |
 | `http.request` | web_service 10 条 | 方法/URL/请求头/请求体/超时/结果入变量；通知与 API 集成全靠它 |
-| 文本操作集 | text 12 条 | 分割/替换/截取/正则提取/去空白/大小写 |
-| 列表 + 字典操作集 | list 15 + dictionary 6 | 追加/插入/删除/取值/长度/排序；字典设值/取值/键集合 |
-| `json.parse` / `json.stringify` + `data.readJson` | json 2 条 | 现在只有 writeJson，读与解析是断的 |
+| 文本操作集 | text 12 条 | **已落地 6 条**（M131 S1）：分割/聚合/替换/正则提取/去空白/截取；大小写与补齐暂缓 |
+| 列表 + 字典操作集 | list 15 + dictionary 6 | **已落地 8 + 6 条**（M131 S2/S3）：创建/追加/按位读写/删除/长度/排序/去重；字典建/设/取/键/值/删 |
+| `json.parse` / `json.stringify` + `data.readJson` | json 2 条 | **已落地**（M131 S4）：解析（失败带行列号）/序列化（indent）/读文件，与 writeJson 闭环 |
 | 文件/目录操作集 | file 9 + dir 13 | 复制/移动/重命名/遍历文件夹/建目录 |
 | 剪贴板读/写 | clipboard 4 条 | 与输入模式、截图入剪贴板联动 |
 | Excel 最小闭环 | excel 44 条里的 6 条 | 打开/读区域/写单元格/追加行/另存/关闭；采集结果的主输出格式 |
 | 桌面鼠标键盘坐标级 5 条 | win32.move_mouse 等 | 元素抓不到时的兜底通道 |
 | **通用参数统一** | 影刀全指令通用 | 执行后延迟、等待元素存在铺满所有元素操作；锚点+部位+偏移作为一组共享参数 |
+
+### 数据处理集落地情况（M131，2026-12-09）
+
+共 **23 条**：`text.*` 6、`list.*` 8、`dict.*` 6、`json.parse` / `json.stringify`、
+`data.readJson`。参数级对齐按影刀的同名档位做，差异只有下面三条，都是**刻意的**：
+
+| 影刀 | 我们 | 为什么 |
+| --- | --- | --- |
+| 列表/字典指令**原地改**传入的对象 | 函数式：返回新列表/新字典 + `varName` 写回 | 原地改会让回放与分支看到「半改状态」，同一变量在两个分支各改一次就没法复现 |
+| 文本分割默认「过滤空白项」勾选 | `removeEmpty` 默认**不**过滤 | 空项是真实存在的第 N 项；静默丢会让「按序号取第 4 项」整体错位 |
+| `json.to_text` 等没有说明字面量口径 | 明确写「数字/对象请引用变量或切 Py」 | 任意类型参数的**字面量按文本写入**是既有值模型的口径（`data.setVar.value` 同源）；不写清楚就是安静的类型漂移 |
+
+尚未落地（按维护者「P2 先不做 / 先跑顺再补」）：`text.pad_text`、`change_case`、
+`text_to_number`、`number_to_text`、`get_text_length`、`append_text_in_newline`、
+`list.shuffle`、`reverse`、`extend`、`get_duplicate`、`remove_list`、`get_index`、
+`list.clear`、`list.append_or_insert` 的「指定位置」档（我们拆成 `append` + 无插入档）。
 
 ### P1：体验与覆盖
 

@@ -1,10 +1,16 @@
 # M131：数据处理集（文本 / 列表 / 字典 / JSON）
 
-Status: `planned`
+Status: `done`
 
 拍板：2026-12-09 维护者「p0、p1 评估要补哪些，p2 先不做」；任务清单序 4。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §5 P0；影刀本地目录
 （`text` 12 / `list` 15 / `dictionary` 6 / `json` 2 = 35 条）。
+
+落地：**23 条**（text 6 / list 8 / dict 6 / json 2 / data.readJson 1），指令总数 88 → 111。
+影刀 35 条里没做的按原计划暂缓，清单与理由写在
+`docs/yingdao-command-parity-2026-12-09.md` §5 的「数据处理集落地情况」（pad / changeCase /
+toNumber / numberToText / get_text_length / append_text_in_newline / shuffle / reverse /
+extend / intersection / difference / indexOf / 列表插入方式合并档）。
 
 ## 为什么这一片是 P0
 
@@ -33,7 +39,61 @@ Status: `planned`
 > 这一节是硬门槛：S1 之前先跑一个探针确认 1 与 2，结论写回本节。探针结论错了，
 > 后面 35 条指令会集体长在错的地基上。
 
-## 切片
+## 值模型结论（S0 实测，2026-12-09）
+
+三条都来自真跑，不是读代码推出来的；每条都有常驻用例，删掉那条用例就等于把结论退回传闻。
+
+1. **对象值能当值传，且不会被文本化**。变量里存 `[1, "a", {"k": 2}]`，`{{清单}}` 整串引用在
+   `resolve` / `resolve_mixed` 两个口径下都返回**原对象**；`_coerce_string_fields` 只收敛
+   `type == "string"` 的字段，所以 array/object 字段的值原样过 `input_schema` 校验、原样进
+   worker 子进程（JSON 往返不变形）、经 `x-var-write` 原样写回 variables。
+   用例：`tests/unit/test_runtime.py::test_object_values_survive_as_values_not_text`
+   （setVar 定义 → limit 读 `{{清单}}` → checkpoint 里比对；`items` 现在**没有** `x-fx`
+   也照样成立，这条顺带证明「array 参数不靠 x-fx 也能取值」）。
+2. **编辑器保存链另有一道门：`type: array` 的参数必须带 `x-editor`（取 `value`）才可能写引用**。
+   `save_node_params` 的 `is_expr` 分叉靠字段的 `x-fx` 能力，而能力只从 `x-editor` 派生
+   （`model/editor_caps.py`）；没有它，`{{清单}}` 会走进 `_coerce` 的 `json.loads` 并报
+   「不是合法 JSON」。所以本片所有 array/object 参数一律 `x-editor: value`，
+   `data.limit.items` 是第一个落点。用例：
+   `test_editor_param_form.py::test_array_param_takes_a_variable_reference_not_only_a_json_literal`
+   （同时钉住「引用原样落盘」与「非引用的坏值仍被拒」两个方向）。
+3. **对象值不进 Py 这条不额外开孔**（与任务单原议「若吃不下就先只支持 `{{var}}`」一致）：
+   新字段统一 `x-editor: value / memoedit`，Py 能力随控件派生，与 `board.append.row`、
+   `data.setVar.value` 同源。类型契约仍在分派前由 `input_schema` 校验，Py 返回形状不对会
+   明确 `INVALID_INPUT`，不存在静默漂移；真要禁止 Py 得先改 `EDITOR_CAPS`，那是另一片。
+
+## 切片（全部收口）
+
+- **S0 探针**：见上。`data.limit.items` 补 `x-editor: value`（此前该参数在编辑器里根本
+  没法引用变量——写 `{{清单}}` 会被 JSON 强转拒掉）。
+- **S1 文本 6 条**：`text.split` / `join` / `replace` / `extract` / `trim` / `substring`。
+  `separator` 枚举（空格/制表/换行/自定义）+ `isRegex` + `removeEmpty`；
+  自定义分隔符支持 `\n` `\t` 转义（单行控件没法敲换行）。
+- **S2 列表 8 条**：`create` / `append` / `setByIdx` / `getByIdx` / `length` / `remove` /
+  `sort` / `dedupe`。**函数式**：返回新列表 + `varName` 写回，不原地改（原地改会让回放与
+  分支看到半改状态）。位置 0 起、负数从末尾数、越界硬报错。
+- **S3 字典 6 条**：`create` / `set` / `get` / `keys` / `values` / `remove`。
+  `get` 的「键不存在时」两档（报错 / 默认值），**没有静默返空这一档**；报错消息带现有键名。
+- **S4 JSON 3 条**：`json.parse`（失败带行列号）、`json.stringify`（`indent=0` 紧凑档，
+  用 `separators` 去掉多余空格）、`data.readJson`（与 `readText` 同 workspace 约束 / UTF-8 /
+  `effect=read`）。
+
+## 验收证据
+
+- 四条矩阵真跑：text 39 + list 35 + dict 25 + json/readJson 38 变体全绿（真子进程）。
+- 静态闸门：`check_param_consumption` 109 条 0 缺口（28 条走注册表逐命令切片）、
+  `check_command_matrix` 111 条全表覆盖、`check_command_labels` 双向一致、
+  `check_error_contract` 97 checked / 14 unsliced（4 条 table + 8 条「码在入参守卫里」，
+  已逐条写进 `UNSLICED_DECLARED` 台账）、architecture / docs / host-boundary /
+  editor-workspace / rpc-wire / ledger / tasks / branch-scope 全绿。
+- 负向：S0 两刀（读侧能力 / 写侧强转）、S1 两刀（掏空过滤 + 塞未消费参数点名称红）、
+  S2~S4 四刀（去重 / 缺键报错 / 紧凑分隔符 / readJson 不解析），八刀实测红且逐字节还原。
+- 环境备注：本轮 `.venv/Lib/site-packages` 的 `.py` 被清空（只剩 `.pyd`/`dist-info`），
+  测试改走 `uv run --no-project --with ...`；用 HEAD 基线复核过，17 条环境/历史红与
+  本轮改动无关（OCR 缺 ddddocr、CLI 脚本未安装、XHS 副本、`_exprModes` 旧夹具、
+  `browser.waitFor` 桩缺 effect 证据）。
+
+## 原切片计划（已完成，保留供追溯）
 
 ### S0 值模型探针（半天量级）
 - 在 `tests/unit/` 里写一条最小用例：变量存 `[1, "a", {"k": 2}]`，命令读 `{{list}}`
@@ -83,3 +143,14 @@ Status: `planned`
 - **列表原地修改 vs 返回新值**：本仓的值模型是函数式返回，`append` 类指令应当
   「返回新列表并写回变量」，而不是原地改（否则回放/分支会看到半改状态）。
   `x-var-write` 的口径要在 S2 定死并写进 manifest 说明。
+
+### 实测后回填
+
+- 类型漂移的第一现场**不在运行期，在编辑器保存链**：`type: array` 参数没 `x-editor` 时，
+  用户写 `{{清单}}` 直接被 `json.loads` 拒掉（「不是合法 JSON」），连跑都跑不到。
+  所以「参数能引用变量」这件事必须由字段声明证明，不能让用户猜。
+- `elem` / `value` 这类「任意类型」参数的**字面量一律按文本写入**（继承 `data.setVar.value`
+  的口径）：这是值模型里唯一还带点「猜」的地方，已在 manifest 的 description 里写明
+  「数字/对象请引用变量或切 Py」。要根治得给编辑器加类型化字面量控件，登记 `BACKLOG.md`。
+- 排序混类型的报错要换成中文并说清「先统一类型」——Python 的 `TypeError` 原文会把
+  排查方向带到「引擎坏了」。

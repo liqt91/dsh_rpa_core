@@ -2,6 +2,7 @@ import json
 import re
 from typing import Any
 
+from rpa_core.model.field_value import value_to_text
 from rpa_core.model.references import (
     METHOD_REFERENCE_RE,
     REFERENCE_RE,
@@ -115,16 +116,14 @@ def resolve(value: Any, scopes: dict[str, Any]) -> Any:
 
 
 def ref_to_text(found: Any) -> str:
-    """把引用取到的值摊成文本（混排拼接与 string 字段收敛共用一份口径）。"""
-    if isinstance(found, str):
-        return found
-    if isinstance(found, (dict, list)):
-        return json.dumps(found, ensure_ascii=False)
-    if found is None:
-        return ""
-    if isinstance(found, bool):
-        return "true" if found else "false"
-    return str(found)
+    """引用取到的值摊成文本（混排拼接与 string 字段收敛共用一份口径）。
+
+    实现已搬到 ``model/field_value.value_to_text``：数据处理指令（`text.join`、
+    `json.stringify`）也在 worker 子进程里跑，它们与混排必须同一口径，而 worker
+    不能反向 import runtime（包初始化会把编排器拖进来）。这里保留名字是为了让
+    既有调用点与 `__all__` 不变——**不是**第二份实现。
+    """
+    return value_to_text(found)
 
 
 def resolve_mixed(value: Any, scopes: dict[str, Any]) -> Any:
