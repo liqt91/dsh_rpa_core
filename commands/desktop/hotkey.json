@@ -115,6 +115,7 @@
     "additionalProperties": false
   },
   "errors": [
+    "INVALID_INPUT",
     "SESSION_NOT_FOUND",
     "TIMEOUT",
     "CANCELLED",

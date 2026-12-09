@@ -135,6 +135,7 @@
     }
   },
   "errors": [
+    "INVALID_INPUT",
     "SESSION_NOT_FOUND",
     "SESSION_LOST",
     "EXECUTOR_FAILED"

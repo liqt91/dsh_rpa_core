@@ -133,6 +133,7 @@
     }
   },
   "errors": [
+    "INVALID_INPUT",
     "ELEMENT_NOT_FOUND",
     "ANCHOR_NOT_FOUND",
     "SESSION_NOT_FOUND",
