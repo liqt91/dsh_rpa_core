@@ -771,6 +771,11 @@
       "id": "data-processing-dict-json",
       "title": "M131 S3+S4：字典六条（缺键两档、无静默返空）+ json.parse/stringify + data.readJson（失败带行列号），63 变体真跑",
       "passes": true
+    },
+    {
+      "id": "harness-env-and-ledger-repair",
+      "title": "工程修复：.venv 低完整性致 rc=5 的真因 + 7 条陈旧判据与数据（M128 误改、_exprModes、硬编码 30、替身缺 effect）",
+      "passes": true
     }
   ]
 }

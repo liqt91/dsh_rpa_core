@@ -1,9 +1,11 @@
 # M128：desktop 双后端合并成单指令面
 
-Status: `planned`
+Status: `done`
 
 进度：S1 / S2 / S3 / S4 均已完成（2026-12-09），里程碑整体收口。
-（全仓只允许一个 active 任务单，M52 仍占用；本片完成事实以本节记录为准。）
+（收口时把 Status 从 `planned` 补成 `done`：当初停在 planned 是怕占掉 M52 的唯一 active 位，
+但 `done` 本来就不占位。不补的代价是任务单与 `BACKLOG.md` 排期表、`PROGRESS.md` 三处对不上，
+读者会以为这条还没开工。）
 
 拍板：2026-12-09 维护者「desktop 的 uia/win32 合并吧，对标影刀」。
 依据：`docs/yingdao-command-parity-2026-12-09.md` §2-①——影刀桌面只有**一套** `win32.*`

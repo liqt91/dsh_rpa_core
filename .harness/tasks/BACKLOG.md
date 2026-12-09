@@ -5,6 +5,15 @@
 
 ## 当前任务
 
+- [ ] **任意类型参数缺「类型化字面量」控件**（`planned`，2026-12-09，M131 实测回填）——
+  `list.create.items` / `list.append.elem` / `dict.set.value` / `data.setVar.value` 这类
+  `type: [string, number, boolean, object, array]` 的字段，用户在格子里手打 `[1,2]` 或
+  `{"a":1}` 得到的是**字符串**（沿用 `data.setVar.value` 的「字面量按文本」口径），不是对象。
+  能绕：先存变量再引用变量，或切 Py。跟影刀「填什么是什么」有差距。
+  出路：编辑器给这类字段加**类型分档**（文本/数字/布尔/对象/数组），对象/数组档吃 JSON 文本并
+  `json.loads`；同时保证对象档下 `{{清单}}` 不再被当「非法 JSON」拒（`x-editor: value` 已解决
+  另一半，见 M131 S0 结论）。要动保存链 `save_node_params` 与 `param_form` 的档位判断，需单独设计 + 判据。
+
 - [x] **引用形态：`steps.<id>.outputs.*` 已全清零，`inputs.*` / `loop.*` 无法简写**（`done`，2026-12-07）——
   实测全仓 43 个流程 JSON 共 184 处 `${}`，只有 `steps.<id>.outputs.<键>` 这一类**能**收敛：
   它是「节点 id + 输出键」的自动路径，长度与用户无关。维护者拍板「全部起别名，统一成短名」，
@@ -2004,10 +2013,10 @@
 
 | 序 | 里程碑 | 内容 | 状态 |
 | --- | --- | --- | --- |
-| 1 | M128 | desktop 双后端合并成单指令面 | 任务单已建（planned） |
-| 2 | M129 | 窗口免会话直取（会话为主 + 可选直取），依赖 M128 | 任务单已建（planned） |
-| 3 | M130 | 系统与网络地基：process.start/kill、http.request、clipboard 读写 | 待建任务单 |
-| 4 | M131 | 数据处理集：text 操作、list/dictionary 操作、json.parse/stringify + data.readJson | 任务单已建（planned），S0 值模型探针打头 |
+| 1 | M128 | desktop 双后端合并成单指令面 | **已收口**（S1-S4，见 `M128-desktop-backend-merge.md`） |
+| 2 | M129 | 窗口免会话直取（会话为主 + 可选直取），依赖 M128 | **已收口**（S1-S3，见 `M129-window-direct-targeting.md`） |
+| 3 | M130 | 系统与网络地基：process.start/kill、http.request、clipboard 读写 | **已收口**（S1-S3；无独立任务单，证据见 `PROGRESS.md` 三条 + 本文「M130 尾巴」） |
+| 4 | M131 | 数据处理集：text 操作、list/dictionary 操作、json.parse/stringify + data.readJson | **已收口**（S0-S4，见 `M131-data-processing.md`） |
 | 5 | M132 | 文件与目录：复制/移动/重命名/遍历/建目录 | 待建任务单 |
 | 6 | M133 | Excel 最小闭环 6 条（打开/读区域/写单元格/追加行/另存/关闭，输出接 data.table） | 待建任务单 |
 | 7 | M134 | 桌面坐标级鼠标键盘 5 条（移动/点击/滚轮/键盘输入/取位置） | 待建任务单 |

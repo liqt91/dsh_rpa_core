@@ -19,6 +19,13 @@
 | 下一个 `next_milestone` | M51 selector-supply-expansion |
 | 最近收口 `completed_milestone` | M47.12 browser-shot-viewport-offset-from-window |
 
+> **导航提示（2026-12-09）**：上表的 `active_*` 仍指 M52 selector-advisor——这是 M60 起沿用的
+> 「插入推进不占 active 位」先例（见 `PROGRESS.md` 2026-10-13 那条），**是否归位待维护者拍板**，
+> 别当成「现在在干选择器」。
+> 近期实际在推的是**指令对标线**：M128（desktop 双后端合并）→ M129（窗口免会话直取）→
+> M130（系统与网络地基）→ M131（数据处理集）均已收口，下一步 **M132 文件与目录**；
+> 顺序与状态见 `.harness/tasks/BACKLOG.md` 的「任务清单（2026-12-09 排定）」。
+
 ## 二、开工读法
 
 1. **要「现在在做什么 / 下一步」** → 读完 §一 就到此为止。

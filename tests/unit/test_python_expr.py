@@ -15,7 +15,7 @@ from rpa_core.catalog import load_catalog
 from rpa_core.compiler import WorkflowCompiler
 from rpa_core.executors import ExecutorRegistry
 from rpa_core.executors.python_worker import PythonWorkerExecutor
-from rpa_core.model.command import CommandInvocation
+from rpa_core.model.command import CommandInvocation, EffectKind, EffectRecord
 from rpa_core.model.workflow import Workflow
 from rpa_core.runtime import Orchestrator
 from rpa_core.workers.python_worker import _eval_expression
@@ -237,11 +237,26 @@ def test_spin_python_expression_produces_integer(tmp_path):
     )
 
     class BrowserStub:
+        """`browser.waitFor` 的 effect 是 read，不是 pure：非纯命令必须回传效果证据，
+        否则编排器判 `INVALID_OUTPUT`（「returned no effect evidence」）。
+
+        这条契约比本用例晚落地，替身一直没跟上——红的是替身，不是 Py 求值。
+        """
+
         async def execute(self, invocation, cancellation):
             from rpa_core.model.command import CommandResult
 
             assert invocation.inputs["timeoutMs"] == 1250
-            return CommandResult.success(outputs={"found": True})
+            # `browser.waitFor` 的 output_schema 是空对象（additionalProperties: false，
+            # 原来那个 `found` / `matchedCount` 都被删了），替身不能自带输出键。
+            return CommandResult.success(
+                outputs={},
+                effects=[
+                    EffectRecord.committed(
+                        invocation, kind=EffectKind.READ, resource="browser.session:waitFor"
+                    )
+                ],
+            )
 
     result = asyncio.run(Orchestrator(
         load_catalog(COMMANDS),

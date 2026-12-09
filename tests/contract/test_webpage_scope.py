@@ -163,7 +163,14 @@ def test_browser_session_field_is_enum_source_not_fx() -> None:
             offenders.append(f"{cid}: 还挂着 x-fx（下拉与 fx 是两个入口）")
     # 非空下限：字段读不到（manifest 结构改了、键名换了）时下面的循环一条都不跑，
     # 那时「没有 offenders」等于什么都没验——这正是最容易出现的假绿灯。
-    assert checked >= 30, f"只检查到 {checked} 个 browser sessionId 字段，判据可能空转"
+    #
+    # 下限跟着命令面现算，不写死数字：M128 把 desktop 的 uia/win32 两份 manifest
+    # 合并成统一面后，桌面命令从 32 掉到 19，写死的 30 当场失真（判据过期，不是代码坏，
+    # 但一样得修）。这里的两条例外是不消费会话的：navigate 产出会话、closeBrowser 关掉就没了。
+    browser_ids = [cid for cid in _catalog() if cid.startswith("browser.")]
+    assert checked >= len(browser_ids) * 0.75, (
+        f"只检查到 {checked} 个 browser sessionId 字段（命令面 {len(browser_ids)}），判据可能空转"
+    )
     assert not offenders, "浏览器 sessionId 的入口声明不对：\n" + "\n".join(offenders)
 
 
@@ -181,7 +188,15 @@ def test_desktop_session_field_stays_fx() -> None:
         checked += 1
         if field.get("x-enum-source") == SOURCE:
             offenders.append(cid)
-    assert checked >= 30, f"只检查到 {checked} 个 desktop sessionId 字段，判据可能空转"
+    # 同上的现算下限（不写死 30，理由见上一条）。桌面命令面 20 条里 17 条接会话，
+    # 三条例外都不是「漏读」：attachWindow / getWindowList 只在 output_schema 声明
+    # sessionId（产出会话），desktop.imageLocate 是纯屏幕图像定位、不需要窗口会话。
+    # 取 3/4 作哨兵而不是等值：键名或 schema 结构漂移会让 checked 掉到 0 立刻红，
+    # 而命令面正常增删自动跟随。
+    desktop_ids = [cid for cid in _catalog() if cid.startswith("desktop")]
+    assert checked >= len(desktop_ids) * 0.75, (
+        f"只检查到 {checked} 个 desktop sessionId 字段（命令面 {len(desktop_ids)}），判据可能空转"
+    )
     assert not offenders, (
         f"桌面命令的 sessionId 声明成了网页对象源：{offenders}（窗口实例不能塞进网页下拉）"
     )

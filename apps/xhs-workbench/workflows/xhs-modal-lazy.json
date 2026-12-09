@@ -473,8 +473,7 @@
             "type": "action",
             "id": "markBatch",
             "command": "data.setVar",
-            "with": {"varName": "batchCount", "varType": "number", "value": "steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed"},
-            "_exprModes": {"value": "python"}
+            "with": {"varName": "batchCount", "varType": "number", "value": "{{py: steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed}}"}
           },
           {
             "type": "action",
@@ -483,9 +482,8 @@
             "with": {
               "varName": "hasFreshPosts",
               "varType": "boolean",
-              "value": "steps.listPosts.outputs.result.fresh > 0"
-            },
-            "_exprModes": {"value": "python"}
+              "value": "{{py: steps.listPosts.outputs.result.fresh > 0}}"
+            }
           },
           {
             "type": "if",
@@ -542,9 +540,8 @@
                 "with": {
                   "varName": "staleBatches",
                   "varType": "number",
-                  "value": "staleBatches + 1 if steps.probeBatch.outputs.result.fresh == 0 else 0"
-                },
-                "_exprModes": {"value": "python"}
+                  "value": "{{py: staleBatches + 1 if steps.probeBatch.outputs.result.fresh == 0 else 0}}"
+                }
               },
               {
                 "type": "if",

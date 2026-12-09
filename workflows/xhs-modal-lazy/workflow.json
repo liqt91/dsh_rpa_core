@@ -19,7 +19,7 @@
         "id": "openHome",
         "command": "browser.navigate",
         "with": {
-          "browserType": "msedge",
+          "browserType": "{{inputs.browserType}}",
           "url": "https://www.xiaohongshu.com/explore",
           "action": "goto",
           "timeoutMs": 20000
@@ -522,10 +522,7 @@
             "with": {
               "varName": "batchCount",
               "varType": "number",
-              "value": "steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed"
-            },
-            "_exprModes": {
-              "value": "python"
+              "value": "{{py: steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed}}"
             }
           },
           {
@@ -535,10 +532,7 @@
             "with": {
               "varName": "hasFreshPosts",
               "varType": "boolean",
-              "value": "steps.listPosts.outputs.result.fresh > 0"
-            },
-            "_exprModes": {
-              "value": "python"
+              "value": "{{py: steps.listPosts.outputs.result.fresh > 0}}"
             }
           },
           {
@@ -602,10 +596,7 @@
                 "with": {
                   "varName": "staleBatches",
                   "varType": "number",
-                  "value": "staleBatches + 1 if steps.probeBatch.outputs.result.fresh == 0 else 0"
-                },
-                "_exprModes": {
-                  "value": "python"
+                  "value": "{{py: staleBatches + 1 if steps.probeBatch.outputs.result.fresh == 0 else 0}}"
                 }
               },
               {
