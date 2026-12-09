@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "id": "windows-desktop-direct-target",
+  "name": "Windows desktop direct window targeting (M129)",
+  "inputs": {
+    "title": "无标题 - 记事本",
+    "countButtonText": "Click"
+  },
+  "root": {
+    "type": "sequence",
+    "id": "root",
+    "children": [
+      {
+        "type": "action",
+        "id": "readTitle",
+        "command": "desktop.getWindowTitle",
+        "with": {
+          "title": "{{inputs.title}}",
+          "matchMode": "exact",
+          "backend": "auto"
+        }
+      },
+      {
+        "type": "action",
+        "id": "activateDirect",
+        "command": "desktop.activateWindow",
+        "with": {
+          "title": "{{inputs.title}}",
+          "matchMode": "exact"
+        }
+      },
+      {
+        "type": "action",
+        "id": "findCount",
+        "command": "desktop.findElement",
+        "with": {
+          "title": "{{inputs.title}}",
+          "locator": {
+            "title": "{{inputs.countButtonText}}",
+            "controlType": "Button"
+          }
+        }
+      },
+      {
+        "type": "action",
+        "id": "clickCount",
+        "command": "desktop.click",
+        "with": {
+          "title": "{{inputs.title}}",
+          "elementId": "{{steps.findCount.outputs.elementId}}"
+        }
+      }
+    ]
+  }
+}

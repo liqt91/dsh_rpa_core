@@ -393,6 +393,30 @@ def test_groups_come_from_manifest_and_auto_group_absorbs_the_rest(editor):
     assert "其他" not in grouped, "有字段没被任何组认领"
 
 
+def test_desktop_direct_target_group_reaches_the_param_form(editor):
+    """M129 S3：manifest 的「目标窗口」分组必须走到真实参数表单。
+
+    只测 manifest 的 `x-param-groups` 会假绿——那证明不了 RPC 把 group 送到了 UI。
+    这里走真 `node_detail`（与字段标签用例同一条路），断言组内字段逐项到齐、
+    sessionId 仍留在常规组（两种目标来源并存由 S1 的执行层硬拒，UI 只做呈现）。
+    """
+    rel = _make_flow(
+        editor,
+        [{"type": "action", "id": "click1", "command": "desktop.click",
+          "with": {"elementId": "e1", "title": "Notepad"}}],
+    )
+    detail = editor.node_detail(rel, "click1")
+    grouped: dict[str, set[str]] = {}
+    for field in detail["fields"]:
+        grouped.setdefault(field["group"], set()).add(field["key"])
+    direct = "目标窗口（免会话直取）"
+    assert direct in grouped, f"目标窗口分组没到 UI：{sorted(grouped)}"
+    assert grouped[direct] == {
+        "title", "className", "classNameRe", "processId", "matchMode", "handle", "backend",
+    }
+    assert "sessionId" in grouped["常规"], "会话字段被错误并进直取组"
+
+
 def test_depends_marks_the_cdp_only_fields(editor):
     """`x-depends` 必须到描述符里，且**只标**说明里真的写了「仅某模式生效」的字段。
 

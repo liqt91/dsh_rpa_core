@@ -2016,3 +2016,11 @@
 P1（P0 之后再评开工）：M136 网页闭环（切换标签页/iframe/循环相似元素/关联元素）、
 M137 窗口与流程（等待窗口/IF 窗口存在/退出流程/子流程）、M138 输入与对话框参数组 + 抓取翻页套件。
 P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
+
+## M129 尾巴（2026-12-09）
+
+- 桌面 `sessionId` 仍是普通文本字段，没有网页那样 `enumSource: webpages` 的会话下拉。
+  要做真「会话下拉」需新增 `rpa.listDesktopSessions` RPC（按流程节点可见范围列会话）
+  + 前端 enumSource 通道 + 判据；本轮按任务单「UI 只做呈现」不扩范围。
+- 直取样例 `examples/windows-desktop/workflow-direct-target.json` 只过 `cli validate`，
+  元素定位语义未在靶机实跑；起靶机时补一轮 E2E（不在默认门禁内）。

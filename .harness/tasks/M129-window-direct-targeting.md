@@ -67,9 +67,18 @@ Status: `planned`
 - **口径修正**：`classNameRe: '.*'` 与 `handle` 同给时 Win32 走 handle 直连分支，
   其余筛选被忽略——变体只证「字段被消费 + 不误触发」，不据此宣称组合匹配语义。
 
-### S3 编辑器「目标窗口」分组
-参数面板加分组：会话下拉 / 直取表单二选一（互斥由 S1 的校验兜底，UI 只做呈现）。
-验收：选直取时不显示会话下拉为必填；保存后的 workflow.json 里两种形态各落一份样例。
+### S3 编辑器「目标窗口」分组 ✅ 已完成（2026-12-09）
+- **落地**：S2 的 `x-param-groups` 已由编辑器既有分组机制自动渲染成 Tab（无需改 main.js）；
+  `depends` 机制只表达「等于某值才生效」，不适合「非空即互斥」，故不强套置灰——
+  互斥由 S1 执行层硬拒兜底，UI 只做分组呈现（与任务单一致）。
+- **判据**：新增 `test_desktop_direct_target_group_reaches_the_param_form` 走真 `node_detail`，
+  断言「目标窗口（免会话直取）」组内 7 字段逐项到齐、`sessionId` 仍在常规组。
+  一份样例编译通过即算形态可落盘；负向（分组标签漂移）实测红并还原。
+- **落地文件**：`examples/windows-desktop/workflow-direct-target.json`（直取形态）与
+  现有 `workflow.json`（会话形态）并列；README 说明两形态不能同时给。
+- **未做（已登记）**：桌面 sessionId 没有 `enumSource` 下拉（不像网页有 `rpa.listWebpages`），
+  要真正做「会话下拉」需新增 `rpa.listDesktopSessions` RPC + 前端枚举通道，另立任务。
+  样例直取流程通过 `cli validate`，**未真机跑过**——元素定位语义待靶机验证。
 
 ## 风险
 
