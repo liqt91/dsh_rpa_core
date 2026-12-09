@@ -2007,7 +2007,7 @@
 | 1 | M128 | desktop 双后端合并成单指令面 | 任务单已建（planned） |
 | 2 | M129 | 窗口免会话直取（会话为主 + 可选直取），依赖 M128 | 任务单已建（planned） |
 | 3 | M130 | 系统与网络地基：process.start/kill、http.request、clipboard 读写 | 待建任务单 |
-| 4 | M131 | 数据处理集：text 操作、list/dictionary 操作、json.parse/stringify + data.readJson | 待建任务单 |
+| 4 | M131 | 数据处理集：text 操作、list/dictionary 操作、json.parse/stringify + data.readJson | 任务单已建（planned），S0 值模型探针打头 |
 | 5 | M132 | 文件与目录：复制/移动/重命名/遍历/建目录 | 待建任务单 |
 | 6 | M133 | Excel 最小闭环 6 条（打开/读区域/写单元格/追加行/另存/关闭，输出接 data.table） | 待建任务单 |
 | 7 | M134 | 桌面坐标级鼠标键盘 5 条（移动/点击/滚轮/键盘输入/取位置） | 待建任务单 |
