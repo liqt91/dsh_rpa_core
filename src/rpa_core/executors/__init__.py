@@ -8,6 +8,7 @@ from .desktop_image import DesktopImageExecutor
 from .ocr import OcrExecutor
 from .python_worker import PythonWorkerExecutor
 from .registry import ExecutorRegistry
+from .system import SystemExecutor
 
 __all__ = [
     "AutoDesktopExecutor",
@@ -18,6 +19,7 @@ __all__ = [
     "OcrExecutor",
     "PlaywrightExecutor",
     "PythonWorkerExecutor",
+    "SystemExecutor",
 ]
 
 # Win32DesktopExecutor仅在Windows上可用

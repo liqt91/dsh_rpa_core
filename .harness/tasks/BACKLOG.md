@@ -2024,3 +2024,8 @@ P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
   + 前端 enumSource 通道 + 判据；本轮按任务单「UI 只做呈现」不扩范围。
 - 直取样例 `examples/windows-desktop/workflow-direct-target.json` 只过 `cli validate`，
   元素定位语义未在靶机实跑；起靶机时补一轮 E2E（不在默认门禁内）。
+
+## M130 尾巴（2026-12-09）
+
+- `system.terminateProcess` 目前只支持按 PID。按名称终止需要先枚举进程（无 psutil 依赖），
+  且必须精确匹配 + 多匹配硬报错，防止误杀；另立切片，不与应用层进程管理混在一起。

@@ -736,6 +736,11 @@
       "id": "window-direct-targeting-s3",
       "title": "M129 S3：目标窗口分组经真 RPC 到参数表单，会话/直取两种流程样例并列，桌面会话下拉 RPC 缺口登记",
       "passes": true
+    },
+    {
+      "id": "system-network-foundation-s1",
+      "title": "M130 S1：启动程序/运行命令/按 PID 终止进程三条系统指令，修 Windows 命令行切分 bug，进程面守卫与风险枚举判据齐备",
+      "passes": true
     }
   ]
 }

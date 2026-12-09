@@ -94,6 +94,8 @@ EXECUTOR_FILES = {
         "src/rpa_core/capture/image_verification.py",
     ),
     "python.worker": ("src/rpa_core/workers/python_worker.py",),
+    # M130 S1：系统进程指令（起程序 / 运行命令），实现在专用执行器。
+    "system": ("src/rpa_core/executors/system.py",),
     # M60 OCR：实现在 worker 子进程（`ocr_worker.handle` 里按 `command_id == "<id>"` 显式分派），
     # 执行器只负责子进程生命周期，故两处都登记。
     "ocr.ddddocr": (

@@ -1,0 +1,86 @@
+{
+  "id": "system.runCommand",
+  "version": "1.0.0",
+  "executor": "system",
+  "kind": "action",
+  "risk": "process-start",
+  "capabilities": [],
+  "resources": [
+    "system.process"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "command"
+    ],
+    "properties": {
+      "command": {
+        "type": "string",
+        "minLength": 1,
+        "description": "可执行文件 + 参数（按 shell 词法切分，不进 shell 解释；管道/重定向不可用）",
+        "x-editor": "textbox"
+      },
+      "workingDirectory": {
+        "type": "string",
+        "description": "工作目录（可选，必须已存在）",
+        "x-editor": "textbox"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "等待进程退出的最长毫秒；超时报 TIMEOUT，不杀进程",
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "运行命令：command"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "processId",
+      "exitCode",
+      "stderr"
+    ],
+    "properties": {
+      "processId": {
+        "type": "integer"
+      },
+      "exitCode": {
+        "type": "integer"
+      },
+      "stderr": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "processId": {
+      "label": "进程 ID"
+    },
+    "exitCode": {
+      "label": "退出码"
+    },
+    "stderr": {
+      "label": "错误输出"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "system:runCommand"
+  },
+  "default_timeout_seconds": 30,
+  "retryable": false
+}

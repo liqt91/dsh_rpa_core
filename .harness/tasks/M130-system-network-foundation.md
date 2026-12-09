@@ -32,13 +32,21 @@ Status: `planned`
 
 ## 切片
 
-### S1 进程三件套
-- manifest + executor：启动程序（路径/参数/工作目录/启动后等待）、运行命令（命令/工作目录/编码）、
-  终止进程（按 Id / 按名称，名称匹配要防止误杀：精确匹配 + 多匹配报错）。
-- 用例表 + i18n + 契约：启动一个短命进程验证返回码、终止自己的子进程验证不误杀、
-  无效路径报明确错误码。
-- 验收：`check_param_consumption` / `check_command_matrix` / `check_command_labels` /
-  `check_error_contract` 绿；负向验证至少两刀（按名称多匹配不静默杀第一个 / 无效路径硬报错）。
+### S1 进程三件套 ✅ 已完成（2026-12-09）
+- **落地**：新增 `executors/system.py` + 3 条 manifest（`system.runApplication` /
+  `runCommand` / `terminateProcess`），cli 注册 `system` 执行器，门禁 `EXECUTOR_FILES` 登记。
+- **按名称终止不在本片**：没有 psutil，枚举 + 精确匹配 + 多匹配报错的实现要单独做；
+  先只按 PID，且拒绝当前进程 / 父进程 / 0~4（Windows 系统进程）。按名称档登记 BACKLOG。
+- **实测 bug**：`shlex.split` 默认 posix=True 在 Windows 上吃掉路径反斜杠
+  （`C://Users//...` → `C:Users...`），CreateProcess FileNotFoundError；新增 `split_command`
+  用 `shlex.split(posix=False)` + 剥配对引号，负向实测红（退回 posix=True 即红）。
+- **用例表**：terminateProcess 正路径标 `knownGap`——`tests/commands/conftest.py` 的 autouse
+  守卫禁止矩阵用例真杀进程（M36 误杀 21 个浏览器进程的教训），受控子进程终止改在单测里验。
+- **实测**：8 条单测（短命进程退出码、非零退出是输出而非错误、无效路径/工作目录、
+  受保护 PID、终止自己起的子进程）；11 条静态闸门全绿——其中 `check_editor_workspace_contract`
+  抓出 risk 枚举写错（`process-control` 不存在，应为 `process-start`），提交前修掉。
+- **负向教训**：删保护 PID 守卫后测试真的杀了当前进程（rc=15），证明守卫有牙；
+  判定脚本按「rc=15」识别这种特殊红。
 
 ### S2 HTTP 请求
 - `http.request`：方法枚举、URL、自定义头、体、连接/读取超时、返回编码、

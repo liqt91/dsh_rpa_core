@@ -5,6 +5,9 @@
 // tests/contract/test_editor_i18n.py 用门禁锁同步：改目录不改本表 = full gate 红。
 window.RPA_I18N = {
   commands: {
+    "system.runApplication": "启动程序",
+    "system.runCommand": "运行命令",
+    "system.terminateProcess": "终止进程",
     "browser.navigate": "打开网页",
     "browser.click": "点击元素",
     "browser.input": "输入文本",
@@ -126,6 +129,15 @@ window.RPA_I18N = {
   },
   // 属性字段中文标签：公共键 + 按命令覆盖
   fields: {
+    path: "程序路径",
+    arguments: "命令行参数",
+    workingDirectory: "工作目录",
+    afterLaunch: "启动后动作",
+    waitMs: "等待毫秒",
+    command: "命令",
+    processId: "进程 ID",
+    exitCode: "退出码",
+    stderr: "错误输出",
     sessionId: "会话 ID",
     backend: "后端选择",
     resourceType: "资源类型",

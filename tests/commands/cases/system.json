@@ -1,0 +1,179 @@
+{
+  "system.runApplication": {
+    "notes": "M130 S1：启动程序。用短命的 python -c 做正路径，退出码 0；不依赖外网/靶子。",
+    "variants": [
+      {
+        "name": "launches-a-short-lived-process",
+        "inputs": {
+          "path": "python",
+          "arguments": "-c \"pass\"",
+          "afterLaunch": "wait",
+          "waitMs": 5000
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "exitCode": 0
+          },
+          "outputKeys": [
+            "processId",
+            "exitCode",
+            "stderr"
+          ],
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "continue-does-not-wait-for-exit",
+        "inputs": {
+          "path": "python",
+          "arguments": "-c \"pass\"",
+          "afterLaunch": "continue",
+          "waitMs": 0,
+          "workingDirectory": "."
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputKeys": [
+            "processId"
+          ],
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "missing-path-is-invalid",
+        "inputs": {
+          "path": ""
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "nonexistent-working-directory-is-invalid",
+        "inputs": {
+          "path": "python",
+          "workingDirectory": "__no_such_dir__"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      }
+    ]
+  },
+  "system.runCommand": {
+    "notes": "M130 S1：运行命令（不进 shell）。命令按 shell 词法切分，管道/重定向不可用。",
+    "variants": [
+      {
+        "name": "runs-a-command-and-reports-exit-code",
+        "inputs": {
+          "command": "python -c \"pass\"",
+          "timeoutMs": 5000,
+          "workingDirectory": "."
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "exitCode": 0
+          },
+          "outputKeys": [
+            "processId",
+            "exitCode",
+            "stderr"
+          ],
+          "effect": "unsafe-write"
+        }
+      },
+      {
+        "name": "empty-command-is-invalid",
+        "inputs": {
+          "command": ""
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "zero-timeout-is-accepted",
+        "inputs": {
+          "command": "python -c \"pass\"",
+          "timeoutMs": 0
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputKeys": [
+            "processId"
+          ],
+          "effect": "unsafe-write"
+        }
+      }
+    ]
+  },
+  "system.terminateProcess": {
+    "notes": "M130 S1：按 PID 终止，只做 id 档；按名称终止极易误杀，另立切片。 正路径受进程面守卫限制，标 knownGap（不冒充覆盖）。",
+    "variants": [
+      {
+        "name": "terminates-a-child-it-started",
+        "inputs": {
+          "processId": "{childPid}"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputs": {
+            "terminated": true
+          },
+          "effect": "unsafe-write"
+        },
+        "knownGap": "tests/commands/conftest.py 的 autouse 守卫禁止矩阵用例真杀进程（M36 实测误杀 21 个浏览器进程的教训）。受控子进程终止在 tests/unit/test_system_executor.py 里用自己起的短命进程验证；本行仅保留用例形状，不计入行为覆盖。"
+      },
+      {
+        "name": "protected-pid-is-rejected",
+        "inputs": {
+          "processId": 1
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "negative-pid-is-invalid",
+        "inputs": {
+          "processId": 0
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      }
+    ]
+  }
+}

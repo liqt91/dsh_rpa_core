@@ -1,0 +1,66 @@
+{
+  "id": "system.terminateProcess",
+  "version": "1.0.0",
+  "executor": "system",
+  "kind": "action",
+  "risk": "process-start",
+  "capabilities": [],
+  "resources": [
+    "system.process"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "unsafe-write",
+    "replay": "unsafe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "processId"
+    ],
+    "properties": {
+      "processId": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "进程 ID（正整数）。当前进程、父进程与系统进程 0~4 一律拒绝",
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "终止进程：%processId%"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "processId",
+      "terminated"
+    ],
+    "properties": {
+      "processId": {
+        "type": "integer"
+      },
+      "terminated": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "processId": {
+      "label": "进程 ID"
+    },
+    "terminated": {
+      "label": "已终止"
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "system:terminate_process"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": false
+}

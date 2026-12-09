@@ -833,6 +833,7 @@ def main() -> int:
             OcrExecutor,
             PlaywrightExecutor,
             PythonWorkerExecutor,
+            SystemExecutor,
         )
         # 元素自愈（M28 S1）：执行器需要流程目录来反查 <flowDir>/elements/*.json 的候选
         browser = PlaywrightExecutor(flow_dir=flow_dir)
@@ -843,6 +844,8 @@ def main() -> int:
             # 桌面图像定位（M75 S4）：显式 driver=image 的第 4 层定位，不静默降级
             "desktop.image": DesktopImageExecutor(),
             "python.worker": PythonWorkerExecutor(),
+            # M130 S1：系统进程指令（起程序 / 运行命令）
+            "system": SystemExecutor(),
             # OCR 指令族（M60）：常驻 worker 承载 ddddocr，首次调用才拉起子进程
             "ocr.ddddocr": OcrExecutor(),
         }
