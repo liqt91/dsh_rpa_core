@@ -182,7 +182,7 @@ def _invocation(command: str, inputs: dict[str, Any]) -> CommandInvocation:
 def _window_handle(title: str) -> str:
     """靶子主窗口的原生句柄（十进制字符串）。
 
-    `desktop.win32.attachWindow` 有一条 `handle` 直连分支（不枚举、不按标题匹配），
+    `desktop.attachWindow` 有一条 `handle` 直连分支（不枚举、不按标题匹配），
     要覆盖它就得有个真句柄。`FindWindowW` 的类名参数传 `None` 表示不限定类名——
     与 `attachWindow` 的 exact 快路径用的是同一个 API。
     """

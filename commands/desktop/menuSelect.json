@@ -36,7 +36,8 @@
         "minItems": 1
       }
     },
-    "additionalProperties": false
+    "additionalProperties": false,
+    "x-comment": "点选菜单 %menuPath%"
   },
   "output_schema": {
     "type": "object",

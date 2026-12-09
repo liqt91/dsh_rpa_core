@@ -15,7 +15,7 @@
       {
         "type": "action",
         "id": "attachMain",
-        "command": "desktop.win32.attachWindow",
+        "command": "desktop.attachWindow",
         "with": {
           "title": "{{inputs.title}}",
           "className": "Notepad"
@@ -24,7 +24,7 @@
       {
         "type": "action",
         "id": "openDialog",
-        "command": "desktop.win32.menuSelect",
+        "command": "desktop.menuSelect",
         "with": {
           "sessionId": "{{steps.attachMain.outputs.sessionId}}",
           "menuPath": ["文件(&F)", "打开(O)...\tCtrl+O"]
@@ -33,7 +33,7 @@
       {
         "type": "action",
         "id": "attachDialog",
-        "command": "desktop.win32.attachWindow",
+        "command": "desktop.attachWindow",
         "with": {
           "className": "#32770",
           "processId": "{{steps.attachMain.outputs.processId}}"
@@ -42,7 +42,7 @@
       {
         "type": "action",
         "id": "findFileNameInput",
-        "command": "desktop.win32.findElement",
+        "command": "desktop.findElement",
         "with": {
           "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "locator": {
@@ -56,7 +56,7 @@
       {
         "type": "action",
         "id": "inputPath",
-        "command": "desktop.win32.input",
+        "command": "desktop.input",
         "with": {
           "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "elementId": "{{steps.findFileNameInput.outputs.elementId}}",
@@ -66,7 +66,7 @@
       {
         "type": "action",
         "id": "confirmOpen",
-        "command": "desktop.win32.hotkey",
+        "command": "desktop.hotkey",
         "with": {
           "sessionId": "{{steps.attachDialog.outputs.sessionId}}",
           "keys": "{ENTER}"
@@ -75,7 +75,7 @@
       {
         "type": "action",
         "id": "attachOpened",
-        "command": "desktop.win32.attachWindow",
+        "command": "desktop.attachWindow",
         "with": {
           "className": "Notepad",
           "processId": "{{steps.attachMain.outputs.processId}}"
@@ -84,7 +84,7 @@
       {
         "type": "action",
         "id": "closeDialog",
-        "command": "desktop.win32.closeSession",
+        "command": "desktop.closeSession",
         "with": {
           "sessionId": "{{steps.attachDialog.outputs.sessionId}}"
         }
@@ -92,7 +92,7 @@
       {
         "type": "action",
         "id": "closeMain",
-        "command": "desktop.win32.closeSession",
+        "command": "desktop.closeSession",
         "with": {
           "sessionId": "{{steps.attachMain.outputs.sessionId}}"
         }
@@ -100,7 +100,7 @@
       {
         "type": "action",
         "id": "closeOpened",
-        "command": "desktop.win32.closeSession",
+        "command": "desktop.closeSession",
         "with": {
           "sessionId": "{{steps.attachOpened.outputs.sessionId}}"
         }

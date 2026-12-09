@@ -716,6 +716,11 @@
       "id": "desktop-backend-merge-s2",
       "title": "M128 S2：desktop 统一走 AutoDesktopExecutor 分派层，UIA 优先且仅找不到窗口才回退，执行失败不重试，会话归属有记忆",
       "passes": true
+    },
+    {
+      "id": "desktop-backend-merge-s3-s4",
+      "title": "M128 S3/S4：删除 win32 指令面（19 份 manifest），legacy id 编译期与执行期双硬拒，handle 上提并硬路由；文档改为统一指令面口径",
+      "passes": true
     }
   ]
 }

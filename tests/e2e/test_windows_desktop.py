@@ -70,14 +70,14 @@ def test_windows_desktop_fixture_definition_is_deterministic():
     workflow = Workflow.model_validate_json(fixture.read_text(encoding="utf-8"))
     commands = [node.command for node in workflow.root.children if getattr(node, "command", None)]
     assert commands == [
-        "desktop.win32.attachWindow",
-        "desktop.win32.menuSelect",
-        "desktop.win32.attachWindow",
-        "desktop.win32.findElement",
-        "desktop.win32.input",
-        "desktop.win32.hotkey",
-        "desktop.win32.attachWindow",
-        "desktop.win32.closeSession",
-        "desktop.win32.closeSession",
-        "desktop.win32.closeSession",
+        "desktop.attachWindow",
+        "desktop.menuSelect",
+        "desktop.attachWindow",
+        "desktop.findElement",
+        "desktop.input",
+        "desktop.hotkey",
+        "desktop.attachWindow",
+        "desktop.closeSession",
+        "desktop.closeSession",
+        "desktop.closeSession",
     ]

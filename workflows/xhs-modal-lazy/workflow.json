@@ -19,9 +19,9 @@
         "id": "openHome",
         "command": "browser.navigate",
         "with": {
-          "browserType": "{{inputs.browserType}}",
-          "action": "goto",
+          "browserType": "msedge",
           "url": "https://www.xiaohongshu.com/explore",
+          "action": "goto",
           "timeoutMs": 20000
         },
         "output_aliases": {

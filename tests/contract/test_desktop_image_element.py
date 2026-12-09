@@ -362,7 +362,7 @@ def test_win32_executor_dispatches_image_element(monkeypatch):
     executor._sessions["s1"] = session
 
     result = executor._execute_sync(
-        _inv("desktop.win32.click", sessionId="s1", elementId="e1", postDelayMs=0)
+        _inv("desktop.click", sessionId="s1", elementId="e1", postDelayMs=0)
     )
     assert result.status == "success", result.error
     assert result.effects[0].resource.startswith("desktop.win32.session:s1:element:e1")
@@ -400,8 +400,6 @@ def _win32_executor():
     [
         "commands/desktop/findElement.json",
         "commands/desktop/click.json",
-        "commands/desktop_win32/findElement.json",
-        "commands/desktop_win32/click.json",
     ],
 )
 def test_image_error_codes_are_declared_by_manifests(manifest):

@@ -38,7 +38,7 @@
       {
         "type": "action",
         "id": "n2",
-        "command": "desktop.win32.click",
+        "command": "desktop.click",
         "with": {}
       }
     ]

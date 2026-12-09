@@ -8,7 +8,7 @@
 1. 等待语义本身：轮询、超时、**零预算时一次都不多查**（向后兼容是硬要求）；
 2. `timeoutMs` 同时抬高**节点超时**与**执行器操作超时**的上限——否则用户设 30s 会在引擎默认的
    15s 收到 `TIMEOUT`，报错原因看上去是「超时」而不是「元素没出现」（同一个参数在两层里打架）；
-3. `desktop.win32.hotkey` / `menuSelect` 不再声明 `timeoutMs`：全局按键（`send_keys`）与同步
+3. `desktop.hotkey` / `menuSelect` 不再声明 `timeoutMs`：全局按键（`send_keys`）与同步
    走菜单栏（`_menu_select`）**没有「目标元素」可等**，兑现不了就删掉，不留假开关。
 
 真机边界：桌面 E2E 会抢前台，AGENTS 已定「按需启用」。执行器路径用打桩的 `_find` 与伪元素覆盖
@@ -139,7 +139,7 @@ def test_wait_budget_values_are_normalized(catalog):
 
 def test_command_without_wait_budget_ignores_stray_value(catalog):
     """没声明 timeoutMs 的命令，输入里残留同名值也不改变任何超时（不构成隐藏的第二套语义）。"""
-    manifest = catalog["desktop.win32.hotkey"]
+    manifest = catalog["desktop.hotkey"]
 
     assert manifest.declares_wait_budget() is False
     assert manifest.wait_budget_ms({"timeoutMs": 60_000}) == 0
@@ -155,22 +155,23 @@ def _manifest(backend: str, name: str) -> dict:
     )
 
 
-def test_element_commands_declare_wait_budget_on_both_backends():
+def test_element_commands_declare_wait_budget():
+    """M128 之后只有一份 manifest：桌面元素命令统一声明 timeoutMs。"""
     for name in ELEMENT_WAIT_COMMANDS:
-        for backend, prefix in (("desktop", "desktop"), ("desktop_win32", "desktop.win32")):
-            properties = _manifest(backend, name)["input_schema"]["properties"]
-            assert "timeoutMs" in properties, f"{prefix}.{name}"
-            assert properties["timeoutMs"]["type"] == "integer"
+        properties = _manifest("desktop", name)["input_schema"]["properties"]
+        assert "timeoutMs" in properties, f"desktop.{name}"
+        assert properties["timeoutMs"]["type"] == "integer"
 
 
-def test_win32_commands_without_target_element_drop_wait_budget():
+def test_commands_without_target_element_drop_wait_budget():
     """兑现不了的参数删掉：`send_keys` 是全局按键、`_menu_select` 同步走菜单栏，没有目标可等。
 
     删掉之后 GUI 会恢复渲染节点级「超时（秒）」字段（`gui/param_form.py` 的
     `has_own_timeout` 见到 `timeoutMs` 就隐藏它），于是「节点到底有没有超时」重新变得可回答。
+    M128 起这两条也上提到了统一面，同样不许带 timeoutMs。
     """
     for name in WIN32_ONLY_COMMANDS:
-        properties = _manifest("desktop_win32", name)["input_schema"]["properties"]
+        properties = _manifest("desktop", name)["input_schema"]["properties"]
         assert "timeoutMs" not in properties, name
 
 

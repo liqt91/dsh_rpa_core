@@ -854,7 +854,7 @@ def main() -> int:
             desktop_win32 = Win32DesktopExecutor()
             executors["desktop.win32"] = desktop_win32
         # M128 S2：`desktop.*` 指令面统一走分派层（UIA 优先，仅「找不到窗口」回退）。
-        # 两个后端仍各留注册名，供旧 `desktop.win32.*` id 使用（S3 才删）。
+        # 两后端保留各自的注册名，供分派层按 backend 选路；旧指令 id 已硬切。
         executors["desktop.auto"] = AutoDesktopExecutor(desktop_uia, desktop_win32)
         registry = ExecutorRegistry(executors)
         try:

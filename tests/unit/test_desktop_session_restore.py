@@ -478,7 +478,7 @@ def test_win32_backend_prefix_round_trips(monkeypatch):
 
     # handle 给定 → 走 `Desktop(backend="win32").windows(handle=...)` 那条分支
     attached = executor._execute_sync(
-        _invocation("desktop.win32.attachWindow", {"handle": HWND})
+        _invocation("desktop.attachWindow", {"handle": HWND})
     )
     assert attached.status == "success", attached
     session_id = attached.outputs["sessionId"]
@@ -490,7 +490,7 @@ def test_win32_backend_prefix_round_trips(monkeypatch):
     monkeypatch.setattr(executor, "_find", lambda window, loc: [_FakeElement("hello")])
     found = executor._execute_sync(
         _invocation(
-            "desktop.win32.findElement", {"sessionId": session_id, "locator": locator}
+            "desktop.findElement", {"sessionId": session_id, "locator": locator}
         )
     )
     assert found.status == "success", found

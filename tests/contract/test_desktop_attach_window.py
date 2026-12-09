@@ -1,6 +1,6 @@
 """桌面窗口附着契约（M30 S4：两后端的 `attachWindow` 筛选口径对齐）。
 
-背景：`desktop.attachWindow` 与 `desktop.win32.attachWindow` 的 manifest 都声明了
+背景：`desktop.attachWindow` 与 `desktop.attachWindow` 的 manifest 都声明了
 `className`（另有 `processId` / `matchMode`），但 uia 侧的实现**只读 `title` 与 `processId`**：
 
 - `_find_windows_by_title(title, process_id, match_mode)` 的签名里根本没有 className；
@@ -459,48 +459,35 @@ def _manifest(backend: str, name: str) -> dict:
 BACKEND_SPECIFIC_PARAMS = {"handle": "win32"}
 
 
-def test_two_backends_agree_on_the_attach_contract(catalog):
-    """两后端的参数表一致（除显式登记的差异）：同一份语义写在两份 manifest 里，是漂移的高发地。"""
-    uia = _manifest("desktop", "attachWindow")["input_schema"]
-    win32 = _manifest("desktop_win32", "attachWindow")["input_schema"]
+def test_unified_attach_manifest_declares_backend_choices(catalog):
+    """M128 S3：合并后只有一份 manifest，两后端差异改由 `backend` 参数表达。
 
-    # 差异必须**逐条登记**，不许出现没人认领的独有参数——否则漂移会藏进「反正两边不一样」里
-    only_win32 = set(win32["properties"]) - set(uia["properties"])
-    only_uia = set(uia["properties"]) - set(win32["properties"])
-    assert only_win32 == set(BACKEND_SPECIFIC_PARAMS), f"未登记的 win32 独有参数：{only_win32}"
-    assert only_uia == set(), f"未登记的 uia 独有参数：{only_uia}"
-
-    shared = set(uia["properties"]) & set(win32["properties"])
-    assert {"title", "className", "classNameRe", "processId", "matchMode", "timeoutMs"} <= shared
-    # 共享参数的说明必须一致（含 className 的「等值比较」措辞）。
-    # 只比 description：有些字段（title/processId）本来就没写说明，缺省即两边都缺省。
-    for field in sorted(shared):
-        assert (
-            uia["properties"][field].get("description")
-            == win32["properties"][field].get("description")
-        ), f"{field} 的说明在两后端不一致"
-    # 必填口径曾两边不同（uia 的 title 是 required、win32 的不是），现统一为「都可省」
-    assert uia.get("required") == win32.get("required")
-
+    旧的「两份 manifest 逐字段对齐」判据随之退役——那份判据防的是双写漂移，
+    现在没有第二份可写了。
+    """
+    schema = _manifest("desktop", "attachWindow")["input_schema"]
+    properties = schema["properties"]
+    assert {
+        "title", "className", "classNameRe", "processId", "matchMode",
+        "timeoutMs", "handle", "backend",
+    } <= set(properties)
+    backend = properties["backend"]
+    assert backend["enum"] == ["auto", "uia", "win32"]
+    assert backend["default"] == "auto"
     # className 的说明要能自洽：既然 matchMode 只管 title，就必须在 className 上写清等值
-    for manifest in (uia, win32):
-        assert "等值" in manifest["properties"]["className"]["description"]
-        assert "title" in manifest["properties"]["matchMode"]["description"]
-
-    assert (
-        _manifest("desktop", "attachWindow")["errors"]
-        == _manifest("desktop_win32", "attachWindow")["errors"]
-    )
+    assert "等值" in properties["className"]["description"]
+    assert "title" in properties["matchMode"]["description"]
+    assert "INVALID_INPUT" in _manifest("desktop", "attachWindow")["errors"]
 
 
-@pytest.mark.parametrize("backend", ["desktop", "desktop_win32"])
+@pytest.mark.parametrize("backend", ["desktop"])  # M128：manifest 只有一份了
 def test_attach_manifest_says_class_name_is_exact(backend):
     """`className` 的说明必须点明「等值比较」：否则用户会以为 matchMode 也管它。"""
     properties = _manifest(backend, "attachWindow")["input_schema"]["properties"]
     assert "等值" in properties["className"]["description"]
 
 
-@pytest.mark.parametrize("backend", ["desktop", "desktop_win32"])
+@pytest.mark.parametrize("backend", ["desktop"])  # M128：manifest 只有一份了
 def test_attach_manifest_declares_invalid_input(backend):
     """实现会因「没给任何筛选条件」返回 `INVALID_INPUT`，声明面必须跟上。"""
     assert "INVALID_INPUT" in _manifest(backend, "attachWindow")["errors"]

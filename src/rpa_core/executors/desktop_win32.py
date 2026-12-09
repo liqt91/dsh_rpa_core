@@ -69,8 +69,8 @@ class Win32DesktopExecutor(CommandExecutor):
         if cancellation.is_set():
             return CommandResult(status="cancelled")
         _no_session_commands = (
-            "desktop.win32.attachWindow",
-            "desktop.win32.getWindowList",
+            "desktop.attachWindow",
+            "desktop.getWindowList",
         )
         if invocation.command_id not in _no_session_commands:
             # sessionId 可省略：默认作用于最近激活（或唯一）的桌面会话
@@ -93,9 +93,9 @@ class Win32DesktopExecutor(CommandExecutor):
                 op_timeout_ms = invocation.inputs.get("operationTimeoutMs")
                 # 命令声明的元素等待预算必须等得到：字面量元组保留作参数消费门禁切片锚点。
                 honor_wait = invocation.command_id in (
-                    "desktop.win32.click",
-                    "desktop.win32.getText",
-                    "desktop.win32.input",
+                    "desktop.click",
+                    "desktop.getText",
+                    "desktop.input",
                 )
                 wait_budget_ms = int(invocation.inputs.get("timeoutMs") or 0) if honor_wait else 0
                 operation_timeout = compute_operation_timeout(
@@ -118,7 +118,16 @@ class Win32DesktopExecutor(CommandExecutor):
     def _execute_sync(self, invocation: CommandInvocation) -> CommandResult:
         command = invocation.command_id
         inputs = invocation.inputs
-        if command == "desktop.win32.attachWindow":
+        # M128 S3 硬切：旧 `desktop.win32.*` 指令 id 不再受理。
+        # 不静默改名、也不落到「元素路径」上抛 InvalidWindowHandle——那样用户看到的是
+        # 一次崩溃而不是「这条指令已经不存在」。编译器同样会拒，这里是执行侧的第二道。
+        if command.startswith("desktop.win32."):
+            return CommandResult.failure(
+                ErrorCode.COMMAND_NOT_FOUND,
+                f"Legacy command id {command} was removed in M128; use "
+                f"{command.replace('desktop.win32.', 'desktop.', 1)}",
+            )
+        if command == "desktop.attachWindow":
             title = str(inputs.get("title") or "")
             class_name = inputs.get("className")
             class_name_re = inputs.get("classNameRe")
@@ -204,7 +213,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-        if command == "desktop.win32.getWindowList":
+        if command == "desktop.getWindowList":
             import ctypes
             title_pattern = inputs.get("titlePattern")
             match_mode = inputs.get("matchMode", "contains")
@@ -263,7 +272,7 @@ class Win32DesktopExecutor(CommandExecutor):
             return CommandResult.failure(
                 ErrorCode.SESSION_NOT_FOUND, "Desktop session not found"
             )
-        if command == "desktop.win32.closeSession":
+        if command == "desktop.closeSession":
             force_kill = inputs.get("forceKill", False)
             if force_kill:
                 terminate_process(session.process_id)
@@ -279,7 +288,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     ]
                 )
 
-        if command == "desktop.win32.activateWindow":
+        if command == "desktop.activateWindow":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -295,7 +304,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.setWindowState":
+        if command == "desktop.setWindowState":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -313,7 +322,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.setWindowVisible":
+        if command == "desktop.setWindowVisible":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -330,7 +339,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.moveWindow":
+        if command == "desktop.moveWindow":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -350,7 +359,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.resizeWindow":
+        if command == "desktop.resizeWindow":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -371,7 +380,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        if command == "desktop.win32.getWindowTitle":
+        if command == "desktop.getWindowTitle":
             import ctypes
             user32 = ctypes.windll.user32
             hwnd = int(session.window_handle)
@@ -397,9 +406,8 @@ class Win32DesktopExecutor(CommandExecutor):
                 ],
             )
 
-        # M128 S1：统一指令面 `desktop.menuSelect` 与旧 `desktop.win32.menuSelect` 同实现。
-        # 字面量元组是参数消费门禁的审计口径，两个 id 都要在。
-        if command in ("desktop.win32.menuSelect", "desktop.menuSelect"):
+        # M128 S3：硬切后只有统一 id；字面量保留供参数消费门禁审计。
+        if command == "desktop.menuSelect":
             path = inputs.get("menuPath") or []
             if not path:
                 return CommandResult.failure(ErrorCode.INVALID_INPUT, "menuPath is required")
@@ -415,8 +423,8 @@ class Win32DesktopExecutor(CommandExecutor):
                 ]
             )
 
-        # M128 S1：同上，`desktop.hotkey` 与 `desktop.win32.hotkey` 同实现。
-        if command in ("desktop.win32.hotkey", "desktop.hotkey"):
+        # M128 S3：同上，只有统一 id。
+        if command == "desktop.hotkey":
             send_keys(str(inputs["keys"]))
             return CommandResult.success(
                 effects=[
@@ -452,7 +460,7 @@ class Win32DesktopExecutor(CommandExecutor):
                 command,
                 inputs,
                 stored_locator,
-                click_command="desktop.win32.click",
+                click_command="desktop.click",
                 resource_prefix="desktop.win32.session",
             )
 
@@ -462,13 +470,13 @@ class Win32DesktopExecutor(CommandExecutor):
                 ErrorCode.SESSION_NOT_FOUND, "Desktop window not found"
             )
         # M78：与 uia 侧同口径——元素动作前置顶层窗口，失败吞掉（前台锁定不是故障）。
-        if command in ("desktop.win32.click", "desktop.win32.input", "desktop.win32.getText"):
+        if command in ("desktop.click", "desktop.input", "desktop.getText"):
             try:
                 _bring_window_to_front(session.window_handle)
             except Exception:  # noqa: BLE001
                 pass
 
-        if command == "desktop.win32.findElement":
+        if command == "desktop.findElement":
             try:
                 locator = DesktopLocator.model_validate(inputs["locator"])
             except ValidationError as exc:
@@ -537,7 +545,7 @@ class Win32DesktopExecutor(CommandExecutor):
         # 字面量元组不只是风格：参数消费门禁按 `command in (...)` 的字面量切片做审计，
         # 换成变量它会看不见（见 .harness/scripts/check_param_consumption.py 的已知盲区）。
         wait_budget_ms = 0
-        if command in ("desktop.win32.click", "desktop.win32.getText", "desktop.win32.input"):
+        if command in ("desktop.click", "desktop.getText", "desktop.input"):
             wait_budget_ms = int(inputs.get("timeoutMs") or 0)
         try:
             found = wait_for_element(lambda: self._find(window, locator), wait_budget_ms)
@@ -558,7 +566,7 @@ class Win32DesktopExecutor(CommandExecutor):
             return CommandResult.failure(ErrorCode.ELEMENT_NOT_FOUND, "Desktop element not found")
 
         resource = f"desktop.win32.session:{session_id}:element:{element_id}"
-        if command == "desktop.win32.input":
+        if command == "desktop.input":
             mode = inputs.get("mode", "simulateHuman")
             text_val = str(inputs["text"])
             append = inputs.get("append", False)
@@ -596,7 +604,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ]
             )
-        if command == "desktop.win32.click":
+        if command == "desktop.click":
             click_type = inputs.get("clickType", "single")
             button = inputs.get("button", "left")
             modifiers = inputs.get("modifiers", [])
@@ -640,7 +648,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ]
             )
-        if command == "desktop.win32.getText":
+        if command == "desktop.getText":
             texts = element.texts() if hasattr(element, "texts") else []
             value = texts[0] if texts else element.window_text()
             return CommandResult.success(
@@ -655,7 +663,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-        if command == "desktop.win32.getSelectedText":
+        if command == "desktop.getSelectedText":
             # win32 包装元素没有 UIA 的 iface_* 接口族（对子控件取 iface_value 一律抛
             # 异常），旧实现 except 后静默返回空串——「恒空的成功」比显式失败更坏
             # （实测见 M38 任务单 §1.5）。现改走**原生消息**：pywinauto 的
@@ -689,7 +697,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-        if command == "desktop.win32.screenshot":
+        if command == "desktop.screenshot":
             save_path = str(inputs["savePath"])
             try:
                 bmp = element.iface_value.GetCurrentPropertyValue(30013)
@@ -716,7 +724,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-        if command == "desktop.win32.select":
+        if command == "desktop.select":
             # 与 getSelectedText 同因：win32 包装元素没有 iface_selection（UIA
             # SelectionPattern），旧实现 except 后照常返回 success——三个 selectBy
             # 分支全部静默假成功（实测见 M38 任务单 §1.5）。现走原生消息
@@ -783,7 +791,7 @@ class Win32DesktopExecutor(CommandExecutor):
                     )
                 ],
             )
-        if command == "desktop.win32.drag":
+        if command == "desktop.drag":
             target_x = int(inputs["targetX"])
             target_y = int(inputs["targetY"])
             try:

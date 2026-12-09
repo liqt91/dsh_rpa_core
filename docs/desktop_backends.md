@@ -1,27 +1,36 @@
-# Windows 桌面双后端分工（desktop.uia / desktop.win32）
+# Windows 桌面后端分工（统一指令面 `desktop.*`）
 
-状态：已验证（M2.2）
-关联：ADR 0003、`.harness/tasks/M2.2-uia-winforms.md`
+状态：已验证（M2.2；M128 合并为单指令面）
+关联：ADR 0003、`.harness/tasks/M2.2-uia-winforms.md`、`.harness/tasks/M128-desktop-backend-merge.md`
 
-## 定位
+## 定位（M128 起：一面上层，两后端下层）
 
-| | `desktop.uia`（UIA 语义主线） | `desktop.win32`（Win32 消息主线） |
-|---|---|---|
-| 适合目标 | WinForms / WPF / 现代 UI（有 AutomationId 的语义控件） | 经典 Win32 应用、系统对话框、菜单栏 |
-| 定位方式 | `automationId` / `controlType` / `name` | `title` / `className` / `handle` / `controlId` / `menuPath` |
-| 独有命令 | — | `hotkey`、`menuSelect` |
-| 典型场景 | 自有业务窗体：输入框、按钮、标签读回 | 记事本"打开"对话框（`#32770`）、菜单路径、键盘快捷键 |
+用户在指令面板和流程里只看到 **19 条 `desktop.*`**；UIA / Win32 是 `desktop.auto`
+分派层选择的实现，**不是两个指令命名空间**。旧 `desktop.win32.*` 已整份硬切出目录：
+catalog 里不存在、编译期报 `Unknown command`、执行器再报 `COMMAND_NOT_FOUND`，
+不做静默改名（开发期硬切，见 `invariants.md` #15）。
+
+| 后端 | 适合目标 | 定位方式 | 何时被选中 |
+|---|---|---|---|
+| UIA（UIA 语义主线） | WinForms / WPF / 现代 UI（有 AutomationId 的语义控件） | `automationId` / `controlType` / `name` | 默认优先 |
+| Win32（Win32 消息主线） | 经典 Win32 应用、系统对话框、菜单栏 | `title` / `className` / `handle` / `controlId` / `menuPath` | ① `hotkey` / `menuSelect` 静态路由；② 显式 `backend=win32`；③ auto 下 UIA `ELEMENT_NOT_FOUND`（**只在这一刻**，还没有外部效果）；④ `attachWindow` 显式给了 `handle` |
+
+分派规则的关键一条：**执行失败绝不换后端重试**。一次真失败换到另一后端重放，
+会把重复点击 / 重复输入打到真实应用上。回退只发生在「找不到窗口」这种尚无外部效果的情形，
+并在 `result.diagnostics.desktopBackendFallback` 留证据（`uia->win32`）。
+未见过的 sessionId 会问两后端谁持有；省略 sessionId 跟随最近一次使用的后端。
 
 ## 共享契约
 
-17 个同名命令（`attachWindow / findElement / click / input / getText / closeSession / activateWindow /
-setWindowState / setWindowVisible / moveWindow / resizeWindow / getWindowTitle / getSelectedText /
-screenshot / select / drag / getWindowList`）在两个后端之间保持对称：相同
-`version / kind / risk / stability / effect / capabilities`，`attachWindow` 输出一致
-（`sessionId / processId / workWindowId`）。测试锁定：
-`tests/contract/test_desktop_contract.py::test_desktop_backend_manifests_share_lifecycle_contract`。
-两后端的命令集差异只允许 `hotkey` / `menuSelect` 两个 win32 独有命令
-（`test_uia_and_win32_command_sets_diverge_only_in_win32_extras`）。
+合并前 17 个同名命令分两后端写，是漂移高发地；M128 后**只剩一份 manifest**
+（`commands/desktop/*.json`，19 条），双写口径不再存在。生命周期字段、输出、参数说明
+统一由这一份声明；`attachWindow` 的 `backend` 参数表达后端差异，`handle` 上提到统一面
+（Win32 HWND，显式 `backend=uia` 会报 `INVALID_INPUT`，不让 UIA 静默忽略它）。
+
+测试锁定：`tests/contract/test_desktop_contract.py` 的
+`test_desktop_manifests_share_lifecycle_contract`（统一面顶层字段不自相矛盾）与
+`test_win32_command_dir_is_retired`（旧目录不得复活），以及
+`tests/unit/test_desktop_auto_dispatch.py` 的 9 条假后端路由用例。
 
 ## 超时层级与元素等待（M30 S2 定案）
 
@@ -45,8 +54,8 @@ resolve_node_timeout_seconds` 与两个执行器的 `execute`）。理由很实�
 `timeoutMs=30s` 会在引擎默认的 15s 收到 `TIMEOUT`，报错原因看上去是「超时」而不是「元素没出现」，
 同一个参数在两层里打架。兜底超时是防挂死的，不该反咬用户显式给出的等待预算。
 
-覆盖命令：`{desktop,desktop.win32}.{click,getText,input}`。
-`desktop.win32.hotkey` 与 `menuSelect` **不声明** `timeoutMs`：前者是 `send_keys` 全局按键、
+覆盖命令：`desktop.{click,getText,input}`（M128 后两后端共用一份 manifest）。
+`desktop.hotkey` 与 `desktop.menuSelect` **不声明** `timeoutMs`：前者是 `send_keys` 全局按键、
 后者是同步走菜单栏，都没有「目标元素」可等——兑现不了的参数删掉，不留假开关；删掉之后 GUI 会
 重新渲染节点级「超时（秒）」字段，用户又能回答「这个节点到底有没有超时」了。
 
@@ -56,9 +65,9 @@ resolve_node_timeout_seconds` 与两个执行器的 `execute`）。理由很实�
 
 ## 点击语义（M30 S3 定案）
 
-`{desktop,desktop.win32}.click` 的 `simulateHuman` / `clickPosition` 此前是**声明了没生效**的
+`desktop.click` 的 `simulateHuman` / `clickPosition` 此前是**声明了没生效**的
 参数：不论填什么，实现都调 `click_input()`（真实鼠标）并且永远点在元素中心。现在按
-「**能退让就退让，互斥就报错**」定案，两后端共用 `executors.base.plan_click_for_element`：
+「**能退让就退让，互斥就报错**」定案，两后端共用 `executors.base.plan_click_for_element`（M128 后一个入口、两个实现）：
 
 | 输入 | 实际路径 | 证据里的字段 |
 |---|---|---|
@@ -130,14 +139,14 @@ uia 后端的 `exact` 路径走 `FindWindowW`（毫秒级，绕开全桌面 UIA 
 
 ## 已验证的 E2E
 
-- `desktop.uia`：确定性 WinForms 测试应用（`testapps/desktop/Program.cs`，运行时由 .NET Framework 自带 csc 编译）。链路：attach → 按 automationId 定位输入框/按钮 → 输入 → 提交 → 读回标签 → 打开模式对话框 → attach 对话框（第二个 session）→ 输入 → 接受 → 主窗读回 `dialog:<文本>`。测试：`tests/e2e/test_uia_desktop.py`，含连续 3 次运行一致性。
-- `desktop.win32`：记事本菜单打开文件链路（M2）。
+- UIA 后端：确定性 WinForms 测试应用（`testapps/desktop/Program.cs`，运行时由 .NET Framework 自带 csc 编译）。链路：attach → 按 automationId 定位输入框/按钮 → 输入 → 提交 → 读回标签 → 打开模式对话框 → attach 对话框（第二个 session）→ 输入 → 接受 → 主窗读回 `dialog:<文本>`。测试：`tests/e2e/test_uia_desktop.py`，含连续 3 次运行一致性。
+- Win32 后端：记事本菜单打开文件链路（M2）。
 
 ## 实现注意（已知边界）
 
 1. **UIA 桌面枚举盲区**：部分环境（如远程会话 + 安全软件）下，UIA 桌面子树遍历会漏掉 owned 弹出窗口（`find_elements(title=...)` 返回空），但按 HWND 直连该元素的 UIA provider 完全正常。因此 `desktop.uia.attachWindow` 在树遍历 0 匹配时回落到 Win32 `EnumWindows`（按标题 + 可见性 + 进程过滤）再构造 UIA wrapper——窗口发现跨 UIA/Win32 边界是合理的，UIA 本身也以 HWND 为顶层锚点。
-2. **窗口与元素的异步出现**：`attachWindow`（两后端）与 `findElement` 支持 `timeoutMs`（轮询直至唯一匹配或超时）；`click` / `input` / `getText` 的 `timeoutMs` 是 M30 S2 才真正生效的（此前声明了但实现是一次性查找），语义与超时层级见上文「超时层级与元素等待」。
-3. **Modeless vs Modal**：测试应用使用 modeless 对话框。模态对话框在点击发起的 UIA `Invoke` 调用内部嵌套消息循环，会阻塞执行器的 COM 调用直至对话框关闭（表现为 attempt 超时）；需要驱动模态对话框时应拆分为独立 workflow 或使用 win32 后端的 `menuSelect`/`hotkey` 路径。
+2. **窗口与元素的异步出现**：`attachWindow`（统一面，`backend` 选后端）与 `findElement` 支持 `timeoutMs`（轮询直至唯一匹配或超时）；`click` / `input` / `getText` 的 `timeoutMs` 是 M30 S2 才真正生效的（此前声明了但实现是一次性查找），语义与超时层级见上文「超时层级与元素等待」。
+3. **Modeless vs Modal**：测试应用使用 modeless 对话框。模态对话框在点击发起的 UIA `Invoke` 调用内部嵌套消息循环，会阻塞执行器的 COM 调用直至对话框关闭（表现为 attempt 超时）；需要驱动模态对话框时应拆分为独立 workflow 或使用 `backend=win32` 下的 `menuSelect`/`hotkey` 路径。
 4. **测试应用 GC 陷阱**：modeless form 必须保留托管引用（存为字段），否则 UIA 枚举的 COM 调用会触发 GC 回收未引用的窗体——表现为"窗口短暂存在又消失"。
 5. **`attachWindow` 的 exact 路径不报歧义**：见上文「exact 与 contains/regex 的能力差异」。同一标题的多个实例（多标签记事本、同一应用的多个窗口）在 `exact` 下会静默附着**第一个**；要区分请用 `contains`（能报 `ELEMENT_AMBIGUOUS`）或加 `processId` / `className` 收窄。
 6. **`attachWindow` 的 +className 过滤尚未在真机复验**：M30 S4 的契约测试用假 `user32`（伪 `FindWindowW`/`GetClassNameW`）覆盖过滤口径，
@@ -326,8 +335,8 @@ Electron 定制客户端（WorkBuddy / 咚咚 / VS Code）的渲染子窗同名�
 
 ## 选择指引
 
-- 目标是自有 WinForms/WPF 业务应用 → `desktop.uia`（优先 `automationId`，重命名控件不影响 RPA）。
-- 目标是系统对话框、菜单操作、无 UIA 暴露的老应用 → `desktop.win32`。
+- 目标是自有 WinForms/WPF 业务应用 → 统一指令 `desktop.*`，`backend=auto`（默认）会用 UIA（优先 `automationId`，重命名控件不影响 RPA）。
+- 目标是系统对话框、菜单操作、无 UIA 暴露的老应用 → 同一批 `desktop.*`，显式 `backend=win32`；`hotkey`/`menuSelect` 固定走 Win32，不用填 `backend`。
 - 目标是自绘 / 无语义树控件（微信 4.x、canvas）→ `desktop.imageLocate`，**显式选择**且接受
   图像定位的遮挡风险；模板带 V2 provenance，跨缩放由重采样处理，但同一模板在不同主题/皮肤下
   仍需重新捕获。先给窗口句柄，模板或关键词二选一。

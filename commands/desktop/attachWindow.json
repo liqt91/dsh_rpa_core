@@ -36,6 +36,12 @@
         "minLength": 1,
         "description": "窗口类型名的正则（search），可选；用于跨机器匹配含动态哈希的类名；与 className 互斥"
       },
+      "handle": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "窗口句柄（Win32 HWND，可选）；给出时按句柄直连，不再按标题/类名枚举；仅 Win32 后端支持，指定 backend=uia 会报 INVALID_INPUT",
+        "x-editor": "spin"
+      },
       "processId": {
         "type": "integer",
         "minimum": 1,
@@ -96,7 +102,8 @@
         "fields": [
           "className",
           "classNameRe",
-          "processId"
+          "processId",
+          "handle"
         ]
       },
       {

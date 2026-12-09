@@ -1,6 +1,6 @@
 """桌面点击参数契约（M30 S3：`simulateHuman` / `clickPosition` 从「声明了不生效」变成真语义）。
 
-背景：`desktop.click` 与 `desktop.win32.click` 的 manifest 一直声明着 `simulateHuman`（默认 true）
+背景：`desktop.click` 与 `desktop.click` 的 manifest 一直声明着 `simulateHuman`（默认 true）
 与 `clickPosition`（center/random），GUI 也一直渲染这两个控件，但实现是一条道走到底：
 
 - 不论 `simulateHuman` 是什么，永远调 `click_input()`（真实鼠标，会移动光标）；
@@ -60,7 +60,7 @@ DESKTOP_ONLY = pytest.mark.skipif(
 )
 BOTH_BACKENDS = pytest.mark.parametrize(
     "backend,command",
-    [("uia", "desktop.click"), ("win32", "desktop.win32.click")],
+    [("uia", "desktop.click"), ("win32", "desktop.click")],
 )
 
 
@@ -633,7 +633,7 @@ def _manifest(backend: str, name: str) -> dict:
     return json.loads((ROOT / "commands" / backend / f"{name}.json").read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("backend", ["desktop", "desktop_win32"])
+@pytest.mark.parametrize("backend", ["desktop"])  # M128：manifest 只有一份了
 def test_click_manifest_documents_the_real_contract(backend):
     properties = _manifest(backend, "click")["input_schema"]["properties"]
 
@@ -651,27 +651,25 @@ def test_click_manifest_documents_the_real_contract(backend):
     assert properties["clickPosition"]["default"] == "center"
 
 
-@pytest.mark.parametrize("backend", ["desktop", "desktop_win32"])
+@pytest.mark.parametrize("backend", ["desktop"])  # M128：manifest 只有一份了
 def test_click_manifest_declares_invalid_input(backend):
     """实现会因为参数互斥返回 `INVALID_INPUT`，声明面必须跟上（门禁见 check_error_contract.py）。"""
     assert "INVALID_INPUT" in _manifest(backend, "click")["errors"]
 
 
-def test_two_backends_agree_on_the_click_contract(catalog):
-    """两后端的参数表与说明必须一致：同一份语义写在两份 manifest 里，是漂移的高发地。"""
-    uia = _manifest("desktop", "click")
-    win32 = _manifest("desktop_win32", "click")
+def test_unified_click_manifest_is_the_single_source(catalog):
+    """M128 S3：点击只有一份 manifest，executor 指到分派层，由它路由到具体后端。
 
-    assert catalog["desktop.click"].input_schema == catalog["desktop.win32.click"].input_schema
+    旧的「两份 manifest 说明一致」判据退役——没有第二份可漂移了。
+    """
+    manifest = _manifest("desktop", "click")
+    assert manifest["executor"] == "desktop.auto"
     for field in ("simulateHuman", "clickPosition"):
-        assert (
-            uia["input_schema"]["properties"][field]["description"]
-            == win32["input_schema"]["properties"][field]["description"]
-        )
-    assert uia["errors"] == win32["errors"]
+        assert manifest["input_schema"]["properties"][field]["description"]
+    assert "INVALID_INPUT" in manifest["errors"]
 
 
-@pytest.mark.parametrize("backend", ["desktop", "desktop_win32"])
+@pytest.mark.parametrize("backend", ["desktop"])  # M128：manifest 只有一份了
 def test_click_implementation_uses_the_shared_planner(backend):
     """反漂移：两后端都必须走同一个 `plan_click_for_element`，不许各写一套判断。"""
     module = "desktop.py" if backend == "desktop" else "desktop_win32.py"

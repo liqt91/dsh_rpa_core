@@ -154,7 +154,7 @@ def _menu_select_via_win32(path: list[str]) -> str:
             desktop_fixture.force_foreground(desktop_fixture.APP_TITLE)
             result = await actor.execute(
                 _invocation(
-                    "desktop.win32.menuSelect",
+                    "desktop.menuSelect",
                     {"sessionId": actor_session, "menuPath": path},
                 ),
                 asyncio.Event(),
@@ -348,7 +348,7 @@ def test_select_via_win32_native_messages(demo_app):
             desktop_fixture.force_foreground(desktop_fixture.APP_TITLE)
             found = await actor.execute(
                 _invocation(
-                    "desktop.win32.findElement",
+                    "desktop.findElement",
                     {
                         "sessionId": actor_session,
                         "locator": {"backend": "win32", "className": list_cls},
@@ -364,7 +364,7 @@ def test_select_via_win32_native_messages(demo_app):
             element_id = str(found.outputs["elementId"])
             selected = await actor.execute(
                 _invocation(
-                    "desktop.win32.select",
+                    "desktop.select",
                     {
                         "sessionId": actor_session,
                         "elementId": element_id,
@@ -382,7 +382,7 @@ def test_select_via_win32_native_messages(demo_app):
             echoed = await _read_label(reader, reader_session, "listStatus")
             read_back = await actor.execute(
                 _invocation(
-                    "desktop.win32.getSelectedText",
+                    "desktop.getSelectedText",
                     {"sessionId": actor_session, "elementId": element_id},
                 ),
                 asyncio.Event(),

@@ -101,6 +101,34 @@ def test_attach_explicit_backend_and_invalid_value():
     assert "INVALID_INPUT" in str(bad.error)
 
 
+def test_attach_handle_with_uia_backend_is_rejected():
+    """handle 是 Win32 HWND，UIA 侧没有按句柄定位的路径。
+
+    合并后若把 handle 递给 UIA 执行器，它会静默忽略这个键、退化成按标题枚举——
+    参数消费门禁也抓不到（UIA 根本不读 handle）。必须硬失败，不做假开关。
+    """
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    bad = _run(
+        auto.execute(
+            _invocation("desktop.attachWindow", {"handle": 123, "backend": "uia"}), None
+        )
+    )
+    assert bad.status == "error"
+    assert "INVALID_INPUT" in str(bad.error)
+    assert uia.calls == [] and win32.calls == []
+
+
+def test_attach_handle_routes_to_win32_under_auto():
+    """auto + handle 只能走 Win32；UIA 拿不到句柄，不该先试一次。"""
+    uia, win32 = FakeBackend(), FakeBackend()
+    auto = AutoDesktopExecutor(uia, win32)
+    result = _run(auto.execute(_invocation("desktop.attachWindow", {"handle": 123}), None))
+    assert result.status == "success"
+    assert win32.calls == ["desktop.attachWindow"]
+    assert uia.calls == []
+
+
 def test_unknown_session_falls_to_uia_for_the_existing_error_path():
     uia, win32 = FakeBackend(), FakeBackend()
     auto = AutoDesktopExecutor(uia, win32)

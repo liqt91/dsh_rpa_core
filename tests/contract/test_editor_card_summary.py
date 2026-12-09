@@ -100,7 +100,7 @@ def test_all_x_comment_fields_are_declared(editor):
     # 至少三条高频指令走模板；否则「有解析器但没人声明」等于没接上。
     assert {"browser.navigate", "browser.click", "browser.input"} <= declared, declared
     # 纯动词模板也得真的存在，别让「模板只是非空串」成为空过判据。
-    assert {"desktop.win32.activateWindow", "data.datetimeNow"} <= verb_only, verb_only
+    assert {"desktop.activateWindow", "data.datetimeNow"} <= verb_only, verb_only
 
 
 def test_declared_template_renders_natural_summary_with_tokens(editor):
@@ -295,7 +295,7 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
             "点击确定按钮：左键单击（元素中心）",
         ),
         (
-            "desktop.win32.click",
+            "desktop.click",
             {"clickType": "single"},
             {"elementId": "确定按钮"},
             "点击确定按钮：左键单击（元素中心）",
@@ -307,14 +307,14 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
             "在用户名输入框输入hello",
         ),
         (
-            "desktop.win32.input",
+            "desktop.input",
             {"text": "hello"},
             {"elementId": "用户名输入框"},
             "在用户名输入框输入hello",
         ),
-        ("desktop.win32.hotkey", {"keys": "Ctrl+C"}, {}, "按下Ctrl+C"),
+        ("desktop.hotkey", {"keys": "Ctrl+C"}, {}, "按下Ctrl+C"),
         ("desktop.activateWindow", {}, {}, "激活窗口"),
-        ("desktop.win32.activateWindow", {}, {}, "激活窗口"),
+        ("desktop.activateWindow", {}, {}, "激活窗口"),
         ("data.setVar", {"varName": "测试变量", "value": 42}, {}, "设 测试变量 = 42"),
         ("data.log", {"message": "未找到弹窗"}, {}, "记录日志：未找到弹窗"),
         ("data.readText", {"workspace": "default", "path": "in.txt"}, {}, "读取文件in.txt"),
@@ -495,7 +495,7 @@ def test_element_commands_declare_natural_language_comment():
     「参数里有 elementId/selector」或「resources 声明了 *.element」这一类。
     """
     missing: list[str] = []
-    seen = 0
+    seen_by_domain: dict[str, int] = {}
     for path in sorted((ROOT / "commands").rglob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         schema = data.get("input_schema") or {}
@@ -505,12 +505,18 @@ def test_element_commands_declare_natural_language_comment():
         )
         if not element_op:
             continue
-        seen += 1
+        domain = data["id"].split(".")[0]
+        seen_by_domain[domain] = seen_by_domain.get(domain, 0) + 1
         if "x-comment" not in schema:
             missing.append(data["id"])
     assert missing == [], f"这些元素操作命令没有卡片摘要模板：{missing}"
-    # 防空过：rglob 或判定口径坏了会让 seen 掉到个位数，那时上面的空列表毫无意义。
-    assert seen >= 30, f"只扫到 {seen} 条元素操作命令，判定口径可能坏了"
+    # 防空过：判据口径坏了会让扫描掉到个位数或只剩一个域。
+    # 不写死总数（M128 删掉双后端重复 manifest 后总数从 30+ 掉到 29，硬阈值误报），
+    # 改按「域覆盖 + 每域至少几条」判——事实从 manifest 现算，删重复面不会误红。
+    for domain in ("browser", "desktop"):
+        assert seen_by_domain.get(domain, 0) >= 5, (
+            f"{domain} 域只扫到 {seen_by_domain.get(domain, 0)} 条元素命令，判定口径可能坏了"
+        )
 
 
 def test_element_command_summaries_read_like_sentences(editor):

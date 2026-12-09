@@ -293,6 +293,59 @@
           ],
           "effect": "session"
         }
+      },
+      {
+        "name": "handle-with-uia-backend-is-rejected",
+        "notes": "假开关防护：handle 是 Win32 HWND，显式 backend=uia 必须硬报错，不能被静默忽略后退化成按标题枚举。",
+        "inputs": {
+          "handle": "{handle}",
+          "backend": "uia",
+          "title": "{appTitle}"
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "unknown-handle-is-not-found",
+        "inputs": {
+          "handle": "999999999",
+          "timeoutMs": 200
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "errorCode": "EXECUTOR_FAILED"
+        },
+        "negative": true,
+        "notes": "M128 S3 迁移自 win32 用例表；实测（2026-09-22）：无效句柄不是 ELEMENT_NOT_FOUND，pywinauto 抛错被执行器包成 EXECUTOR_FAILED。"
+      },
+      {
+        "name": "handle-connects-without-any-title-matching",
+        "notes": "M128 S3：win32 独有的 handle 上提到统一面，按 HWND 直连（{handle} 由靶子窗口现算，每次运行都不同）。",
+        "inputs": {
+          "handle": "{handle}",
+          "backend": "win32",
+          "timeoutMs": 5000
+        },
+        "setup": {
+          "session": "none"
+        },
+        "expect": {
+          "outputKeys": [
+            "sessionId",
+            "workWindowId"
+          ],
+          "outputs": {
+            "workWindowId": "{handle}"
+          },
+          "effect": "session"
+        }
       }
     ]
   },

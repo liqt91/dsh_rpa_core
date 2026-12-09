@@ -112,6 +112,17 @@ class AutoDesktopExecutor(CommandExecutor):
                 ErrorCode.INVALID_INPUT,
                 f"backend must be one of {BACKENDS}",
             )
+        # handle 是 Win32 HWND，UIA 侧没有按句柄定位的路径。合并后若把它递给 UIA
+        # 执行器，会被静默忽略（参数消费门禁也查不出——UIA 根本不读这个键），
+        # 于是「按句柄直连」变成「按标题枚举」，是典型的假开关。这里硬失败或改道。
+        if invocation.inputs.get("handle") is not None:
+            if requested == "uia":
+                return CommandResult.failure(
+                    ErrorCode.INVALID_INPUT,
+                    "handle is a Win32 HWND and is not supported by backend=uia; "
+                    "use backend=win32 or auto",
+                )
+            requested = "win32"  # auto + handle → 只能走 Win32
         if requested == "win32":
             if self.win32 is None:
                 return CommandResult.failure(

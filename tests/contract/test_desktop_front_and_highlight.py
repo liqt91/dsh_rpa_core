@@ -96,5 +96,7 @@ def test_both_desktop_executors_front_the_window(monkeypatch) -> None:
     win32_text = Path(win32_src).read_text(encoding="utf-8")
     assert '_bring_window_to_front(session.window_handle)' in uia_text
     assert '_bring_window_to_front(session.window_handle)' in win32_text
-    assert '"desktop.click", "desktop.input", "desktop.getText"' in uia_text
-    assert '"desktop.win32.click", "desktop.win32.input", "desktop.win32.getText"' in win32_text
+    # M128：win32 执行器改认统一 id（多行字面量元组），断言按 id 逐个查，不绑排版
+    for cid in ("desktop.click", "desktop.input", "desktop.getText"):
+        assert f'"{cid}"' in uia_text
+        assert f'"{cid}"' in win32_text

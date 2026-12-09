@@ -150,7 +150,7 @@ def test_win32_attach_timeout_reports_element_not_found():
         executor = Win32DesktopExecutor()
         return await executor.execute(
             invocation(
-                "desktop.win32.attachWindow",
+                "desktop.attachWindow",
                 {"title": "no-such-window-rpa-core-probe", "timeoutMs": 200},
             ),
             asyncio.Event(),
@@ -183,38 +183,34 @@ def test_uia_find_unknown_element_reports_element_not_found():
         assert result.error.code == "PLATFORM_UNSUPPORTED"
 
 
-def test_desktop_backend_manifests_share_lifecycle_contract():
-    def load(backend: str, name: str):
-        return json.loads(
-            (ROOT / "commands" / backend / f"{name}.json").read_text(encoding="utf-8")
-        )
-
+def test_desktop_manifests_share_lifecycle_contract():
+    """M128 S3 之后：每个指令只有一份 manifest，executor 一律指到分派层。"""
     for name in SHARED_DESKTOP_COMMANDS:
-        uia = load("desktop", name)
-        win32 = load("desktop_win32", name)
-        assert uia["id"] == f"desktop.{name}"
-        assert win32["id"] == f"desktop.win32.{name}"
+        manifest = json.loads(
+            (ROOT / "commands" / "desktop" / f"{name}.json").read_text(encoding="utf-8")
+        )
+        assert manifest["id"] == f"desktop.{name}"
+        assert manifest["executor"] == "desktop.auto", f"{name}: 没走分派层"
         for field in ("version", "kind", "risk", "stability", "effect", "capabilities"):
-            assert uia[field] == win32[field], f"{name}: {field} differs between backends"
-            attach_outputs = ("sessionId", "resourceType", "processId", "workWindowId")
+            assert manifest[field] is not None, f"{name}: 缺 {field}"
         if name == "attachWindow":
-            assert set(uia["output_schema"]["required"]) == set(attach_outputs)
-            assert set(win32["output_schema"]["required"]) == set(attach_outputs)
+            assert set(manifest["output_schema"]["required"]) == {
+                "sessionId", "resourceType", "processId", "workWindowId",
+            }
         if name in ("attachWindow", "findElement"):
-            assert "timeoutMs" in uia["input_schema"]["properties"], name
-            assert "timeoutMs" in win32["input_schema"]["properties"], name
+            assert "timeoutMs" in manifest["input_schema"]["properties"], name
 
 
-def test_unified_command_set_has_no_win32_only_extras():
-    """M128 S1：hotkey/menuSelect 上提后，win32 不再持有「独有指令」。
+def test_win32_command_dir_is_retired():
+    """M128 S3：win32 指令面整份退役；后端实现保留在 executors/desktop_win32.py。
 
-    S3 会整份删除 `commands/desktop_win32/`；在那之前两个集合必须完全相等，
-    再出现「只有一边有」的指令就是新的分叉。
+    再出现 `commands/desktop_win32/*.json` 就是双指令面回潮。
     """
+    win32_dir = ROOT / "commands" / "desktop_win32"
+    remaining = list(win32_dir.glob("*.json")) if win32_dir.exists() else []
+    assert not remaining, f"win32 指令面回潮：{[p.name for p in remaining]}"
     uia = {path.stem for path in (ROOT / "commands" / "desktop").glob("*.json")}
-    win32 = {path.stem for path in (ROOT / "commands" / "desktop_win32").glob("*.json")}
     assert uia == set(SHARED_DESKTOP_COMMANDS)
-    assert win32 == uia, f"统一面与 win32 面分叉了：{win32 ^ uia}"
 
 
 def test_uia_attach_does_not_trigger_full_desktop_enumeration():

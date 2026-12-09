@@ -56,27 +56,50 @@ def test_view_is_json_serializable(view: dict) -> None:
     json.dumps(view, ensure_ascii=False, allow_nan=False)
 
 
-def test_identical_pair_merges(view: dict) -> None:
+def _synthetic_pair_view(tmp_path: Path) -> dict:
+    """M128 S3 后真目录里已没有双后端对；merge/split 逻辑改用一对**人造**指令继续钉。
+
+    不这么做的话，这两条判据只能删——而「同义指令该并、schema 分歧该拆」正是
+    agent_view 存在的理由，删掉等于给未来的分叉放行。
+    """
+    root = tmp_path / "commands"
+    (root / "desktop").mkdir(parents=True)
+    (root / "desktop_win32").mkdir(parents=True)
+    for name in ("click", "attachWindow"):
+        manifest = json.loads((COMMANDS / "desktop" / f"{name}.json").read_text(encoding="utf-8"))
+        (root / "desktop" / f"{name}.json").write_text(
+            json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
+        )
+        twin = json.loads(json.dumps(manifest, ensure_ascii=False))
+        twin["id"] = f"desktop.win32.{name}"
+        twin["executor"] = "desktop.win32"
+        twin["implementation"] = {"handler": f"desktop.win32:{name}"}
+        if name == "attachWindow":
+            twin["input_schema"]["properties"]["handle"] = {"type": "string"}
+        (root / "desktop_win32" / f"{name}.json").write_text(
+            json.dumps(twin, ensure_ascii=False), encoding="utf-8"
+        )
+    return build_agent_view(load_catalog(root), element_param_keys=())
+
+
+def test_identical_pair_merges(tmp_path: Path) -> None:
+    view = _synthetic_pair_view(tmp_path)
     entry = _by_semantic_id(view, "desktop.click")
     assert {b["id"] for b in entry["backends"]} == {"desktop.click", "desktop.win32.click"}
-    assert {b["executor"] for b in entry["backends"]} == {"desktop.uia", "desktop.win32"}
+    assert {b["executor"] for b in entry["backends"]} == {"desktop.auto", "desktop.win32"}
     assert len({b["handler"] for b in entry["backends"]}) == 2, "handler 是后端身份，不许被合并抹平"
-    assert "divergent" not in json.dumps(
-        [g["group"] for g in view["divergent_groups"]], ensure_ascii=False
-    ) or "desktop.click" not in [g["group"] for g in view["divergent_groups"]]
+    assert "desktop.click" not in [g["group"] for g in view["divergent_groups"]]
 
 
-def test_divergent_pairs_stay_separate_and_audited(view: dict) -> None:
+def test_divergent_pairs_stay_separate_and_audited(tmp_path: Path) -> None:
+    view = _synthetic_pair_view(tmp_path)
     groups = {g["group"]: g for g in view["divergent_groups"]}
-    assert "desktop.attachWindow" in groups, "attachWindow 的 win32 多 handle 参数，必须拆开"
+    assert "desktop.attachWindow" in groups, "attachWindow 的人造 schema 分歧必须拆开"
     assert "input_schema" in groups["desktop.attachWindow"]["differing_fields"]
     # 拆开后的条目 semantic_id 是完整命令 id（含 .win32.），各自只有一个后端
-    first, second = groups["desktop.attachWindow"]["semantic_ids"]
-    for semantic_id in (first, second):
+    for semantic_id in groups["desktop.attachWindow"]["semantic_ids"]:
         entry = _by_semantic_id(view, semantic_id)
         assert len(entry["backends"]) == 1
-    # 第一版实测：8 组有分歧（4 对 schema 差、7 对 x_outputs 差，有重叠）
-    assert len(groups) == 8
 
 
 def test_element_params_follow_reference_contract(view: dict) -> None:
@@ -151,7 +174,8 @@ def test_synthetic_divergence_is_not_merged(tmp_path: Path) -> None:
     (root / "desktop").mkdir(parents=True)
     (root / "desktop_win32").mkdir(parents=True)
     shutil.copy(COMMANDS / "desktop" / "click.json", root / "desktop" / "click.json")
-    mutated = json.loads((COMMANDS / "desktop_win32" / "click.json").read_text(encoding="utf-8"))
+    mutated = json.loads((COMMANDS / "desktop" / "click.json").read_text(encoding="utf-8"))
+    mutated["id"] = "desktop.win32.click"
     mutated["input_schema"]["properties"]["extraKey"] = {"type": "string"}
     (root / "desktop_win32" / "click.json").write_text(
         json.dumps(mutated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

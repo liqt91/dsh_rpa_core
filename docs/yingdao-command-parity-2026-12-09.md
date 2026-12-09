@@ -109,7 +109,9 @@ OCR 扩展（表格/卡证/票据）、resourcesfile/xzip/base64、自定义指�
 ## 6. desktop 双后端合并
 
 方向已由维护者拍板（2026-12-09）：**指令面只留 `desktop.*`，后端降为实现细节**。
-切片与验收见 `.harness/tasks/M128-desktop-backend-merge.md`。要点：
+**已闭环（2026-12-09，M128 S1~S4）**：统一面 19 条、旧 `desktop.win32.*` 已整份硬切，
+执行器注册名为 `desktop.uia` / `desktop.win32`，由 `desktop.auto` 分派；细节见
+`docs/desktop_backends.md`。切片与验收见 `.harness/tasks/M128-desktop-backend-merge.md`。要点：
 
 - S1：补 `desktop.hotkey` / `desktop.menuSelect`（win32 独有能力提到统一面）；
 - S2：分派层按后端能力选择（UIA 优先，能力缺失才回退 win32，留证据；执行失败不回退）；

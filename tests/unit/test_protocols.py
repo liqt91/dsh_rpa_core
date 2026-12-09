@@ -111,6 +111,32 @@ def test_compile_accepts_explicit_references_and_capabilities():
     assert plan.catalog_digest == catalog().digest
 
 
+def test_compile_rejects_removed_win32_ids_after_the_hard_cut():
+    """M128 S3：旧 `desktop.win32.*` 不给静默改名/兼容路径，编译期就是未知指令。
+
+    期望来自**前缀不变量**（这个命名空间已整份退役），不从当前 catalog 反推——
+    否则把旧 manifest 放回去时，deleted-id 列表会变空、测试反而绿（自证假判据）。
+    """
+    cat = catalog()
+    assert not [name for name in cat if name.startswith("desktop.win32.")], (
+        "旧 win32 指令面复活了"
+    )
+    compiler = WorkflowCompiler(cat)
+    # 代表 id 覆盖生命周期 / 元素操作 / 上提的两条独有能力，够了；
+    # 前缀断言负责「任何旧 id 都不能存在」这条全集性质。
+    for command_id in (
+        "desktop.win32.attachWindow",
+        "desktop.win32.click",
+        "desktop.win32.hotkey",
+        "desktop.win32.menuSelect",
+    ):
+        with pytest.raises(WorkflowCompileError, match="Unknown command"):
+            compiler.compile(
+                workflow({"type": "action", "id": "legacy", "command": command_id, "with": {}}),
+                set(),
+            )
+
+
 def test_compile_rejects_unknown_command_and_forward_step():
     compiler = WorkflowCompiler(catalog())
     with pytest.raises(WorkflowCompileError, match="Unknown command"):
