@@ -696,6 +696,11 @@
       "id": "openflow-no-selection-steal",
       "title": "打开流程的自动预选不抢用户已选中/正在编辑的指令：只在没人动过时预选第一张",
       "passes": true
+    },
+    {
+      "id": "backlog-float-console-shell",
+      "title": "清 BACKLOG 两条：--float 判据改成「默认不传/show_float 才传」的行为断言；console shell 补 createSchedulesView stub 并把 import 名单改为现算",
+      "passes": true
     }
   ]
 }

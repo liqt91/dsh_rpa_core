@@ -153,6 +153,7 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
     // 这里只验导航切换，所以给空壳；refresh/loadFlows 必须存在，否则切页时会抛。
     createFlowsView: () => ({ refresh: async () => {}, render: () => {} }),
     createRunsView: () => ({ refresh: async () => {}, loadFlows: async () => {} }),
+    createSchedulesView: () => ({ refresh: async () => {}, render: () => {} }),
     // import 被剥掉后，顶层引用只能靠沙箱给：console.js 在模块顶部就把表格控件
     // 组装成 tableKit 注入给面板。这里**不真建表格**（本判据只验导航切换），
     // 但名字必须齐全——少给一个，顶层就 ReferenceError，整条接线判据直接失败。
@@ -177,6 +178,16 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
   const src = consoleSrc
     .replace(/^import .*$/gm, '')
     .replace(/from '\.\/boards\/panel\.js'/g, '')
+  // 名单从 console.js 的 import 现算，不手抄：拆模块 / 换库后漏补 stub 是这条判据
+  // 最常见的死法（M119 漏 ListTable、2026-12 漏 createSchedulesView），
+  // 与其等 ReferenceError，不如直接报「哪个名字没补」。
+  const imported = [...consoleSrc.matchAll(/^import\s*(?:\{([^}]*)\}|(\w+))\s+from\s/gm)]
+    .flatMap((m) => (m[1] ? m[1].split(',') : [m[2]]))
+    .map((s) => s.trim().split(/\s+as\s+/).pop().trim())
+    .filter(Boolean)
+  for (const name of imported) {
+    assert(name in sandbox, `console.js import 了 ${name}，但沙箱没补 stub`)
+  }
   const ctx = vm.createContext(sandbox)
   vm.runInContext(src, ctx, { filename: 'console.js' })
 

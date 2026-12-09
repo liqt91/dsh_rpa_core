@@ -110,3 +110,21 @@ def test_start_run_without_breakpoints_keeps_argv_clean(editor, monkeypatch):
     argv = captured["argv"]
     assert argv is not None
     assert "--breakpoints" not in argv, argv
+
+
+def test_start_run_default_does_not_pass_float(editor, monkeypatch):
+    """页面内调试不传 --float：浮窗只该出现在「离开编辑器也该看见」的正式运行上。"""
+    api, rel = editor
+    captured = _stub_spawn(editor, monkeypatch)
+    res = api.start_run(rel)
+    assert res["ok"] is True, res
+    assert "--float" not in captured["argv"], captured["argv"]
+
+
+def test_start_run_show_float_passes_float(editor, monkeypatch):
+    """show_float=True 必须真把 --float 送到 CLI：开关加了却不生效，比没有更坏。"""
+    api, rel = editor
+    captured = _stub_spawn(editor, monkeypatch)
+    res = api.start_run(rel, show_float=True)
+    assert res["ok"] is True, res
+    assert captured["argv"].count("--float") == 1, captured["argv"]

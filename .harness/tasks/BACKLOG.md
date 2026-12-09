@@ -1965,12 +1965,17 @@
 - **列被编辑后的处理方案**：目前系统列只读、业务列随便改。如果用户要「来源列被改了
   就拒绝」或「改了就记日志」，需要再加 `board.append` / `board.update` 的 `onEdit` 策略。
 
-## 2026-12-09 顺手发现的红（本轮未清，均与当日改动无关）
+## 2026-12-09 顺手发现的红（当日已清两条）
 
-- `tests/unit/test_runtime_float.py::test_gui_start_run_does_not_pass_float_flag`：断言 GUI `start_run`
-  不传 `--float`，而源码里仍 `argv.append("--float")`。在本分支 HEAD 上即红，未排查归属（疑似 xhs 浮层功能的欠账）。
-- `scripts/check_console_shell.mjs` 第 8 条：`console.js` 已拆成 `console/*.js`，脚本剥掉 import 后沙箱缺
-  `createSchedulesView`。该脚本未被任何门禁清单引用，所以一直没被发现；要么补沙箱 stub，要么把它纳入/移出门禁。
-- `tests/contract/test_xhs_*.py` 的 `test_copy_matches_main` 类：主 `workflows/` 与 `apps/xhs-workbench/workflows/`
-  副本不一致（当日 `workflows/xhs-modal-lazy/workflow.json` 有 q 的未提交改动，疑似同源）。是否同步副本由 q 定。
+- [x] `test_gui_start_run_does_not_pass_float_flag` → 已改。`--float` 是 `show_float` 的 opt-in
+  （q 拍板保留这个开关），旧断言写于该参数还不存在的时候，一加就恒红。改为行为断言：
+  默认不传 / `show_float=True` 必传（`tests/contract/test_editor_breakpoints.py`，真 handler +
+  替身子进程）；`test_runtime_float.py` 只守结构层的「开关在、且挂在 if 分支下」。
+  两条负向（无条件传 / 永不传）实测红并还原。
+- [x] `check_console_shell.mjs` 第 8 条 → 已修：沙箱补 `createSchedulesView`，import 名单改为从
+  console.js 现算、缺 stub 直接报「哪个名字没补」。**更正**：它在 `check_all.py` 的前端判据清单里
+  （之前误判「没被引用」是 Grep 默认跳过 `.harness` 隐藏目录所致），所以它红着 = 全门禁红。
+  另做一条行为负向（console.js 去掉信息板脏时拦跳页）确认接线判据仍有牙齿。
+- [ ] `test_xhs_*.py::test_copy_matches_main`：主 `workflows/` 与 `apps/xhs-workbench/workflows/`
+  副本不一致，疑似来自 q 未提交的 `workflows/xhs-modal-lazy/workflow.json` 改动，是否同步由 q 定。
 - 环境级老问题仍在：`.venv` 坏 ⇒ 子进程用例报 `No module named 'pydantic'` / `.venv/Scripts/python.exe` rc=5。

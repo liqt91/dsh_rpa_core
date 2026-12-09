@@ -172,10 +172,13 @@ def test_float_flag_not_accepted_by_resume(monkeypatch):
     assert exc.value.code == 2
 
 
-def test_gui_start_run_does_not_pass_float_flag():
-    """结构层判据：GUI 发起的是调试，命令行里不得出现 --float。
+def test_gui_start_run_float_flag_is_opt_in():
+    """--float 是**可选**的：只有 show_float=True（定时/后台正式运行）才传。
 
-    真跑 GUI 起不来（M109/M110 已知遗留）⇒ 钉住 start_run 的 argv 构造源码。
+    旧断言写于 show_float 参数还不存在的时候（「GUI 发起的是调试，命令行里不得出现
+    --float」），参数一加上它就恒红。行为层的两种取值（默认不传 / show_float=True 传）
+    由 tests/contract/test_editor_breakpoints.py 用真 handler + 替身子进程钉住，
+    这里只守「开关还在、且是 opt-in」这一层结构。
     """
     source = _API_PY.read_text(encoding="utf-8")
     marker = '@api_method("rpa.startRun")'
@@ -184,4 +187,7 @@ def test_gui_start_run_does_not_pass_float_flag():
     # 到下一个 api_method 装饰器为止，就是 start_run 的函数体
     body = body.split("\n@api_method(", 1)[0]
     assert '"run",' in body
-    assert "--float" not in body
+    assert "show_float: bool = False" in body, "show_float 开关没了（浮窗退化成永远开/永远关）"
+    assert "if show_float:" in body, "--float 没有挂在 show_float 分支下：调试也会弹浮窗"
+    # 传参动作必须出现在 if 之后，不能在它之前就无条件拼进 argv
+    assert body.index("if show_float:") < body.index('"--float"'), "--float 在开关判断之前就拼了"
