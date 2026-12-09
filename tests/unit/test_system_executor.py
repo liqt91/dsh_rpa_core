@@ -69,7 +69,11 @@ def test_run_application_path_must_exist():
 
 def test_empty_command_and_bad_cwd_are_rejected():
     executor = SystemExecutor()
-    empty = _run(executor.execute(_invocation("system.runCommand", {"command": "  "}), asyncio.Event()))
+    empty = _run(
+        executor.execute(
+            _invocation("system.runCommand", {"command": "  "}), asyncio.Event()
+        )
+    )
     assert empty.status == "error"
     assert "INVALID_INPUT" in str(empty.error)
     bad_cwd = _run(
