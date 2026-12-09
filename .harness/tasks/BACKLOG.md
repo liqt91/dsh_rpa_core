@@ -1979,3 +1979,9 @@
 - [ ] `test_xhs_*.py::test_copy_matches_main`：主 `workflows/` 与 `apps/xhs-workbench/workflows/`
   副本不一致，疑似来自 q 未提交的 `workflows/xhs-modal-lazy/workflow.json` 改动，是否同步由 q 定。
 - 环境级老问题仍在：`.venv` 坏 ⇒ 子进程用例报 `No module named 'pydantic'` / `.venv/Scripts/python.exe` rc=5。
+
+## 方向记录（未排期）
+
+- **通用工作台做壳、平台能力做成包**（小红书/抖音/微博复用同一侧边栏）：见
+  `.harness/adr/0025-platform-packs-on-generic-workbench.md`。前提是 ppx dev 通用壳先打磨好，
+  且壳里要先补「导航/视图注册点」；小红书作第一个包，不同时开抖音/微博。
