@@ -1690,11 +1690,12 @@ select {
 #consoleNav .consoleFoot {
   margin-top: auto; padding: 10px 12px; border-top: 1px solid var(--border);
 }
-/* 工作区路径可能很长，截断显示、全文进 title（console.js 里两个都写）。 */
+/* 工作区路径可能很长，截断显示、全文进 title（console.js 里两个都写）；点一下复制全文。 */
 .consoleWorkspace {
-  display: block; color: var(--faint); font-size: 11px;
+  display: block; color: var(--faint); font-size: 11px; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.consoleWorkspace:hover { color: var(--text); text-decoration: underline; }
 
 #consoleMain { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .consolePanel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; }
@@ -1711,6 +1712,17 @@ select {
 }
 .consoleHeadBar button:hover { background: var(--hover); }
 .consoleHeadBar button:disabled { opacity: .45; cursor: default; }
+/* 搜索/排序跟着按钮同排，窄窗口先缩搜索框，不让它把按钮顶到第二行。 */
+.consoleHeadBar .flowSearch {
+  width: 170px; min-width: 90px; height: 26px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.consoleHeadBar .flowSort {
+  height: 26px; padding: 0 4px;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); font: inherit;
+}
 .consoleNotice {
   flex: 0 0 auto; padding: 8px 18px; color: var(--muted); font-size: 12px;
   background: var(--surface); border-bottom: 1px solid var(--border);
@@ -1779,6 +1791,17 @@ select {
 }
 .flowMenu.open { display: flex; }
 .flowMenu button { width: 100%; text-align: left; }
+/* 列表底部永远留一个插入口：末尾没有落点时，用户不知道「新建」会落到哪。
+   无命中/无流程时换成解释性空态，而不是一片白。 */
+.flowTail, .flowEmpty {
+  margin-top: 6px; padding: 10px 14px; border-radius: 6px;
+  color: var(--faint); font-size: 12px;
+}
+.flowTail { border: 1px dashed var(--border); background: none; }
+.flowTail { display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--faint); }
+.flowTail:hover { border-color: var(--info); color: var(--info); }
+.flowEmpty { border: 1px solid var(--border); background: var(--surface); line-height: 1.8; }
+.flowEmpty button { margin-left: 8px; }
 
 /* 历史用等宽网格列：状态/流程/时间/耗时/步数/原因，失败原因占最后一列弹性宽。 */
 .runRow {

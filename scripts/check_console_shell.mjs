@@ -30,6 +30,14 @@ function check(name, fn) {
     results.push({ name, ok: false, detail: String(error.message || error) })
   }
 }
+async function checkAsync(name, fn) {
+  try {
+    await fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error.message || error) })
+  }
+}
 function assert(cond, msg) {
   if (!cond) throw new Error(msg)
 }
@@ -110,7 +118,7 @@ check('导航项文字垂直居中（全局 button{height:26px} 会把文字挤�
   assert(count && /margin-left:\s*0/.test(count[1]), '徽标没覆盖全局 margin-left:auto')
 })
 
-check('接线：console.js 真按 data-view 切 active，并在信息板脏时拦住跳页', () => {
+await checkAsync('接线：console.js 真按 data-view 切 active，并在信息板脏时拦住跳页', async () => {
   const classListOf = (node) => ({
     toggle(c, on) {
       const set = new Set(node.className.split(/\s+/).filter(Boolean))
@@ -142,6 +150,7 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
   make('consoleWorkspace', 'consoleWorkspace')
 
   const calls = []
+  const copied = []
   const sandbox = {
     document: {
       querySelectorAll: (sel) => (sel === '.consoleNavItem' ? navs : []),
@@ -170,6 +179,7 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
     createImage: () => null,
     createCells: () => ({}),
     typeIcon: () => '',
+    navigator: { clipboard: { writeText: async (text) => { copied.push(text) } } },
     window: { confirm: () => false },
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -199,6 +209,16 @@ check('接线：console.js 真按 data-view 切 active，并在信息板脏时�
     '信息板有未保存编辑、用户选了取消，却还是跳走了',
   )
   assert(!nodes.get('panel-flows').className.includes('active'), 'flows 被错误点亮')
+
+  // 工作区路径被省略号截断，点一下要把全文写进剪贴板（不是只报成功）。
+  await new Promise((r) => setImmediate(r))
+  nodes.get('consoleWorkspace').click()
+  await new Promise((r) => setImmediate(r))
+  assert(copied.length === 1 && copied[0] === '/ws', `工作区路径没复制全文：${JSON.stringify(copied)}`)
+  assert(
+    nodes.get('consoleStatus').textContent.includes('已复制'),
+    '复制成功没有状态回执',
+  )
 })
 
 let failed = 0

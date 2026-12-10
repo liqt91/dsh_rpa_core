@@ -152,6 +152,15 @@ check('一档结构：卡片压到 44px、操作收进 ⋯、导航有选中色�
   assert(/\.consoleNavItem\.active::before[\s\S]{0,180}var\(--info\)/.test(css), '导航选中态没有色条')
 })
 
+check('二档结构：搜索/排序控件、空态与末尾落点都有样式', () => {
+  for (const id of ['flowsSearch', 'flowsSort']) {
+    assert(consoleHtml.includes(`id="${id}"`), `index.html 缺 #${id}`)
+  }
+  for (const needle of ['.flowSearch', '.flowSort', '.flowTail', '.flowEmpty']) {
+    assert(css.includes(needle), `style.css 缺 ${needle}`)
+  }
+})
+
 check('后端 RPC：七个方法都注册，且删除/改名要拦「正在编辑器中打开」', () => {
   for (const method of ['listFlows', 'createFlow', 'copyFlow', 'renameFlow', 'deleteFlow', 'listRuns', 'readRun', 'flowDeletePreview']) {
     assert(apiSrc.includes(`@api_method("rpa.${method}")`), `api.py 没注册 rpa.${method}`)
@@ -219,6 +228,89 @@ await checkAsync('一档接线：常驻只有打开 + ⋯，菜单互斥展开�
   await new Promise((r) => setImmediate(r))
   await new Promise((r) => setImmediate(r))
   assert(calls.some((c) => c.name === 'rpa.copyFlow' && c.args.name === 'demo'), '菜单里的复制没接上 RPC')
+})
+
+const FLOWS_SORTED = {
+  ok: true,
+  flows: [
+    { ...FLOWS.flows[0], modifiedAt: 100 },
+    { ...FLOWS.flows[1], modifiedAt: 300, elementCount: 0 },
+    { id: 'xhs-flow', path: 'workflows/xhs-flow/workflow.json', title: 'zz-元素最多',
+      elementCount: 9, modifiedAt: 200, error: null, lastRun: null },
+  ],
+}
+const flowIds = ['flowsList', 'flowsRefresh', 'flowsNew', 'flowsSearch', 'flowsSort']
+
+await checkAsync('二档接线：搜索过滤 + 无命中解释 + 排序按字段现算', async () => {
+  const calls = []
+  const { view, nodes } = makeView('flows.js', 'createFlowsView', flowIds, {
+    calls, responses: { 'rpa.listFlows': FLOWS_SORTED },
+  })
+  await view.refresh()
+  const list = nodes.get('flowsList')
+  const titles = () => list.children
+    .filter((n) => n.className.includes('flowRow'))
+    .map((n) => textOf(n).split(' ')[0])
+  // 默认「最近修改」：modifiedAt 最大的 broken 排第一。
+  assert(titles()[0] === 'broken', `默认排序不对：${titles().join('/')}`)
+
+  nodes.get('flowsSearch').value = '元素最多'
+  nodes.get('flowsSearch').handlers.input[0]({})
+  assert(titles().length === 1 && titles()[0] === 'zz-元素最多', `搜索没过滤：${titles().join('/')}`)
+
+  nodes.get('flowsSearch').value = '不存在的流程'
+  nodes.get('flowsSearch').handlers.input[0]({})
+  const empty = list.children.find((n) => n.className.includes('flowEmpty'))
+  assert(empty && textOf(empty).includes('没有匹配'), '无命中没解释，还是空态「还没有流程」')
+
+  nodes.get('flowsSearch').value = ''
+  nodes.get('flowsSearch').handlers.input[0]({})
+  nodes.get('flowsSort').value = 'elements'
+  nodes.get('flowsSort').handlers.change[0]({})
+  assert(titles()[0] === 'zz-元素最多', `按元素数排序没把 9 个元素的排前面：${titles().join('/')}`)
+  nodes.get('flowsSort').value = 'name'
+  nodes.get('flowsSort').handlers.change[0]({})
+  assert(titles().length === 3, '换排序把流程弄丢了')
+})
+
+await checkAsync('二档接线：空态与列表末尾都有新建入口，真调 createFlow', async () => {
+  const calls = []
+  const { view, nodes, location, prompts } = makeView('flows.js', 'createFlowsView', flowIds, {
+    calls,
+    responses: {
+      'rpa.listFlows': { ok: true, flows: [] },
+      'rpa.createFlow': { ok: true, id: 'from-empty', path: 'workflows/from-empty/workflow.json' },
+    },
+    promptReply: 'from-empty',
+  })
+  await view.refresh()
+  const list = nodes.get('flowsList')
+  const empty = list.children.find((n) => n.className.includes('flowEmpty'))
+  assert(empty && textOf(empty).includes('还没有流程'), '真·空态文案丢了')
+  const emptyBtn = buttonsOf(empty)[0]
+  assert(emptyBtn, '空态里没有新建按钮')
+  emptyBtn.click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  assert(calls.filter((c) => c.name === 'rpa.createFlow').length === 1, '空态新建没调 createFlow')
+  assert(location.href.includes('from-empty'), '空态新建完没打开')
+
+  const calls2 = []
+  const other = makeView('flows.js', 'createFlowsView', flowIds, {
+    calls: calls2,
+    responses: {
+      'rpa.listFlows': FLOWS,
+      'rpa.createFlow': { ok: true, id: 'from-tail', path: 'workflows/from-tail/workflow.json' },
+    },
+    promptReply: 'from-tail',
+  })
+  await other.view.refresh()
+  const tail = other.nodes.get('flowsList').children.find((n) => n.className.includes('flowTail'))
+  assert(tail, '列表末尾没有新建落点')
+  tail.click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  assert(calls2.some((c) => c.name === 'rpa.createFlow'), '末尾新建没调 createFlow')
 })
 
 await checkAsync('新建流程：调 createFlow 并直接打开它', async () => {

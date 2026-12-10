@@ -107,6 +107,22 @@ ppx
     if (target) {
       target.textContent = info.workspace || ''
       target.title = info.workspace || ''
+      // 路径被省略号截断后，重新选全文很烦：点一下复制。没有剪贴板能力就明说，
+      // 不能「点了没反应」也不能谎报已复制。
+      target.addEventListener('click', async () => {
+        const text = target.textContent || ''
+        const clipboard = globalThis.navigator?.clipboard
+        if (!clipboard?.writeText) {
+          setStatus('当前环境不支持复制，请手动选择路径')
+          return
+        }
+        try {
+          await clipboard.writeText(text)
+          setStatus('已复制工作区路径')
+        } catch {
+          setStatus('复制失败，请手动选择路径')
+        }
+      })
     }
   })
   .catch((error) => setStatus(`连接失败：${error.code || ''} ${error.message || error}`))

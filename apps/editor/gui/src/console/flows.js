@@ -10,9 +10,13 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     list: document.querySelector('#flowsList'),
     refresh: document.querySelector('#flowsRefresh'),
     create: document.querySelector('#flowsNew'),
+    search: document.querySelector('#flowsSearch'),
+    sort: document.querySelector('#flowsSort'),
   }
   let items = []
   let busy = false
+  let query = ''
+  let sortBy = 'recent'
   let openMenu = null
 
   // 同时只开一个 ⋯ 菜单：多个菜单展开时会互相盖住，且不知道点的是哪行的操作。
@@ -136,17 +140,59 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     return row
   }
 
+  // 搜索只看名称/id：meta 里「尚未运行」这类状态词不是流程身份，搜它只会误导。
+  // 排序的「最近修改」用后端给的 modifiedAt，不拿 lastRun 冒充——跑过的老流程不该排到前面。
+  function visibleItems() {
+    const q = query.trim().toLocaleLowerCase()
+    const matched = items.filter((item) =>
+      !q || String(item.title || '').toLocaleLowerCase().includes(q)
+        || String(item.id || '').toLocaleLowerCase().includes(q),
+    )
+    const byName = (a, b) => String(a.title || a.id || '').localeCompare(String(b.title || b.id || ''), 'zh-CN')
+    const comparers = {
+      recent: (a, b) => (b.modifiedAt || 0) - (a.modifiedAt || 0) || byName(a, b),
+      name: byName,
+      elements: (a, b) => (b.elementCount || 0) - (a.elementCount || 0) || byName(a, b),
+    }
+    return matched.sort(comparers[sortBy] || comparers.recent)
+  }
+
+  function createFlow() {
+    const name = document.defaultView.prompt?.('新流程 id（英文开头，英文/数字/-_）', '')
+    if (!name) return
+    return act(() => ppx.call('rpa.createFlow', { name }), () => `已创建 ${name}`).then((res) => {
+      if (res) open(res.path)
+    })
+  }
+
   function render() {
     if (!el.list) return
     closeMenu()
     el.list.replaceChildren()
     el.list.classList.remove('consoleEmpty')
-    if (!items.length) {
+    const shown = visibleItems()
+    if (!shown.length) {
       el.list.classList.add('consoleEmpty')
-      el.list.textContent = '工作区里还没有流程。点「新建流程」造一个，或在 workflows/ 下放入流程目录。'
+      const box = mk('div', 'flowEmpty')
+      box.append(mk('div', '', items.length
+        ? `没有匹配「${query.trim()}」的流程。换个名称或 id 试试。`
+        : '工作区里还没有流程。创建一条，或在 workflows/ 下放入流程目录。'))
+      if (!items.length) {
+        const btn = mk('button', 'primary', '新建流程')
+        btn.type = 'button'
+        btn.disabled = busy
+        btn.addEventListener('click', createFlow)
+        box.append(btn)
+      }
+      el.list.append(box)
       return
     }
-    for (const item of items) el.list.append(rowFor(item))
+    for (const item of shown) el.list.append(rowFor(item))
+    const tail = mk('button', 'flowTail', '＋ 新建流程（放在列表末尾）')
+    tail.type = 'button'
+    tail.disabled = busy
+    tail.addEventListener('click', createFlow)
+    el.list.append(tail)
   }
 
   async function refresh() {
@@ -162,11 +208,14 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
   }
 
   el.refresh?.addEventListener('click', () => refresh())
-  el.create?.addEventListener('click', async () => {
-    const name = document.defaultView.prompt?.('新流程 id（英文开头，英文/数字/-_）', '')
-    if (!name) return
-    const res = await act(() => ppx.call('rpa.createFlow', { name }), () => `已创建 ${name}`)
-    if (res) open(res.path)
+  el.create?.addEventListener('click', createFlow)
+  el.search?.addEventListener('input', () => {
+    query = el.search.value || ''
+    render()
+  })
+  el.sort?.addEventListener('change', () => {
+    sortBy = el.sort.value || 'recent'
+    render()
   })
 
   render()

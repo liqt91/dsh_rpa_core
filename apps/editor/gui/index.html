@@ -28,6 +28,13 @@
         <div class="consoleHead">
           <h1>流程</h1>
           <span class="consoleHeadBar">
+            <input id="flowsSearch" class="flowSearch" type="search" autocomplete="off"
+                   placeholder="搜索名称 / id" aria-label="搜索流程" />
+            <select id="flowsSort" class="flowSort" aria-label="流程排序">
+              <option value="recent">最近修改</option>
+              <option value="name">名称</option>
+              <option value="elements">元素数</option>
+            </select>
             <button type="button" id="flowsRefresh">刷新</button>
             <button type="button" class="primary" id="flowsNew">新建流程</button>
           </span>
