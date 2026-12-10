@@ -74,6 +74,7 @@ main {
 }
 aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 #left {
+  position: relative; /* 指令预览贴在底部浮起，脱离 flex 流 */
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column; overflow: hidden;
 }
@@ -165,11 +166,14 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .nsCount { margin-left: auto; flex: 0 0 auto; color: var(--faint); font-size: 11px; letter-spacing: 0; }
 .nsChevron { flex: 0 0 auto; color: var(--faint); font-size: 17px; line-height: 1; transition: transform .12s; }
 .nsEntry[aria-expanded="true"] .nsChevron { transform: rotate(90deg); }
+/* 展开中的分类给一层浅底：8 条子项和下面那些没展开的分类行字号一样，
+   不给父行做标记时，视线滑到子项末尾就分不清「接下来的行属于谁」。 */
+.nsEntry[aria-expanded="true"] { background: var(--hover); }
 .nsTreeGroup { border-bottom: 1px solid var(--border); padding: 2px 0 4px; }
 .nsTreeChildren { position: relative; padding: 2px 0 4px; }
 .nsTreeChildren::before {
   content: ""; position: absolute; left: 18px; top: 2px; bottom: 6px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-strong);
 }
 .nsTreeChildren .commandRow { padding-left: 30px; }
 .commandRow .commandLabel { flex: 1 1 auto; }
@@ -183,9 +187,14 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .cmd.selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--primary); }
 /* 左栏窄到 172px 时长标签会被硬切（overflow:hidden 没有省略号） */
 .cmd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 预览是「点一下看看」的临时信息，不该改写列表高度：原来它占在列表下面，
+   一选中指令列表就矮一截、刚看到的分类被推到滚动区外。改成贴着左栏底部浮起来。 */
 .commandPreview {
-  flex: 0 0 auto; max-height: 210px; overflow: auto;
-  padding: 10px 12px; border-top: 1px solid var(--border); background: var(--sunken);
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  max-height: 52vh; overflow: auto;
+  padding: 10px 12px; border-top: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 -8px 18px rgba(25, 35, 45, .10);
 }
 .commandPreview[hidden] { display: none; }
 .commandPreviewTitle { font-weight: 600; color: var(--text); }
@@ -645,7 +654,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 
 .formBar {
   flex: 0 0 auto;
-  display: flex; gap: 8px; align-items: center;
+  display: flex; gap: 8px; align-items: center; justify-content: flex-end;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
 }

@@ -542,6 +542,18 @@ check('指令预览：单击后显示用途/必填/输出，未选中时不占�
   const second = preview.children.map((n) => n.textContent).join('\n')
   assert(second.includes('记录日志') && !second.includes('网页截图'), '切换指令后预览残留了上一条')
   assert(!second.includes('必填：'), '没有必填参数时仍显示「必填：」')
+
+  // 预览必须脱离文档流：它还占着 flex 位置时，一选中指令列表就矮一截，
+  // 刚看到的分类被推到滚动区外（「点一下整列跳了一下」）。这里只查这一条结构事实，
+  // 能不能真浮起来由真机截图确认。
+  assert(
+    /\.commandPreview\s*\{[^}]*position:\s*absolute/.test(css),
+    '指令预览回到文档流里了（会挤压指令列表高度）',
+  )
+
+  // 浮起来就会盖住列表底部几行，所以必须能关：再点一次同一条收起。
+  group('data').querySelector('.commandRow').dispatch('click')
+  assert(preview.hidden === true, '再点一次同一条指令，预览没有收起（挡住了下面的指令）')
 })
 
 check('全局参数提示：引用语法与模型一致（{{inputs.名称}}）', () => {

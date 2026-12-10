@@ -984,12 +984,31 @@ checkAsync('浮层：默认关闭且单击不弹，双击指令卡片才打开�
   cardEl.dispatch('click')
   assert(run('el.float.hidden') === true, '单击卡片不应该默认弹出编辑框')
 
-  // 双击才展示编辑框并贴右上角落位
-  cardEl.dispatch('dblclick')
-  assert(run('el.float.hidden') === false, '双击指令卡片后浮层没打开')
-  assert(run('el.floatTitle.textContent') === '记录日志', `标题没跟随节点：${run('el.floatTitle.textContent')}`)
-  assert(run('el.float.style.left') === '1160px', `初始没贴右：${run('el.float.style.left')}`)
-  assert(run('el.float.style.top') === '64px', `初始压到顶栏上了：${run('el.float.style.top')}`)
+  // 双击才展示编辑框，并**贴着这张卡片**落位（不是固定右上角）。
+  // rect 要打在 El 原型上：selectCard 会 renderCards() 重建卡片节点，预先挂在
+  // cardEl 实例上的 getBoundingClientRect 会被新实例顶掉（判据当场退化成默认 rect）。
+  const cardRect = { left: 400, right: 900, top: 120, bottom: 158, width: 500, height: 38 }
+  const baseRect = El.prototype.getBoundingClientRect
+  El.prototype.getBoundingClientRect = function () {
+    return this.dataset && this.dataset.nodeId === 'log1' ? cardRect : baseRect.call(this)
+  }
+  try {
+    cardEl.dispatch('dblclick')
+    assert(run('el.float.hidden') === false, '双击指令卡片后浮层没打开')
+    assert(run('el.floatTitle.textContent') === '记录日志', `标题没跟随节点：${run('el.floatTitle.textContent')}`)
+    // 关系断言，不写死绝对像素：浮层右缘与卡片右缘留 12px 对齐、顶部与卡片齐平。
+    // 退回「固定右上角」时 left 会变成 1160（与卡片无任何关系），这两条立刻报红。
+    const spotLeft = parseFloat(run('el.float.style.left'))
+    const spotTop = parseFloat(run('el.float.style.top'))
+    const floatW = run('el.float.getBoundingClientRect().width')
+    assert(
+      Math.abs(spotLeft + floatW - (cardRect.right - 12)) <= 1,
+      `浮层没跟卡片右缘对齐：left=${spotLeft} width=${floatW}`,
+    )
+    assert(Math.abs(spotTop - cardRect.top) <= 1, `浮层没跟卡片顶对齐：${spotTop}`)
+  } finally {
+    El.prototype.getBoundingClientRect = baseRect
+  }
 })
 
 checkAsync('浮层：已展开时切换节点只换标题，不把用户拖到的位置弹回去', async () => {

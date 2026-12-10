@@ -284,6 +284,33 @@ function setFloatPos(left, top) {
   return { left: x, top: y }
 }
 
+/* 浮层落点：跟被编辑那张卡片挂钩，而不是固定贴屏幕右上角。
+ *
+ * 原来固定右上角——双击第 1 行卡片，浮层出现在屏幕另一端，眼睛要在两处之间来回。
+ * 但卡片是**满宽**的（占掉整个中栏），右侧根本放不下 460px 的窗：要么翻到左边盖住
+ * 指令栏，要么怼到屏幕外。所以改成「浮在这张卡片上、右缘对齐」——位置随卡片走，
+ * 视觉上是从这一行长出来的，视线不用离开卡片区。 */
+const FLOAT_GAP = 12
+function floatSpotFor(card, width, vw, vh) {
+  const fallback = { left: vw - width - 20, top: FLOAT_TOP }
+  const nodeId = card && card.id
+  if (!nodeId || !el.cards || typeof el.cards.querySelector !== 'function') return fallback
+  let row = null
+  try {
+    const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(nodeId) : nodeId
+    row = el.cards.querySelector(`[data-node-id="${escaped}"]`)
+  } catch {
+    row = null
+  }
+  const rect = row && row.getBoundingClientRect ? row.getBoundingClientRect() : null
+  if (!rect || !Number.isFinite(rect.top) || !(rect.width > 0)) return fallback
+  // 右缘与卡片右缘留 12px 对齐；卡片贴屏幕右边时再往左收进视口
+  const left = Math.max(FLOAT_MARGIN, Math.min(rect.right, vw - FLOAT_MARGIN) - width - FLOAT_GAP)
+  // 上下跟卡片顶对齐；卡片贴近底部时上提一点，别让窗跑出视口
+  const top = Math.max(FLOAT_TOP, Math.min(rect.top, vh - 260))
+  return { left, top }
+}
+
 function openNodeFloat(card) {
   if (!el.float) return
   // hidden 的（或从没显示过的）才落位：切换节点时保留用户拖到的位置，
@@ -293,8 +320,9 @@ function openNodeFloat(card) {
     const box = el.float.getBoundingClientRect?.()
     const width = box && Number.isFinite(box.width) && box.width > 0 ? box.width : FLOAT_DEFAULT_W
     const vw = Number.isFinite(window.innerWidth) ? window.innerWidth : 1280
-    // 默认贴右上——就是原来右栏待的位置，肌肉记忆不用改
-    setFloatPos(vw - width - 20, FLOAT_TOP)
+    const vh = Number.isFinite(window.innerHeight) ? window.innerHeight : 900
+    const spot = floatSpotFor(card, width, vw, vh)
+    setFloatPos(spot.left, spot.top)
   }
   // 模态：编辑窗开着就把其它区域罩住。遮罩在浮层之下（z 25 < 30），
   // 所以浮层自己的按钮、fx 菜单、提示条照常能点。
@@ -654,6 +682,19 @@ function setStatus(text, detail = '') {
   el.status.title = detail || text
 }
 
+/* 参数加载耗时：平时不显示。
+ *
+ * 它原本常驻在浮层标题右侧，用户看到的是「节点详情 0.0 ms」——一个跟当前任务毫无
+ * 关系、又看不懂的数字。但真慢的时候（大 manifest、冷盘）它是最有用的线索，所以
+ * 不删，只在超过 200ms 时冒出来，完整数值留在 tooltip 里。 */
+const RPC_MS_VISIBLE_FROM = 200
+function setRpcMs(ms) {
+  if (!el.rpcMs) return
+  const slow = Number.isFinite(ms) && ms >= RPC_MS_VISIBLE_FROM
+  el.rpcMs.textContent = slow ? `${Math.round(ms)} ms` : ''
+  el.rpcMs.title = slow ? `这一步的参数加载用了 ${Math.round(ms)} ms（超过 ${RPC_MS_VISIBLE_FROM}ms 才显示）` : ''
+}
+
 function renderCommandPreview(command) {
   const box = el.commandPreview
   if (!box) return
@@ -710,6 +751,15 @@ function renderCommands(list) {
       setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
     )
     row.addEventListener('click', () => {
+      // 再点一次同一条 = 收起预览。预览是浮在列表上的（会盖住底部几行），
+      // 没有关闭入口的话，看完想接着翻下面的指令只能去滚轮里找缝。
+      if (selectedCommandId === c.id && el.commandPreview && !el.commandPreview.hidden) {
+        selectedCommandId = ''
+        el.cmds.querySelectorAll('.commandRow.selected').forEach((item) => item.classList.remove('selected'))
+        setStatus('', '')
+        renderCommandPreview(null)
+        return
+      }
       selectedCommandId = c.id
       el.cmds.querySelectorAll('.commandRow.selected').forEach((item) => item.classList.remove('selected'))
       row.classList.add('selected')
@@ -809,7 +859,7 @@ async function insertCommand(command, dropTarget = null) {
   } catch (error) {
     setStatus(`${error.code}: ${error.message}`)
   } finally {
-    el.rpcMs.textContent = `${(performance.now() - t0).toFixed(0)} ms`
+    setRpcMs(performance.now() - t0)
   }
 }
 
@@ -898,7 +948,7 @@ async function moveCard(nodeId, target) {
   } catch (error) {
     setStatus(`${error.code}: ${error.message}`)
   } finally {
-    el.rpcMs.textContent = `${(performance.now() - t0).toFixed(0)} ms`
+    setRpcMs(performance.now() - t0)
   }
 }
 
@@ -3017,7 +3067,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
   const t0 = performance.now()
   try {
     const res = await ppx.call(rpc, { path: currentPath, node_id: card.id })
-    el.rpcMs.textContent = `${(performance.now() - t0).toFixed(1)} ms`
+    setRpcMs(performance.now() - t0)
     fields = res.fields || []
     groups = res.groups || []
     outputs = res.outputs || []
@@ -3170,7 +3220,7 @@ async function openFlow(path) {
     formError = null
     renderForm()
     el.detail.textContent = ''
-    el.rpcMs.textContent = ''
+    setRpcMs(0)
     el.title.replaceChildren(
       mk('span', null, flow.name),
       // 可见只留「路径 · 行数」；sha 和耗时是排查用的，放 tooltip，不占标题的横向预算
@@ -5497,7 +5547,7 @@ async function runFlow() {
     renderRunSummary('bad', `${error.code}：${error.message}`, [])
     setStatus(`${error.code}：${error.message}`)
   } finally {
-    el.rpcMs.textContent = `${(performance.now() - t0).toFixed(0)} ms`
+    setRpcMs(performance.now() - t0)
     if (!RUN.running) el.run.disabled = !currentPath
   }
 }
@@ -5631,9 +5681,10 @@ async function boot() {
     flows = info.flows
     // 顶栏只放「看一眼就够」的短句：整条诊断串（digest/首帧/耗时）太长，
     // 在 1280 宽下会把流程下拉和按钮往右挤，全文进 tooltip。
-    const brief = `catalog ${info.commands.length} · Python ${info.python}`
+    // 顶栏不塞诊断串：这个位置的用户价值是「刚才那步做了什么」，启动时显示
+    // `catalog 111 · Python 3.13.13` 既看不懂、一操作又被顶掉。完整诊断进 tooltip。
     setStatus(
-      brief,
+      '已就绪',
       `catalog ${info.commands.length} 条 · digest ${info.catalogDigest} · Python ${info.python}` +
         ` · 首帧→数据 ${(performance.now() - t0).toFixed(0)} ms（catalog ${info.catalogMs} ms）`,
     )
