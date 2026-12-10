@@ -242,7 +242,8 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .card .sum {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* 按内容宽度排列：备注紧跟自然语义，而不是被弹性空白推到卡片右端。 */
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font: 13px/1.4 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
 }
 .card .actionSummary { font-weight: 500; }

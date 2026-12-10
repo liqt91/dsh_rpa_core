@@ -605,3 +605,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-10 | command-natural-summaries | done | 按 q 实拍反馈恢复卡片中文指令名称（名称与摘要各司其职）；39 条缺失指令补齐 x-comment，覆盖 111/111。整串引用正文去花括号，waitLoad 显示「等待网页对象webpage加载完成」。33 项摘要测试、卡片 10/10、断点 4/4、编译定位 5/5、架构/标签/工作区闸与 vite build 绿；4 刀负向精确红并 md5 还原。
 2026-12-10 | command-summary-hierarchy | done | 名称加粗 600，备注紧跟名称；空泛摘要在有备注时隐藏，有效参数摘要保留。条件操作符中文化，循环去 as/.. 写法；点击改为「左键单击X的元素中心」，截图显示网页/范围/保存位置。35 项摘要测试、UI 11/11、参数 65/65、断点/编译/静态闸与 build 绿；6 刀负向精确红并 md5 还原。
 2026-12-10 | card-comment-delete-layout | done | 按 q 实拍将有效自然语义排在备注前（空泛脚本摘要仍隐藏）；删除按钮 margin-left:auto，无摘要卡片也固定右对齐。UI 11/11、vite build 绿；顺序与右对齐两刀负向精确红并 md5 还原。
+2026-12-10 | card-summary-compact-layout | done | 摘要容器改 flex:0 1 auto 按内容宽度排列：备注贴近自然语义，无摘要时贴近指令名称，删除按钮仍固定右缘。UI 11/11、vite build 绿；摘要重新撑满的负向精确红并 md5 还原。

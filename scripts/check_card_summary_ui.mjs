@@ -382,6 +382,7 @@ check('样式层：token 有独立 hover/focus 规则，备注弱于动作主文
   assert(/\.card\s+\.actionSummary\s*\{[^}]*font-weight:\s*500/.test(css), '动作主文案没有主层级')
   assert(/\.card\s+\.nodeCommentText\s*\{[^}]*color:\s*var\(--muted\)/.test(css), '备注没有次级颜色')
   assert(/\.card\s+\.del\s*\{[^}]*margin-left:\s*auto/.test(css), '无摘要卡片的删除按钮没有右对齐')
+  assert(/\.card\s+\.sum\s*\{[^}]*flex:\s*0 1 auto/.test(css), '摘要仍撑满余宽，备注无法贴近自然语义')
 })
 
 check('渲染层：token 的 tag 变成类别 class，老数据仍能渲染', () => {
