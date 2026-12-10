@@ -19,10 +19,11 @@
         "id": "openHome",
         "command": "browser.navigate",
         "with": {
-          "browserType": "{{inputs.browserType}}",
+          "browserType": "msedge",
           "url": "https://www.xiaohongshu.com/explore",
           "action": "goto",
-          "timeoutMs": 20000
+          "timeoutMs": 20000,
+          "onTimeout": "error"
         },
         "output_aliases": {
           "sessionId": "webpage"
@@ -335,10 +336,6 @@
                       "message": "命中风控：页面显示「该笔记无法查看」，帖子弹层不会渲染，已停止采集",
                       "level": "error"
                     }
-                  },
-                  {
-                    "type": "return",
-                    "id": "stopRisk"
                   }
                 ],
                 "else": []
@@ -651,6 +648,12 @@
         "with": {
           "sessionId": "{{webpage}}"
         }
+      },
+      {
+        "type": "action",
+        "id": "n1",
+        "command": "desktop.attachWindow",
+        "with": {}
       }
     ]
   }
