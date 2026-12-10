@@ -434,6 +434,7 @@ check('指令库：中文分类可折叠，搜索自动展开且清空后恢复'
   run('el.search.value = ""; commandGroupOpen.clear(); renderCommands(commands)')
   let sections = nodeById('cmds').querySelectorAll('.nsSection')
   assert(sections.length === 3, `两个指令域 + 流程控制应为 3 组：${sections.length}`)
+  assert(sections[0].dataset.ns === 'control', '流程控制没有放在指令分类最前面')
   const browser = () => sections.find((section) => section.dataset.ns === 'browser')
   assert(browser().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
   assert(browser().querySelector('.cmd').title === 'browser.click', '指令完整 id 没留在悬浮提示')
@@ -457,7 +458,9 @@ check('指令库：折叠分组里的点击仍插入原指令', () => {
   run('globalThis.__insertOriginal = insertCommand; globalThis.__inserted = null')
   run('insertCommand = (command) => { globalThis.__inserted = command.id }')
   try {
-    nodeById('cmds').querySelector('.nsSection').querySelector('.cmd').dispatch('click')
+    nodeById('cmds').querySelectorAll('.nsSection')
+      .find((section) => section.dataset.ns === 'browser')
+      .querySelector('.cmd').dispatch('click')
     assert(run('globalThis.__inserted') === 'browser.click', '点击没有调到原指令插入路径')
   } finally {
     run('insertCommand = globalThis.__insertOriginal')

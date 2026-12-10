@@ -680,17 +680,18 @@ function renderCommands(list) {
     el.cmds.append(section)
   }
 
+  // 流程控制是编排骨架，固定先于具体指令；搜索过滤与 cmdCount 口径不变。
+  const controls = q
+    ? CONTROL_NODES.filter((c) => c.id.toLowerCase().includes(q) || c.label.includes(q))
+    : CONTROL_NODES
+  if (controls.length) appendGroup('control', controls)
+
   const groups = new Map()
   for (const c of list) {
     if (!groups.has(c.ns)) groups.set(c.ns, [])
     groups.get(c.ns).push(c)
   }
   for (const [ns, items] of groups) appendGroup(ns, items)
-  // 控制流与搜索框共用一份过滤：搜「如果」也要能找到它。cmdCount 仍只数 catalog 指令。
-  const controls = q
-    ? CONTROL_NODES.filter((c) => c.id.toLowerCase().includes(q) || c.label.includes(q))
-    : CONTROL_NODES
-  if (controls.length) appendGroup('control', controls)
   el.cmdCount.textContent = `${list.length} 条`
 }
 
