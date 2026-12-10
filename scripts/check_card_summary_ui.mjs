@@ -278,7 +278,7 @@ check('节点注释与失败定位：注释上卡片，runFinished 可点回失�
   assert(run('selected?.id') === 'n1', '点击没有定位到失败卡片')
 })
 
-check('节点注释：有参数摘要仍保留，且备注排在摘要前', () => {
+check('节点注释：有参数摘要仍保留，且备注排在摘要后', () => {
   run('cards = []')
   run(`cards.push(${JSON.stringify({ ...CARD, comment: '确认筛选条件已展开' })})`)
   run('renderCards()')
@@ -286,7 +286,7 @@ check('节点注释：有参数摘要仍保留，且备注排在摘要前', () =
   const note = row.querySelector('.nodeCommentText')
   const action = row.querySelector('.actionSummary')
   assert(note && action, '有参数信息的摘要被备注吞掉了')
-  assert(row.children.indexOf(note) < row.children.indexOf(action), '备注没有排到动作摘要前')
+  assert(row.children.indexOf(note) > row.children.indexOf(action), '备注没有排到动作摘要后')
 })
 
 check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文本', () => {
@@ -381,6 +381,7 @@ check('样式层：token 有独立 hover/focus 规则，备注弱于动作主文
   assert(/\.card\s+\.name\s*\{[^}]*font-weight:\s*600/.test(css), '指令名称没有加粗到 600')
   assert(/\.card\s+\.actionSummary\s*\{[^}]*font-weight:\s*500/.test(css), '动作主文案没有主层级')
   assert(/\.card\s+\.nodeCommentText\s*\{[^}]*color:\s*var\(--muted\)/.test(css), '备注没有次级颜色')
+  assert(/\.card\s+\.del\s*\{[^}]*margin-left:\s*auto/.test(css), '无摘要卡片的删除按钮没有右对齐')
 })
 
 check('渲染层：token 的 tag 变成类别 class，老数据仍能渲染', () => {

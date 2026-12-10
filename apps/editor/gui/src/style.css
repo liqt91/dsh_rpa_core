@@ -270,6 +270,8 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 /* 删除按钮默认隐形：40px 高的行里常驻一个红叉太吵。但它是 tab 可达的，
    所以 `:focus-within` 必须让它显形——否则键盘用户会 tab 进一个看不见的按钮。 */
 .card .del {
+  /* 没有可见摘要时也要固定靠右；auto margin 不影响有摘要时的弹性布局。 */
+  margin-left: auto;
   flex: 0 0 auto; width: 24px; height: 24px; padding: 0;
   border: none; border-radius: 4px; background: transparent;
   color: var(--faint); font-size: 15px; line-height: 1; cursor: pointer;
