@@ -142,6 +142,16 @@ check('结构层：流程/历史面板的容器与筛选器在 HTML 里', () => 
   }
 })
 
+check('一档结构：卡片压到 44px、操作收进 ⋯、导航有选中色条', () => {
+  const rowRule = css.slice(css.indexOf('.flowRow {'), css.indexOf('.flowRow.error'))
+  assert(/\bmin-height:\s*44px\b/.test(rowRule), '卡片没压到 44px')
+  assert(!css.includes('.flowActions button.danger'), '删除按钮还染红，和「打开」同权重')
+  assert(css.includes('.flowMenu.open'), '⋯ 菜单没有展开态')
+  const titleRule = css.slice(css.indexOf('.flowRow .flowTitle'), css.indexOf('.flowMeta'))
+  assert(/position:\s*static/.test(titleRule) && /background:\s*none/.test(titleRule), '流程标题继承了编辑器卡片的 sticky 灰底')
+  assert(/\.consoleNavItem\.active::before[\s\S]{0,180}var\(--info\)/.test(css), '导航选中态没有色条')
+})
+
 check('后端 RPC：七个方法都注册，且删除/改名要拦「正在编辑器中打开」', () => {
   for (const method of ['listFlows', 'createFlow', 'copyFlow', 'renameFlow', 'deleteFlow', 'listRuns', 'readRun', 'flowDeletePreview']) {
     assert(apiSrc.includes(`@api_method("rpa.${method}")`), `api.py 没注册 rpa.${method}`)
@@ -175,6 +185,40 @@ await checkAsync('流程列表：渲染行 + 点「打开」跳到 editor.html?f
     `跳转地址不对：${location.href}`,
   )
   assert(!location.href.startsWith('/'), '跳转用了绝对路径，打包态 file:// 会指到盘根')
+})
+
+await checkAsync('一档接线：常驻只有打开 + ⋯，菜单互斥展开，菜单项真能触发', async () => {
+  const calls = []
+  const { view, nodes } = makeView('flows.js', 'createFlowsView',
+    ['flowsList', 'flowsRefresh', 'flowsNew'], {
+      calls,
+      responses: {
+        'rpa.listFlows': FLOWS,
+        'rpa.copyFlow': { ok: true, id: 'demo-copy' },
+      },
+      promptReply: 'demo-copy',
+    })
+  await view.refresh()
+  const rows = nodes.get('flowsList').children.filter((n) => n.className.includes('flowRow'))
+  const barOf = (row) => row.children.find((n) => n.className.includes('flowActions'))
+  const menuOf = (row) => barOf(row).children.find((n) => n.className.includes('flowMenu'))
+  for (const row of rows) {
+    const direct = barOf(row).children.filter((n) => n.tagName === 'BUTTON').map((b) => b.textContent)
+    assert(direct.join(',') === '打开,⋯', `常驻按钮不对：${direct.join(',')}`)
+    assert(!menuOf(row).classList.contains('open'), '菜单默认就该收起')
+  }
+  buttonByText(rows[0], '⋯').click()
+  assert(menuOf(rows[0]).classList.contains('open'), '点 ⋯ 没展开菜单')
+  buttonByText(rows[1], '⋯').click()
+  assert(!menuOf(rows[0]).classList.contains('open'), '两个菜单同时展开，不知道点的是哪行')
+  assert(menuOf(rows[1]).classList.contains('open'), '换一行点 ⋯ 没展开')
+  buttonByText(rows[1], '⋯').click()
+  assert(!menuOf(rows[1]).classList.contains('open'), '再点 ⋯ 没收起')
+
+  buttonByText(menuOf(rows[0]), '复制').click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  assert(calls.some((c) => c.name === 'rpa.copyFlow' && c.args.name === 'demo'), '菜单里的复制没接上 RPC')
 })
 
 await checkAsync('新建流程：调 createFlow 并直接打开它', async () => {

@@ -1670,11 +1670,18 @@ select {
      中文文字贴上缘（实测截图里「定时任务」明显比别的项偏上）。
      这里显式给高 + flex 居中：height 管外框，align-items 管文字基线，
      两者都要，否则「信息板 N」的徽标又会把整行撑得跟别项不齐。 */
+  position: relative;
   display: flex; align-items: center; gap: 4px;
-  height: 34px; padding: 0 10px; text-align: left;
+  height: 34px; padding: 0 10px 0 15px; text-align: left;
   border: 1px solid transparent; border-radius: 6px;
   background: none; color: var(--text); font: inherit; cursor: pointer;
 }
+/* 左侧色条做层级：四项全是文字时，选中态那点淡蓝底在截图里几乎看不出来。 */
+.consoleNavItem::before {
+  content: ''; position: absolute; left: 4px; top: 9px; bottom: 9px;
+  width: 3px; border-radius: 2px; background: transparent;
+}
+.consoleNavItem.active::before { background: var(--info); }
 /* 覆盖全局 `.count { margin-left: auto }`：导航里徽标紧跟文字，
    推到最右会让它看起来像另一列，且该项的行高因此与别项不同。 */
 .consoleNavItem .count { margin-left: 0; color: var(--faint); font-size: 11px; }
@@ -1730,25 +1737,48 @@ select {
 .backLink:hover { background: var(--hover); color: var(--text); }
 
 /* ---- 后台：流程列表与运行历史（M118-S2）-------------------------------- */
+/* 一行 44px：标题 + meta 并排，按钮同排。原来 76px 的浅灰底只包一个名称，
+   6 条流程就能把首屏占掉一半；压缩后一屏能扫完，不必先滚再找。 */
 .flowRow {
-  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  display: flex; align-items: center; gap: 12px; padding: 6px 12px;
+  min-height: 44px;
   border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .flowRow.error { border-color: var(--danger); }
-.flowMain { flex: 1 1 auto; min-width: 0; }
-.flowRow .flowTitle { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.flowMeta { color: var(--faint); font-size: 11.5px; margin-top: 3px; }
-.flowError { color: var(--danger); font-size: 11.5px; margin-top: 3px; }
-.flowActions { flex: 0 0 auto; display: flex; gap: 6px; }
+.flowMain {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap;
+  align-items: baseline; gap: 4px 10px;
+}
+/* 流程页的标题和编辑器卡片标题同名，别继承后者的 sticky + 整块灰底：
+   那块灰底原来只包一个名称，是「卡片看着空」的真正原因。 */
+.flowRow .flowTitle {
+  position: static; display: block; padding: 0; background: none; border: 0;
+  font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 45%; flex: 0 1 auto;
+}
+.flowMeta { color: var(--faint); font-size: 11.5px; flex: 1 1 auto; min-width: 0; }
+/* 错误原因单独占一行：它比标题长，塞进同一行会把标题挤没。 */
+.flowError { color: var(--danger); font-size: 11.5px; flex: 1 0 100%; }
+.flowActions { flex: 0 0 auto; display: flex; gap: 6px; position: relative; }
 .flowActions button {
   height: 24px; padding: 0 10px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 5px;
   background: var(--surface); color: var(--text); cursor: pointer;
 }
 .flowActions button.primary { border-color: var(--info); color: var(--info); }
-.flowActions button.danger { color: var(--danger); }
 .flowActions button:disabled { opacity: .45; cursor: default; }
+/* 复制/改名/删除收进 ⋯：常驻四个按钮里「删除」和「打开」同权重，
+   一眼扫列表时手很容易点到。菜单只在点击后展开，删除也不再染红。 */
+.flowMore { padding: 0 8px !important; font-size: 14px !important; line-height: 1; }
+.flowMenu {
+  display: none; position: absolute; right: 0; top: calc(100% + 4px); z-index: 8;
+  min-width: 92px; padding: 4px; flex-direction: column; gap: 2px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
+}
+.flowMenu.open { display: flex; }
+.flowMenu button { width: 100%; text-align: left; }
 
 /* 历史用等宽网格列：状态/流程/时间/耗时/步数/原因，失败原因占最后一列弹性宽。 */
 .runRow {

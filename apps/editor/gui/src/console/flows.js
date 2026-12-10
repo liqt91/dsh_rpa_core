@@ -13,6 +13,13 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
   }
   let items = []
   let busy = false
+  let openMenu = null
+
+  // 同时只开一个 ⋯ 菜单：多个菜单展开时会互相盖住，且不知道点的是哪行的操作。
+  function closeMenu() {
+    if (openMenu) openMenu.classList.remove('open')
+    openMenu = null
+  }
 
   function mk(tag, cls, text) {
     const n = document.createElement(tag)
@@ -90,32 +97,48 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     row.append(main)
 
     const bar = mk('div', 'flowActions')
-    const add = (label, cls, handler, titleText) => {
+    const add = (label, cls, handler, titleText, host = bar) => {
       const b = mk('button', cls || '', label)
       b.type = 'button'
       if (titleText) b.title = titleText
       b.disabled = busy
       b.addEventListener('click', handler)
-      bar.append(b)
+      host.append(b)
+      return b
     }
-    add('打开', 'primary', () => open(item.path))
+
+    const menu = mk('div', 'flowMenu')
+    add('打开', 'primary', () => { closeMenu(); open(item.path) })
+    const more = add('⋯', 'flowMore', () => {
+      const wasOpen = openMenu === menu
+      closeMenu()
+      if (!wasOpen) {
+        menu.classList.add('open')
+        openMenu = menu
+      }
+    }, '更多操作')
+    more.setAttribute?.('aria-label', '更多操作')
     add('复制', '', async () => {
+      closeMenu()
       const name = document.defaultView.prompt?.('复制为（流程 id，英文/数字/-_）', `${item.id}-copy`)
       if (!name) return
       await act(() => ppx.call('rpa.copyFlow', { name: item.id, new_name: name }), () => `已复制为 ${name}`)
-    })
+    }, null, menu)
     add('改名', '', async () => {
+      closeMenu()
       const name = document.defaultView.prompt?.('新流程 id', item.id)
       if (!name || name === item.id) return
       await act(() => ppx.call('rpa.renameFlow', { name: item.id, new_name: name }), () => `已改名为 ${name}`)
-    })
-    add('删除', 'danger', () => onDelete(item))
+    }, null, menu)
+    add('删除', '', () => { closeMenu(); return onDelete(item) }, null, menu)
+    bar.append(menu)
     row.append(bar)
     return row
   }
 
   function render() {
     if (!el.list) return
+    closeMenu()
     el.list.replaceChildren()
     el.list.classList.remove('consoleEmpty')
     if (!items.length) {
