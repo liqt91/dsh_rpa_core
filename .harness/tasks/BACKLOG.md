@@ -5,7 +5,7 @@
 
 ## 当前任务
 
-- [ ] **`ppx update` 会覆盖 `ppx_py` 的 180s 端口等待补丁**（`planned`，2026-12-10，现场故障）——
+- [x] **`ppx update` 会覆盖 `ppx_py` 的 180s 端口等待补丁**（`done`，2026-12-10，现场故障）——
   现象：`apps/editor` 下 `ppx dev` **每天首次**报 `[失败] 等待前端开发服务端口 5173 超时`。
   实测同一命令冷启动 29.5s（vite 自报 `ready in 26261 ms`）、热启动 1.5s；删
   `gui/node_modules/.vite` 后仍 236ms ⇒ 慢在**冷文件 I/O**（项目盘 D: 是 5400rpm HDD，
@@ -13,8 +13,11 @@
   30s（`ppx_py/commands/dev.py::_wait_for_port`），现场冷启动正压在门槛上。
   处置：就地改 180s（子进程提前退出仍即时失败）；`apps/editor/tools/run_probe.py::wait_vite`
   同步 60→240s（否则它会先于 ppx 放弃并 `finally` 杀掉冷启动中的 ppx）。
-  **欠**：补丁在 uv tool 内，`ppx update`/重装即失效 ⇒ 或写一个幂等 reapply 脚本随仓存放，
-  或向 pangao1990/PPX 提 issue（外部动作，未授权未做）。
+  **已补**：`apps/editor/tools/ensure_ppx_port_wait.py` 随仓存放，`uv run python
+  apps/editor/tools/ensure_ppx_port_wait.py` 幂等重补（AST 读真实默认值、只认 30/180、
+  `--check` 只读、保持 LF、不碰函数体的 0.2s 轮询），`ppx update` 后重跑一次即可；
+  `--file` 可指定别的安装位置。4 项契约测试绿，3 刀负向（30→180 / 幂等 / 45 拒绝且不写盘）
+  精确红绿对号。向 pangao1990/PPX 提 issue 属外部动作，仍未做（也不需要了）。
 
 - [ ] **任意类型参数缺「类型化字面量」控件**（`planned`，2026-12-09，M131 实测回填）——
   `list.create.items` / `list.append.elem` / `dict.set.value` / `data.setVar.value` 这类
