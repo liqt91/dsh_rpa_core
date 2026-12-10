@@ -61,6 +61,13 @@ class El {
     this.children = []
     this.append(...nodes)
   }
+  removeChild(node) {
+    const index = this.children.indexOf(node)
+    if (index < 0) throw new Error('removeChild: 节点不是当前容器的子节点')
+    this.children.splice(index, 1)
+    node.parentNode = null
+    return node
+  }
   setAttribute(key, value) {
     this.dataset[key] = String(value)
   }
@@ -424,52 +431,59 @@ check('形态层：非法 tag 不拼 class（前端不抄枚举，也不许造�
   }
 })
 
-check('指令库：两层分类可进入返回，数量可见且搜索跨分类', () => {
+check('指令库：同一棵树原地展开收起，数量可见且搜索跨分类', () => {
   const palette = [
     { id: 'browser.click', label: '点击元素', ns: 'browser' },
     { id: 'data.log', label: '记录日志', ns: 'data' },
   ]
   run(`globalThis.__palette = ${JSON.stringify(palette)}`)
   run('commands = globalThis.__palette')
-  run('el.search.value = ""; commandViewNs = ""; selectedCommandId = ""; renderCommands(commands)')
-  let entries = nodeById('cmds').querySelectorAll('.nsEntry')
-  assert(nodeById('cmds').dataset.view === 'categories', '默认不是分类页')
-  assert(entries.length === 3, `两个指令域 + 流程控制应为 3 组：${entries.length}`)
-  assert(entries[0].dataset.ns === 'control', '流程控制没有放在指令分类最前面')
-  assert(entries[0].querySelector('.nsCount').textContent === '8 条', '流程控制数量没有显示')
-  const browserEntry = () => entries.find((entry) => entry.dataset.ns === 'browser')
-  assert(browserEntry().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
-  assert(browserEntry().querySelector('.nsCount').textContent === '1 条', '分类数量没有显示')
-  browserEntry().dispatch('click')
-  assert(nodeById('cmds').dataset.view === 'commands', '单击分类没有进入指令页')
-  assert(run('commandViewNs') === 'browser', '当前分类状态没有记录')
-  const detailTitle = nodeById('cmds').querySelector('.nsDetailTitle')
-  assert(detailTitle.querySelector('.nsLabel').textContent === '网页', '指令页缺当前分类标题')
-  const command = nodeById('cmds').querySelector('.commandRow')
+  run('el.search.value = ""; expandedCommandGroups.clear(); selectedCommandId = ""; renderCommands(commands)')
+  let groups = nodeById('cmds').querySelectorAll('.nsTreeGroup')
+  const browserGroup = () => groups.find((group) => group.dataset.ns === 'browser')
+  assert(nodeById('cmds').dataset.view === 'tree', '默认不是指令树')
+  assert(groups.length === 3, `两个指令域 + 流程控制应为 3 组：${groups.length}`)
+  assert(nodeById('cmds').querySelectorAll('.commandRow').length === 0, '树默认应全部收起')
+  assert(groups[0].dataset.ns === 'control', '流程控制没有放在指令分类最前面')
+  assert(groups[0].querySelector('.nsCount').textContent === '8 条', '流程控制数量没有显示')
+  assert(browserGroup().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
+  assert(browserGroup().querySelector('.nsCount').textContent === '1 条', '分类数量没有显示')
+  browserGroup().querySelector('.nsEntry').dispatch('click')
+  groups = nodeById('cmds').querySelectorAll('.nsTreeGroup')
+  assert(groups.length === 3, '展开分类后其他分类消失了，退化成跳转页')
+  assert(run('expandedCommandGroups.has("browser")') === true, '分类展开状态没有记录')
+  const children = browserGroup().querySelector('.nsTreeChildren')
+  assert(children, '单击分类没有原地展开子指令')
+  const command = children.querySelector('.commandRow')
   assert(command.title.includes('browser.click'), '指令完整 id 没留在悬浮提示')
-  assert(command.draggable === true, '两层树破坏了拖拽入口')
+  assert(command.draggable === true, '树形改造破坏了拖拽入口')
 
   run('el.search.value = "点击"; el.search.dispatch("input")')
   assert(nodeById('cmds').dataset.view === 'search', '搜索没有切到跨分类结果页')
   assert(nodeById('cmds').querySelectorAll('.nsEntry').length === 0, '搜索结果仍被分类树包住')
   assert(nodeById('cmds').querySelector('.commandRow').querySelector('.cmdNs'), '搜索结果缺少所属分类')
   run('el.search.value = ""; el.search.dispatch("input")')
-  assert(nodeById('cmds').dataset.view === 'commands', '清空搜索没有回到原分类')
-  nodeById('cmds').querySelector('.cmdBack').dispatch('click')
-  assert(nodeById('cmds').dataset.view === 'categories', '返回按钮没有回到分类页')
-  entries = nodeById('cmds').querySelectorAll('.nsEntry')
-  assert(entries.length === 3 && run('commandViewNs') === '', '返回后分类状态没有复位')
+  groups = nodeById('cmds').querySelectorAll('.nsTreeGroup')
+  assert(nodeById('cmds').dataset.view === 'tree', '清空搜索没有回到指令树')
+  assert(browserGroup().querySelector('.nsTreeChildren'), '搜索后丢失了原展开状态')
+  browserGroup().querySelector('.nsEntry').dispatch('click')
+  groups = nodeById('cmds').querySelectorAll('.nsTreeGroup')
+  assert(!browserGroup().querySelector('.nsTreeChildren'), '再次单击分类没有原地收起')
+  assert(groups.length === 3, '收起分类后其他分类消失了')
 })
 
 check('指令库：单击只选中查看，双击才插入原指令', () => {
-  run('el.search.value = ""; commandViewNs = ""; selectedCommandId = ""; renderCommands(globalThis.__palette)')
+  run('el.search.value = ""; expandedCommandGroups.clear(); selectedCommandId = ""; renderCommands(globalThis.__palette)')
   run('globalThis.__insertOriginal = insertCommand; globalThis.__inserted = null')
   run('insertCommand = (command) => { globalThis.__inserted = command.id }')
   try {
-    nodeById('cmds').querySelectorAll('.nsEntry')
-      .find((entry) => entry.dataset.ns === 'browser')
+    nodeById('cmds').querySelectorAll('.nsTreeGroup')
+      .find((group) => group.dataset.ns === 'browser')
+      .querySelector('.nsEntry')
       .dispatch('click')
-    const row = nodeById('cmds').querySelector('.commandRow')
+    const row = nodeById('cmds').querySelectorAll('.nsTreeGroup')
+      .find((group) => group.dataset.ns === 'browser')
+      .querySelector('.commandRow')
     row.dispatch('click')
     assert(run('globalThis.__inserted') === null, '单击查看指令就修改了流程')
     assert(row.classList.contains('selected'), '单击没有显示选中态')

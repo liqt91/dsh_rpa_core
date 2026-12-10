@@ -586,8 +586,8 @@ bindNodeFloatDrag()
 bindNodeFloatResize()
 
 let commands = []
-// 两层指令树：空串=分类页；否则为当前分类。搜索临时切到跨分类结果页。
-let commandViewNs = ''
+// 同一棵树原地展开：默认全收起，各分类独立保存展开状态；搜索临时切到结果页。
+const expandedCommandGroups = new Set()
 let selectedCommandId = '' // 单击只查看；双击/拖拽才插入，避免浏览指令时误改流程
 let flows = []
 let currentPath = null
@@ -672,7 +672,7 @@ function renderCommands(list) {
       fn()
     })
   }
-  const appendCommand = (c, showNamespace = false) => {
+  const appendCommand = (c, showNamespace = false, parent = el.cmds) => {
     const row = mk('div', 'cmd commandRow')
     row.dataset.commandId = c.id
     if (c.id === selectedCommandId) row.classList.add('selected')
@@ -691,7 +691,7 @@ function renderCommands(list) {
       setStatus(`已选中「${c.label}」`, '单击只查看；双击或拖入流程添加')
     })
     row.addEventListener('dblclick', () => insertCommand(c))
-    el.cmds.append(row)
+    parent.append(row)
   }
 
   if (q) {
@@ -702,42 +702,31 @@ function renderCommands(list) {
     return
   }
 
-  if (commandViewNs) {
-    const items = commandViewNs === 'control' ? controls : groups.get(commandViewNs) || []
-    el.cmds.dataset.view = 'commands'
-    const back = mk('div', 'cmd cmdBack', '← 返回分类')
-    back.title = '返回全部指令分类'
-    activate(back, () => {
-      commandViewNs = ''
-      renderCommands(commands)
-    })
-    el.cmds.append(back)
-    const title = mk('div', 'nsDetailTitle')
-    title.append(
-      mk('span', 'nsLabel', namespaceLabel(commandViewNs)),
-      mk('span', 'nsCount', `${items.length} 条`),
-    )
-    el.cmds.append(title)
-    for (const c of items) appendCommand(c)
-    el.cmdCount.textContent = `${list.length} 条`
-    return
-  }
-
-  el.cmds.dataset.view = 'categories'
+  el.cmds.dataset.view = 'tree'
   const appendCategory = (ns, items) => {
+    const group = mk('div', 'nsTreeGroup')
+    group.dataset.ns = ns
     const row = mk('div', 'cmd nsEntry')
-    row.dataset.ns = ns
-    row.title = `查看${namespaceLabel(ns)}分类的 ${items.length} 条指令`
+    const expanded = expandedCommandGroups.has(ns)
+    row.setAttribute('aria-expanded', String(expanded))
+    row.title = `${expanded ? '收起' : '展开'}${namespaceLabel(ns)}分类 · ${items.length} 条指令`
     row.append(
       mk('span', 'nsLabel', namespaceLabel(ns)),
       mk('span', 'nsCount', `${items.length} 条`),
       mk('span', 'nsChevron', '›'),
     )
     activate(row, () => {
-      commandViewNs = ns
+      if (expandedCommandGroups.has(ns)) expandedCommandGroups.delete(ns)
+      else expandedCommandGroups.add(ns)
       renderCommands(commands)
     })
-    el.cmds.append(row)
+    group.append(row)
+    if (expanded) {
+      const children = mk('div', 'nsTreeChildren')
+      for (const c of items) appendCommand(c, false, children)
+      group.append(children)
+    }
+    el.cmds.append(group)
   }
   // 流程控制是编排骨架，固定先于具体指令。
   if (controls.length) appendCategory('control', controls)

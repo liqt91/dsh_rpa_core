@@ -155,12 +155,15 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .nsEntry { height: 32px; align-items: center; }
 .nsEntry .nsLabel { color: var(--text); font-weight: 500; }
 .nsCount { margin-left: auto; flex: 0 0 auto; color: var(--faint); font-size: 11px; letter-spacing: 0; }
-.nsChevron { flex: 0 0 auto; color: var(--faint); font-size: 17px; line-height: 1; }
-.cmdBack { flex: 0 0 auto; color: var(--muted); border-bottom: 1px solid var(--border); }
-.nsDetailTitle {
-  display: flex; align-items: center; gap: 6px;
-  padding: 9px 12px 6px; color: var(--text); font-size: 12px; font-weight: 600;
+.nsChevron { flex: 0 0 auto; color: var(--faint); font-size: 17px; line-height: 1; transition: transform .12s; }
+.nsEntry[aria-expanded="true"] .nsChevron { transform: rotate(90deg); }
+.nsTreeGroup { border-bottom: 1px solid var(--border); padding: 2px 0 4px; }
+.nsTreeChildren { position: relative; padding: 2px 0 4px; }
+.nsTreeChildren::before {
+  content: ""; position: absolute; left: 18px; top: 2px; bottom: 6px;
+  border-left: 1px solid var(--border);
 }
+.nsTreeChildren .commandRow { padding-left: 30px; }
 .commandRow .commandLabel { flex: 1 1 auto; }
 .cmdNs { flex: 0 0 auto; color: var(--faint); font-size: 11px; }
 .cmd {
