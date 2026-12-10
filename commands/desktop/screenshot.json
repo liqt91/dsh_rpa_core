@@ -98,7 +98,7 @@
       }
     },
     "additionalProperties": false,
-    "x-comment": "截图%elementId%保存到%savePath%",
+    "x-comment": "截取%elementId%，保存到%savePath%",
     "x-param-groups": [
       {
         "label": "目标窗口（免会话直取）",

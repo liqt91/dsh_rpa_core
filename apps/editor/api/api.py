@@ -791,6 +791,8 @@ def _field_token(
         value = element_refs[field]
     if value is None and "default" in prop:
         value = prop.get("default")
+    if value is None and prop.get("x-enum-source") == "webpages":
+        value = "当前网页"
     full = _summary_value(prop, value)
     text = full if len(full) <= limit else full[: limit - 1] + "…"
     label = field_label(field, command)
@@ -891,7 +893,11 @@ def _summary_tokens(
 
 
 def _compact(value: Any, limit: int = 18) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    text = (
+        _summary_value({}, value)
+        if isinstance(value, str)
+        else json.dumps(value, ensure_ascii=False)
+    )
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -902,10 +908,11 @@ def _condition_summary(condition: dict[str, Any]) -> str:
         return "待设置条件"
     left = _compact(condition.get("left"))
     op = condition.get("op", "")
+    op_label = load_op_labels().get(op, op)
     right = condition.get("right")
     if right in (None, ""):
-        return f"{left} {op}"
-    return f"{left} {op} {_compact(right)}"
+        return f"{left} {op_label}"
+    return f"{left} {op_label} {_compact(right)}"
 
 
 # 分支组行文案的唯一事实源是 i18n.js 的 branchLabels 块（冻结区只读，原型侧解析）。
@@ -1058,12 +1065,18 @@ class _Flattener:
         elif kind in ("forEach", "forRange", "while"):
             if kind == "forEach":
                 label = "循环每一项"
-                summary = f"{_compact(node.get('items'), 24)} as {node.get('item_var')}"
+                summary = (
+                    f"逐项处理{_compact(node.get('items'), 24)}，"
+                    f"当前项作为{node.get('item_var')}"
+                )
             elif kind == "forRange":
                 label = "次数循环"
+                start = _compact(node.get("start", 0), 12)
+                end = _compact(node.get("end", 24), 24)
+                step = _compact(node.get("step", 1), 12)
                 summary = (
-                    f"{_compact(node.get('start', 0), 8)}..{_compact(node.get('end', 10), 8)}"
-                    f" (步长 {_compact(node.get('step', 1), 6)}) as {node.get('item_var', 'i')}"
+                    f"从{start}到{end}（不含），步长{step}，"
+                    f"当前值作为{node.get('item_var', 'i')}"
                 )
             else:
                 label = "条件循环"

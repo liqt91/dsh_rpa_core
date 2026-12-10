@@ -229,9 +229,9 @@ const CARD = {
   command: 'browser.click',
   depth: 0,
   draft: false,
-  summary: '点击#kw：左键单击',
+  summary: '左键单击#kw的元素中心',
   summaryTokens: [
-    { kind: 'text', text: '点击' },
+    { kind: 'text', text: '左键单击' },
     {
       kind: 'field',
       field: 'selector',
@@ -239,7 +239,7 @@ const CARD = {
       text: '#kw',
       fullText: '#kw',
     },
-    { kind: 'text', text: '：左键单击' },
+    { kind: 'text', text: '的元素中心' },
   ],
 }
 
@@ -253,10 +253,13 @@ check('节点注释与失败定位：注释上卡片，runFinished 可点回失�
   run('renderCards()')
   const row = nodeById('cards').querySelector('.card')
   const note = row?.querySelector('.nodeCommentText')
-  const action = row?.querySelector('.actionSummary')
   assert(note?.textContent.includes('扫描当前已加载帖子'), '备注没有独立显示在指令卡片')
-  assert(action, '写了备注后动作摘要被吞掉了')
-  assert(action.children.map(n => n.textContent || '').join('') === '执行脚本', '动作摘要文案不对')
+  assert(row.querySelector('.name')?.textContent === '执行JS脚本', '脚本指令名称没有保留')
+  assert(!row.querySelector('.actionSummary'), '空泛的「执行脚本」还在重复占用主行')
+  const nameIndex = row.children.indexOf(row.querySelector('.name'))
+  const noteIndex = row.children.indexOf(note)
+  assert(noteIndex === nameIndex + 1, '备注没有紧跟指令名称')
+  assert(row.title.includes('执行脚本'), '完整摘要没有留在悬浮提示')
   assert(row.title.includes('browser.executeScript'), '完整指令 id 没有留在悬浮提示')
   const event = {
     type: 'runFinished', node_id: null,
@@ -275,6 +278,17 @@ check('节点注释与失败定位：注释上卡片，runFinished 可点回失�
   assert(run('selected?.id') === 'n1', '点击没有定位到失败卡片')
 })
 
+check('节点注释：有参数摘要仍保留，且备注排在摘要前', () => {
+  run('cards = []')
+  run(`cards.push(${JSON.stringify({ ...CARD, comment: '确认筛选条件已展开' })})`)
+  run('renderCards()')
+  const row = nodeById('cards').querySelector('.card')
+  const note = row.querySelector('.nodeCommentText')
+  const action = row.querySelector('.actionSummary')
+  assert(note && action, '有参数信息的摘要被备注吞掉了')
+  assert(row.children.indexOf(note) < row.children.indexOf(action), '备注没有排到动作摘要前')
+})
+
 check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文本', () => {
   run('cards = []')
   run(`cards.push(${JSON.stringify(CARD)})`)
@@ -285,10 +299,10 @@ check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文
   assert(row.querySelector('.name')?.textContent === '点击元素', '卡片缺少中文指令名称')
   assert(!row.querySelector('.badge'), '英文命名空间徽标仍占着主行')
   assert(row.title.includes('点击元素（browser.click）'), '悬浮提示缺指令中文名与完整 id')
-  assert(row.title.includes('点击#kw：左键单击'), '默认参数没有保留在完整摘要里')
+  assert(row.title.includes('左键单击#kw的元素中心'), '默认参数没有保留在完整摘要里')
   const sum = row.querySelector('.sum')
   assert(sum, '摘要容器没渲染出来')
-  assert(sum.children.map(n => n.textContent || '').join('').includes('：左键单击'), '默认参数从主摘要里消失了')
+  assert(sum.children.map(n => n.textContent || '').join('').includes('的元素中心'), '默认参数从主摘要里消失了')
   const chips = sum.querySelectorAll('.sumToken')
   assert(chips.length === 1, `field token 数量不对：${chips.length}`)
   assert(chips[0].tagName === 'BUTTON', 'token 不是 button，键盘用户 Tab 不到')
@@ -364,6 +378,7 @@ check('样式层：token 有独立 hover/focus 规则，备注弱于动作主文
   assert(/\.card\s+\.sumToken\s*\{/.test(css), 'style.css 没有 .sumToken 规则')
   assert(/\.card\s+\.sumToken:hover/.test(css), 'token 没有 hover 反馈')
   assert(/\.card\s+\.sumToken:focus-visible/.test(css), 'token 没有键盘焦点反馈')
+  assert(/\.card\s+\.name\s*\{[^}]*font-weight:\s*600/.test(css), '指令名称没有加粗到 600')
   assert(/\.card\s+\.actionSummary\s*\{[^}]*font-weight:\s*500/.test(css), '动作主文案没有主层级')
   assert(/\.card\s+\.nodeCommentText\s*\{[^}]*color:\s*var\(--muted\)/.test(css), '备注没有次级颜色')
 })

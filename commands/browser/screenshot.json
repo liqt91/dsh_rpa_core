@@ -74,7 +74,7 @@
         "area": "element"
       }
     },
-    "x-comment": "截图保存到%savePath%"
+    "x-comment": "截取%sessionId%的%area%%selector%，保存到%savePath%"
   },
   "output_schema": {
     "type": "object",

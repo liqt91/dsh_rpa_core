@@ -1051,7 +1051,16 @@ function renderCards() {
     row.append(mk('span', 'no', String(card.no)))
     // 指令名称始终保留：它回答「这是哪条指令」，摘要负责把参数读成具体动作。
     row.append(mk('span', 'name', card.label))
-    if (card.summaryTokens && card.summaryTokens.length) {
+    if (card.comment) {
+      const note = mk('span', 'nodeCommentText', `备注：${card.comment}`)
+      note.title = card.comment
+      row.append(note)
+    }
+    // 「执行脚本」这种不含参数的摘要没有增量信息：有备注时让备注直接跟在名称后。
+    // 但点击对象、截图路径等有效摘要仍保留，不能因写了备注又丢掉实际操作。
+    const hasParamSummary = (card.summaryTokens || []).some((token) => token.kind === 'field')
+    const showSummary = !card.comment || hasParamSummary
+    if (showSummary && card.summaryTokens && card.summaryTokens.length) {
       const sum = mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum')
       for (const token of card.summaryTokens) {
         if (token.kind !== 'field') {
@@ -1078,13 +1087,8 @@ function renderCards() {
         sum.append(chip)
       }
       row.append(sum)
-    } else if (card.summary) {
+    } else if (showSummary && card.summary) {
       row.append(mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum', card.summary))
-    }
-    if (card.comment) {
-      const note = mk('span', 'nodeCommentText', `备注：${card.comment}`)
-      note.title = card.comment
-      row.append(note)
     }
     if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
     // 编译错误挂在**卡片上**，不是只留一段整文本在浮层里：用户要从「哪一行坏了」

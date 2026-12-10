@@ -189,7 +189,7 @@
         "notes": "不填 sessionId 而填任一窗口定位条件时，现场直取窗口；两者不能同时给"
       }
     ],
-    "x-comment": "点击%elementId%：%button%%clickType%（%clickPosition%）"
+    "x-comment": "%button%%clickType%%elementId%的%clickPosition%"
   },
   "output_schema": {
     "type": "object",

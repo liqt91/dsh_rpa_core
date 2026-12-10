@@ -190,7 +190,7 @@
         "injection": "cdp"
       }
     },
-    "x-comment": "点击%selector%：%button%%clickType%（%clickPosition%）"
+    "x-comment": "%button%%clickType%%selector%的%clickPosition%"
   },
   "output_schema": {
     "type": "object",

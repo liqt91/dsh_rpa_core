@@ -137,13 +137,91 @@ def test_declared_template_renders_natural_summary_with_tokens(editor):
     ]
 
     click = cards["clk1"]
-    assert click["summary"] == "点击#kw：左键单击（元素中心）", click
+    assert click["summary"] == "左键单击#kw的元素中心", click
     assert [t["field"] for t in click["summaryTokens"] if t["kind"] == "field"] == [
-        "selector",
         "button",
         "clickType",
+        "selector",
         "clickPosition",
     ]
+
+
+def test_click_and_screenshot_summaries_read_as_complete_actions(editor):
+    cards = _cards(
+        editor,
+        [
+            {
+                "type": "action", "id": "desktopClick", "command": "desktop.click",
+                "with": {"elementId": "保存按钮"},
+            },
+            {
+                "type": "action", "id": "shotFull", "command": "browser.screenshot",
+                "with": {
+                    "sessionId": "{{webpage}}", "area": "fullPage",
+                    "savePath": "{{inputs.shotPath}}",
+                },
+            },
+            {
+                "type": "action", "id": "shotView", "command": "browser.screenshot",
+                "with": {
+                    "sessionId": "{{webpage}}", "area": "viewport",
+                    "savePath": "{{inputs.shotPath}}",
+                },
+            },
+            {
+                "type": "action", "id": "shotElement", "command": "browser.screenshot",
+                "with": {
+                    "sessionId": "{{webpage}}", "area": "element", "selector": "#logo",
+                    "savePath": "{{inputs.shotPath}}",
+                },
+            },
+            {
+                "type": "action", "id": "desktopShot", "command": "desktop.screenshot",
+                "with": {"elementId": "主窗口", "savePath": "shot.png"},
+            },
+        ],
+    )
+    assert cards["desktopClick"]["summary"] == "左键单击保存按钮的元素中心"
+    assert cards["shotFull"]["summary"] == (
+        "截取webpage的完整网页，保存到inputs.shotPath"
+    )
+    assert cards["shotView"]["summary"] == (
+        "截取webpage的当前可见区，保存到inputs.shotPath"
+    )
+    assert cards["shotElement"]["summary"] == (
+        "截取webpage的指定元素#logo，保存到inputs.shotPath"
+    )
+    assert cards["desktopShot"]["summary"] == "截取主窗口，保存到shot.png"
+
+
+def test_control_flow_summaries_use_chinese_instead_of_program_syntax(editor):
+    rel = _make_flow(
+        editor,
+        [
+            {
+                "type": "if", "id": "if1",
+                "condition": {"left": "{{searchProbe}}", "op": "truthy"},
+                "then": [], "else": [],
+            },
+            {
+                "type": "forEach", "id": "each1", "items": "{{inputs.rows}}",
+                "item_var": "row", "children": [],
+            },
+            {
+                "type": "forRange", "id": "range1", "start": 0,
+                "end": "{{inputs.total}}", "step": 1, "item_var": "batch", "children": [],
+            },
+            {
+                "type": "while", "id": "while1",
+                "condition": {"left": "{{inputs.more}}", "op": "truthy"}, "children": [],
+            },
+        ],
+    )
+    cards = {card["id"]: card for card in editor.open_flow(rel)["cards"]}
+    assert cards["if1"]["summary"] == "searchProbe 为真（非空）"
+    assert cards["each1"]["summary"] == "逐项处理inputs.rows，当前项作为row"
+    assert cards["range1"]["summary"] == "从0到inputs.total（不含），步长1，当前值作为batch"
+    assert cards["while1"]["summary"] == "inputs.more 为真（非空）"
 
 
 def test_wait_load_summary_names_webpage_without_reference_braces(editor):
@@ -259,7 +337,7 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
         ],
     )
     assert cards["in1"]["summary"] == "在小红书输入框1输入东方财富", cards["in1"]
-    assert cards["clk1"]["summary"] == "点击AI搜索框关闭按钮：左键单击（元素中心）", cards["clk1"]
+    assert cards["clk1"]["summary"] == "左键单击AI搜索框关闭按钮的元素中心", cards["clk1"]
     assert cards["wait1"]["summary"] == "等待AI搜索框关闭按钮变为可见", cards["wait1"]
     assert cards["pos1"]["summary"] == "读取AI搜索框关闭按钮的位置", cards["pos1"]
     for card_id in ("in1", "clk1", "wait1", "pos1"):
@@ -296,7 +374,10 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
         ("browser.scroll", {"position": "bottom"}, {"selector": "列表"}, "列表滚动到底部"),
         ("browser.select", {"value": "A"}, {"selector": "下拉框"}, "在下拉框选择A"),
         ("browser.getText", {"infoType": "text"}, {"selector": "标题"}, "读取标题的可见文本"),
-        ("browser.screenshot", {"savePath": "shot.png"}, {}, "截图保存到shot.png"),
+        (
+            "browser.screenshot", {"savePath": "shot.png"}, {},
+            "截取当前网页的当前可见区，保存到shot.png",
+        ),
         (
             "browser.upload",
             {"files": ["a.png"]},
@@ -313,13 +394,13 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
             "desktop.click",
             {"clickType": "single"},
             {"elementId": "确定按钮"},
-            "点击确定按钮：左键单击（元素中心）",
+            "左键单击确定按钮的元素中心",
         ),
         (
             "desktop.click",
             {"clickType": "single"},
             {"elementId": "确定按钮"},
-            "点击确定按钮：左键单击（元素中心）",
+            "左键单击确定按钮的元素中心",
         ),
         (
             "desktop.input",
