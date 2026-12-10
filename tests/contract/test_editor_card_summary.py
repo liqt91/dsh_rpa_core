@@ -540,6 +540,10 @@ def test_token_tags_name_where_the_value_comes_from(editor):
     # 混排与 python 都是「活值」，但一个拼在文本里、一个是整段源码，得分得开。
     assert tags("lg1") == {"message": "expr"}, tags("lg1")
     assert tags("lg2") == {"message": "python"}, tags("lg2")
+    # 正文不带 `{{py: }}` 外壳：模式已经在 tag 里，卡片只留源码本身。
+    assert [t["text"] for t in cards["lg2"]["summaryTokens"] if t.get("field") == "message"] == [
+        "len(rows)"
+    ], cards["lg2"]["summaryTokens"]
 
 
 def test_token_tag_separates_whole_reference_from_mixed(editor):

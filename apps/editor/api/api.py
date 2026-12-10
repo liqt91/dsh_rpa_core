@@ -735,6 +735,10 @@ def _summary_value(prop: dict[str, Any], value: Any) -> str:
     if value is None or value == "":
         return ""
     if isinstance(value, str):
+        if is_python_value(value):
+            # 「这一格是 Python」由 token 的 tag（配色 + tooltip）表达；正文再挂
+            # `{{py: …}}` 外壳，卡片上就只剩一串语法噪点，还挤掉真正要看的那截代码。
+            return python_source(value)
         reference = REFERENCE_RE.fullmatch(value)
         if reference:
             # 卡片已经有紫色「变量」胶囊，正文再写 {{webpage}} 只会增加噪音。
