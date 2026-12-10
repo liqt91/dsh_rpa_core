@@ -1356,6 +1356,21 @@ def _command_overview(
     }
 
 
+def _flow_label(path: Path, fallback: str) -> str:
+    """顶栏下拉里显示流程名，而不是目录路径。
+
+    以前 label 直接是 `examples/api-usage`，而画布标题写的是流程自己的 name
+    （`API usage caller demo`）——同一个流程两个称呼，挑流程时对不上号。
+    读不出 name（新文件还没填、或 json 坏了）才退回目录名。
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return fallback
+    name = str(data.get("name") or "").strip() if isinstance(data, dict) else ""
+    return name or fallback
+
+
 @api_method("rpa.bootstrap")
 def bootstrap() -> dict[str, Any]:
     started = time.perf_counter()
@@ -1384,7 +1399,7 @@ def bootstrap() -> dict[str, Any]:
                 flows.append(
                     {
                         "path": rel,
-                        "label": f"sandbox/{wf.stem}",
+                        "label": _flow_label(wf, f"sandbox/{wf.stem}"),
                     }
                 )
             continue
@@ -1392,7 +1407,9 @@ def bootstrap() -> dict[str, Any]:
             flows.append(
                 {
                     "path": wf.relative_to(ws_root).as_posix(),
-                    "label": f"{base.name}/{wf.parent.name}",
+                    "label": _flow_label(
+                        wf, f"{base.name}/{wf.parent.name}"
+                    ),
                 }
             )
     return {

@@ -30,6 +30,14 @@
       </aside>
       <section id="mid">
         <div id="flowTitle" class="flowTitle">未打开流程</div>
+        <!-- 长流程导航：70 行要滚五个屏，光靠折叠不够。搜索按指令名/摘要/备注匹配，
+             筛选按钮只在真有这类节点时出现（没有报错就没有「报错」按钮）。 -->
+        <div id="cardTools" class="cardTools" hidden>
+          <input id="nodeSearch" type="search" placeholder="搜索节点" autocomplete="off" aria-label="搜索流程节点" />
+          <div id="cardFilters" class="cardFilters"></div>
+          <span id="cardFilterCount" class="cardFilterCount"></span>
+          <span class="toolsSpacer"></span>
+        </div>
         <div id="cards" class="cardList"></div>
       </section>
       <!-- 底部四模块：元素资产 / 图像资产 / 全局参数 / 运行日志（M109 起收进横跨两列

@@ -247,10 +247,48 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   color: var(--muted); font-weight: 400; margin-left: 0;
 }
 .flowFoldAll {
-  flex: 0 0 auto; margin-left: auto; height: 24px; padding: 0 8px;
+  flex: 0 0 auto; height: 24px; padding: 0 8px;
   font-size: 11px; color: var(--muted);
 }
 .flowFoldAll:disabled { opacity: .45; }
+
+/* ---- 卡片工具条：搜索 / 筛选 / 全部折叠 ----------------------------------
+ * 70 行流程滚五个屏，折叠只能省滚动，找不到「第 34 行那个点筛选的节点」。
+ * 筛选按钮按需出现：没有报错就没有「报错」按钮，避免常驻一排全是 0。 */
+.cardTools {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 12px;
+  background: var(--sunken); border-bottom: 1px solid var(--border);
+}
+.cardTools[hidden] { display: none; }
+.cardTools .toolsSpacer { flex: 1 1 auto; }
+#nodeSearch {
+  width: 176px; height: 24px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 5px;
+  background: var(--surface); color: var(--text); font-size: 12px;
+}
+#nodeSearch:focus { border-color: var(--info); outline: none; }
+.cardFilters { display: flex; gap: 4px; }
+.cardFilter {
+  height: 22px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 11px;
+  background: var(--surface); color: var(--muted);
+  font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.cardFilter:hover { background: var(--hover); color: var(--text); }
+.cardFilter.on { background: var(--selected); border-color: var(--info); color: var(--info); }
+.cardFilterCount {
+  color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 末尾落点提示：新用户不知道「还能往哪儿加」，这行是唯一说出口的地方 */
+.cardTail {
+  margin: 6px 0 0; padding: 13px 12px;
+  border: 1px dashed var(--border); border-radius: 6px;
+  color: var(--faint); font-size: 12px; text-align: center;
+}
+.cardEmpty { padding: 18px 4px; color: var(--faint); font-size: 12px; }
 
 .cardList { padding: 10px 12px 40px; }
 /* 缩进只推左边界。右侧留出「最深那一层」的等量空白，于是深度 0 和深度 3 的卡片
@@ -259,11 +297,6 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 #cards {
   --indent-step: 16px;
   padding-right: calc(12px + var(--max-depth, 0) * var(--indent-step));
-}
-#cards:empty::after {
-  content: "这个流程还没有节点。从左边双击一条或拖进来。";
-  display: block; padding: 18px 4px;
-  color: var(--faint); font-size: 12px;
 }
 
 /* ---- 画布卡片：层级靠缩进 + 竖向引导线表达，不靠色条 -------------------

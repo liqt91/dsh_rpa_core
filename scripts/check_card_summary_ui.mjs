@@ -604,9 +604,11 @@ check('流程折叠：只收起内部步骤，定位到内部节点时自动展�
   assert(nodeById('cards').querySelectorAll('.card').length === 4, '展开后内部步骤没有回来')
 
   // 全部折叠 / 全部展开按钮：文案和 disabled 都要跟着状态走。
-  run('el.title.replaceChildren(flowFoldAllButton()); renderCards()')
-  const foldAll = nodeById('flowTitle').querySelector('.flowFoldAll')
-  assert(foldAll, '标题栏没有「全部折叠」入口')
+  // 按钮现在归属卡片区工具条（和搜索、筛选一组），不再挂在流程标题行上。
+  run('el.cardTools.replaceChildren(flowFoldAllButton()); renderCards()')
+  const foldAll = nodeById('cardTools').querySelector('.flowFoldAll')
+  assert(foldAll, '工具条里没有「全部折叠」入口')
+  assert(!nodeById('flowTitle').querySelector('.flowFoldAll'), '「全部折叠」又跑回流程标题行了')
   assert(foldAll.textContent === '全部折叠' && foldAll.disabled === false, '有容器时按钮状态不对')
   foldAll.dispatch('click')
   assert(run('collapsedFlowNodes.has("loop1")') === true, '全部折叠没有收起容器')
@@ -689,6 +691,44 @@ check('参数面板：落盘的 {{py:}} 值重新打开后 Py 是亮的', async 
   const save = calls.filter((call) => call.name === 'rpa.saveNodeParams')[before]
   assert(save, '保存没有发请求')
   assert(save.args.expr_modes.value === 'python', '保存时没带上恢复出来的 Py 模式')
+})
+
+check('长流程导航：搜索穿透折叠、筛选按集合过滤、末尾有插入落点', () => {
+  const roster = [
+    { id: 'a1', kind: 'action', command: 'data.log', label: '记录日志', no: 1, depth: 0, parentId: '', branch: '', index: 0, summary: '写一条日志', summaryTokens: [] },
+    { id: 'if1', kind: 'if', label: '如果', no: 2, depth: 0, parentId: '', branch: '', index: 1, summary: '条件为真', summaryTokens: [] },
+    { id: 'in1', kind: 'action', command: 'browser.click', label: '点击元素', no: 3, depth: 1, parentId: 'if1', branch: 'then', index: 0, summary: '左键单击筛选按钮', summaryTokens: [] },
+    { id: 'out1', kind: 'action', command: 'data.log', label: '记录日志', no: 4, depth: 0, parentId: '', branch: '', index: 2, summary: '写一条日志', summaryTokens: [] },
+  ]
+  run(`cards = ${JSON.stringify(roster)}`)
+  run('selected = null; compileErrors.clear(); collapsedFlowNodes.clear()')
+  run('nodeQuery = ""; nodeFilter = ""; renderCards()')
+  const ids = () => nodeById('cards').querySelectorAll('.card').map((n) => n.dataset.nodeId)
+  assert(ids().length === 4, `前置条件：四行都该渲染出来，实际 ${ids()}`)
+  assert(nodeById('cards').querySelector('.cardTail'), '末尾没有插入落点提示')
+
+  run('collapsedFlowNodes.add("if1"); renderCards()')
+  assert(!ids().includes('in1'), '折叠没生效（这条判据的前置条件不成立）')
+
+  // 1) 搜索必须穿透折叠：否则藏在折叠分支里的那一步永远搜不出来
+  run('nodeQuery = "筛选"; renderCards()')
+  assert(ids().includes('in1'), '搜索没有穿透折叠')
+  assert(!nodeById('cards').querySelector('.cardTail'), '搜索态不该再渲染末尾落点')
+
+  // 2) 搜索无结果要说人话，不能显示成「这个流程还没有节点」
+  run('nodeQuery = "不存在的词"; renderCards()')
+  const empty = nodeById('cards').querySelector('.cardEmpty')
+  assert(empty && empty.textContent.includes('没有匹配'), '搜索无结果时没有提示')
+
+  // 3) 筛选按集合过滤；按钮只在真有这类节点时出现
+  run('nodeQuery = ""; nodeFilter = "error"; compileErrors.set("a1", "boom"); renderCards()')
+  assert(ids().join() === 'a1', `只看报错没按集合过滤：${ids()}`)
+  const chips = nodeById('cardFilters').querySelectorAll('.cardFilter')
+  assert(chips.length === 1, `只该有一个筛选按钮，实际 ${chips.length}`)
+  assert(chips[0].textContent === '报错 1', `筛选按钮文案不对：${chips[0].textContent}`)
+  assert(chips[0].classList.contains('on'), '选中的筛选按钮没有高亮')
+
+  run('nodeFilter = ""; compileErrors.clear(); collapsedFlowNodes.clear(); renderCards()')
 })
 
 const results = []

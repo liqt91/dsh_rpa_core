@@ -80,6 +80,10 @@ const el = {
   commandPreview: document.querySelector('#commandPreview'),
   cmdCount: document.querySelector('#cmdCount'),
   title: document.querySelector('#flowTitle'),
+  cardTools: document.querySelector('#cardTools'),
+  nodeSearch: document.querySelector('#nodeSearch'),
+  cardFilters: document.querySelector('#cardFilters'),
+  cardFilterCount: document.querySelector('#cardFilterCount'),
   cards: document.querySelector('#cards'),
   detail: document.querySelector('#detail'),
   rpcMs: document.querySelector('#rpcMs'),
@@ -624,6 +628,10 @@ let cards = []
 const FLOW_CONTAINERS = new Set(['if', 'forEach', 'forRange', 'while', 'try'])
 // 仅是画布视图状态：不写 workflow，也不改变运行；换流程时清空。
 const collapsedFlowNodes = new Set()
+// 卡片区的搜索与筛选（会话态，不落盘）：70 行流程滚五个屏，靠折叠找不到「第 34 行
+// 那个点筛选的节点」。搜索命中时忽略折叠，否则藏在折叠分支里的节点搜出来也是空的。
+let nodeQuery = ''
+let nodeFilter = '' // '' | 'error' | 'missing' | 'bp'
 // 断点是「本次编辑会话」的调试意图，不写进流程文件：runtime/CLI 的 --breakpoints
 // 才是执行期事实源。换流程/节点被删时同步清掉，避免把旧 id 传给下一轮运行。
 const breakpoints = new Set()
@@ -1132,7 +1140,24 @@ function renderCards() {
   // replaceChildren 会先把内容清空，滚动容器的 scrollTop 随之被夹到 0；
   // 于是「滚到第 20 行点它」会在重绘后跳回顶部，选中的卡片跑出视野。
   const keepTop = el.cards.scrollTop
-  // 删除/移动节点后别把已不存在的 id 传给 CLI：断点集合跟着当前卡片走。
+  // ---- 搜索与筛选（长流程导航）--------------------------------------------
+  // 命中项要**忽略折叠**：折叠的分支里藏着要改的那一步，搜出来却看不见等于没搜。
+  const query = nodeQuery.trim().toLowerCase()
+  const filtering = Boolean(query) || Boolean(nodeFilter)
+  const matchesQuery = (card) => {
+    if (!query) return true
+    const haystack = [card.label, card.command, card.summary, card.comment]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(query)
+  }
+  const matchesFilter = (card) => {
+    if (nodeFilter === 'error') return compileErrors.has(card.id)
+    if (nodeFilter === 'missing') return missingNodeIds.has(card.id)
+    if (nodeFilter === 'bp') return breakpoints.has(card.id)
+    return true
+  }
   for (const id of breakpoints) {
     if (!cards.some((card) => card.id === id)) breakpoints.delete(id)
   }
@@ -1140,18 +1165,21 @@ function renderCards() {
   for (const id of collapsedFlowNodes) {
     if (!containerIds.has(id)) collapsedFlowNodes.delete(id)
   }
-  const foldAll = el.title?.querySelector('.flowFoldAll')
+  const foldAll = el.cardTools?.querySelector('.flowFoldAll')
   if (foldAll) {
     foldAll.disabled = !containerIds.size
     foldAll.textContent = collapsedFlowNodes.size ? '全部展开' : '全部折叠'
     foldAll.title = collapsedFlowNodes.size ? '展开全部控制节点' : '折叠全部控制节点'
   }
-  const visibleCards = cards.filter((card) => !flowCardHidden(card))
+  const visibleCards = cards.filter(
+    (card) => (filtering || !flowCardHidden(card)) && matchesQuery(card) && matchesFilter(card),
+  )
   // 缩进只推左边界：把最深层数交给 CSS，由列表右侧留出等量空白，于是所有卡片的
   // 右边界落在同一条线上（深度不同不再让卡片一张比一张窄）。
+  // 用**全部**卡片算最深：按筛选结果算的话，一开筛选右边界就往外跳一截。
   el.cards.style.setProperty(
     '--max-depth',
-    String(visibleCards.reduce((deepest, card) => Math.max(deepest, card.depth || 0), 0)),
+    String(cards.reduce((deepest, card) => Math.max(deepest, card.depth || 0), 0)),
   )
   el.cards.replaceChildren()
   for (const card of visibleCards) {
@@ -1339,7 +1367,52 @@ function renderCards() {
     }
     el.cards.append(row)
   }
+  // 长流程的收尾提示。空流程那句话原来挂在 `#cards:empty::after` 上，现在末尾
+  // 总会追加一行占位，`:empty` 不再成立，所以文案跟着走同一条路径。
+  if (filtering) {
+    if (!visibleCards.length) {
+      el.cards.append(
+        mk('div', 'cardEmpty', query ? `没有匹配「${nodeQuery.trim()}」的节点` : '当前筛选下没有节点'),
+      )
+    }
+  } else {
+    el.cards.append(
+      mk(
+        'div',
+        'cardTail',
+        visibleCards.length
+          ? '+ 双击左侧指令插入 · 也可以把指令拖到任意一行'
+          : '这个流程还没有节点。从左边双击一条，或把指令拖到这里。',
+      ),
+    )
+  }
+  renderCardTools(filtering ? visibleCards.length : 0, filtering)
   el.cards.scrollTop = keepTop
+}
+
+/* 工具条右侧：筛选按钮只在真存在这类节点时出现（没有报错就没有「报错」按钮），
+ * 选中态的按钮高亮 + 再点一次取消。计数给「现在看到的是几行中的几行」。 */
+function renderCardTools(shown, filtering) {
+  if (!el.cardFilters) return
+  const chips = [
+    ['error', '报错', compileErrors.size],
+    ['missing', '待补元素', missingNodeIds.size],
+    ['bp', '断点', breakpoints.size],
+  ].filter(([, , count]) => count > 0)
+  el.cardFilters.replaceChildren(
+    ...chips.map(([key, label, count]) => {
+      const on = nodeFilter === key
+      const chip = mk('button', 'cardFilter' + (on ? ' on' : ''), `${label} ${count}`)
+      chip.type = 'button'
+      chip.dataset.filter = key
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false')
+      chip.title = on ? `取消「只看${label}」` : `只看${label}的节点`
+      return chip
+    }),
+  )
+  if (el.cardFilterCount) {
+    el.cardFilterCount.textContent = filtering ? `${shown} / ${cards.length} 行` : ''
+  }
 }
 
 /* ---- 参数表单 ----------------------------------------------------------
@@ -3225,8 +3298,18 @@ async function openFlow(path) {
       mk('span', null, flow.name),
       // 可见只留「路径 · 行数」；sha 和耗时是排查用的，放 tooltip，不占标题的横向预算
       mk('small', null, `${path} · ${flow.cards.length} 行`),
-      flowFoldAllButton(),
     )
+    // 搜索/筛选/全部折叠挪到标题下面那条工具条：它们都是「对这一叠卡片做点什么」，
+    // 和「这个流程叫什么」不是一类信息。换流程时搜索词跟着清空（旧关键词对新流程无意义）。
+    nodeQuery = ''
+    nodeFilter = ''
+    if (el.nodeSearch) el.nodeSearch.value = ''
+    if (el.cardTools) {
+      el.cardTools.hidden = false
+      if (!el.cardTools.querySelector('.flowFoldAll')) {
+        el.cardTools.append(flowFoldAllButton())
+      }
+    }
     el.title.title =
       `${path} · ${flow.cards.length} 行 · sha ${flow.sha} · ${(performance.now() - t0).toFixed(1)} ms`
     renderCards()
@@ -5602,6 +5685,18 @@ el.cards.addEventListener('dragleave', (event) => {
 document.addEventListener('dragend', () => {
   clearDropHint()
   clearElemDrag()
+})
+
+el.nodeSearch?.addEventListener('input', () => {
+  nodeQuery = el.nodeSearch.value
+  renderCards()
+})
+el.cardFilters?.addEventListener('click', (event) => {
+  const chip = event.target?.closest?.('.cardFilter')
+  if (!chip) return
+  const key = chip.dataset.filter || ''
+  nodeFilter = nodeFilter === key ? '' : key
+  renderCards()
 })
 
 el.save.addEventListener('click', saveParams)

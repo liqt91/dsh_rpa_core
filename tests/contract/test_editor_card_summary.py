@@ -736,6 +736,31 @@ def test_bootstrap_ships_preview_fields_to_the_palette(editor, monkeypatch):
     assert set(click) >= {"id", "label", "ns", "description", "required", "outputs"}
 
 
+def test_bootstrap_flow_labels_use_flow_name(editor, monkeypatch):
+    """顶栏下拉显示流程名，不是目录路径。
+
+    画布标题写的是流程自己的 `name`，下拉原来写 `examples/api-usage`——同一个流程
+    两套称呼，挑流程时对不上号。有名字用名字，没填才回退目录路径。
+    """
+    monkeypatch.setattr(
+        editor, "_scheduler_instance", lambda: types.SimpleNamespace(start=lambda: None)
+    )
+
+    def write(rel, name=None):
+        target = editor.WORKSPACE / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        document = {"schema_version": "1.0", "id": "probe", "inputs": {}, "steps": []}
+        if name is not None:
+            document["name"] = name
+        target.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+
+    write("examples/named/workflow.json", "有名字的流程")
+    write("workflows/unnamed/workflow.json")  # 没填 name：必须回退，不能显示空串
+    labels = {f["path"]: f["label"] for f in editor.bootstrap()["flows"]}
+    assert labels["examples/named/workflow.json"] == "有名字的流程", labels
+    assert labels["workflows/unnamed/workflow.json"] == "workflows/unnamed", labels
+
+
 def test_bootstrap_is_registered_on_its_own_paramless_handler(editor):
     """装饰器必须挂在 `bootstrap` 自己身上，且入口零参数。
 
