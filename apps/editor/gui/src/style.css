@@ -18,6 +18,9 @@
   --warn: #b06a00;
   /* 摘要 token 的类别色（变量/表达式那一档；其余复用 info / warn） */
   --tag-var: #8250df;
+  /* 滚动条滑块：中性半透明，白底/灰底/选中蓝底上都读得出来 */
+  --scrollbar: rgba(0, 0, 0, .22);
+  --scrollbar-hover: rgba(0, 0, 0, .34);
 }
 
 html, body { height: 100%; margin: 0; }
@@ -156,6 +159,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   content: "没有匹配的指令";
   display: block; padding: 12px; color: var(--faint); font-size: 12px;
 }
+
 .nsEntry { height: 32px; align-items: center; }
 .nsEntry .nsLabel { color: var(--text); font-weight: 500; }
 .nsCount { margin-left: auto; flex: 0 0 auto; color: var(--faint); font-size: 11px; letter-spacing: 0; }
@@ -189,6 +193,34 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .commandPreviewDescription { margin-top: 8px; color: var(--text); line-height: 1.55; }
 .commandPreviewFields { margin-top: 5px; color: var(--muted); font-size: 12px; }
 .commandPreviewHint { margin-top: 9px; color: var(--info); font-size: 11px; }
+
+/* ---- 滚动条：出现/消失不再改变内容宽度 ------------------------------------
+   `overflow: auto` 的容器一长出滚动条，就吃掉 10~17px 宽度：左栏展开分类时整列
+   文字跟着重排，看上去像「指令区突然缩进了一段」。两手一起做：
+   ① 滚动槽常驻（scrollbar-gutter: stable）—— 滚不滚，内容盒子宽度恒定；
+   ② 滚动条画细（8px、圆角、半透明）—— 常驻的那条空白不刺眼，216px 的窄栏也放得下。
+   槽宽必须和 `::-webkit-scrollbar` 的 width 对齐，否则常驻宽度白留。
+-------------------------------------------------------------------------- */
+.cmdList,
+.commandPreview,
+.boardsList,
+#mid > .cardList,
+.elemBody,
+.elemDetail,
+.globalsScroll,
+.runLog,
+.nodeFloat > .astBox[open],
+.compileOut { scrollbar-gutter: stable; }
+
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar); border-radius: 4px;
+  /* 1px 透明边 + padding-box：8px 的槽里画 6px 的滑块，两侧留一圈呼吸 */
+  border: 1px solid transparent; background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: padding-box; }
+*::-webkit-scrollbar-corner { background: transparent; }
 
 .flowTitle {
   position: sticky; top: 0; z-index: 2;

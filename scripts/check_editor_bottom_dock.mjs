@@ -254,7 +254,10 @@ check('editor.html 里四个模块各就各位，折叠面板都搬进底栏', (
   for (const id of ['elemBox', 'runBox']) {
     assert(dockPart.includes(`id="${id}"`), `${id} 没搬进底栏`)
   }
-  assert(html.includes('${inputs.名称}'), '全局参数面板没写引用提示')
+  // 引用语法只有 `{{...}}` 一种（`model/references.py` 是唯一事实源）；`${...}` 是纯文本，
+  // 面板提示一旦退回旧写法就是在教用户写死字符串。两个方向都钉：新写法必须在、旧写法必须不在。
+  assert(html.includes('{{inputs.名称}}'), '全局参数面板没写 {{inputs.名称}} 引用提示')
+  assert(!html.includes('${inputs.名称}'), '全局参数面板还留着 ${inputs.名称} 旧提示')
 })
 
 check('HTML 的 tab/panel key 与 main.js 的 DOCK_TABS 不漂移', () => {
