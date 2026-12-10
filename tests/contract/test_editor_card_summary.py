@@ -144,7 +144,7 @@ def test_declared_template_renders_natural_summary_with_tokens(editor):
     ]
 
 
-def test_node_comment_is_visible_and_saved_with_params(editor):
+def test_node_comment_is_visible_alongside_action_and_saved_with_params(editor):
     cards = _cards(
         editor,
         [{
@@ -154,12 +154,14 @@ def test_node_comment_is_visible_and_saved_with_params(editor):
         }],
     )
     assert cards["scan"]["label"] == "执行JS脚本"
-    assert cards["scan"]["summary"] == "扫描当前已加载帖子并按链接去重"
-    assert cards["scan"]["summaryTokens"] == [{
-        "kind": "text", "text": cards["scan"]["summary"], "fullText": cards["scan"]["summary"],
-    }]
+    assert cards["scan"]["comment"] == "扫描当前已加载帖子并按链接去重"
+    # 备注不再吞掉动作摘要：用户既能看到「为什么做」，也能看到「做什么」。
+    assert cards["scan"]["summary"] == "执行脚本"
+    assert cards["scan"]["summaryTokens"] == [
+        {"kind": "text", "text": "执行脚本", "fullText": "执行脚本"},
+    ]
     detail = editor.node_detail("workflows/probe/workflow.json", "scan")
-    assert detail["node"]["_comment"] == cards["scan"]["summary"]
+    assert detail["node"]["_comment"] == cards["scan"]["comment"]
     saved = editor.save_node_params(
         path="workflows/probe/workflow.json", node_id="scan",
         params={
@@ -170,7 +172,8 @@ def test_node_comment_is_visible_and_saved_with_params(editor):
     )
     assert saved["ok"] is True, saved
     reopened = editor.open_flow("workflows/probe/workflow.json")
-    assert reopened["cards"][0]["summary"] == "扫描新一批卡片"
+    assert reopened["cards"][0]["comment"] == "扫描新一批卡片"
+    assert reopened["cards"][0]["summary"] == "执行脚本"
     saved_node = editor.node_detail("workflows/probe/workflow.json", "scan")["node"]
     assert saved_node["with"]["script"] == "return [];"
     assert "_comment" not in saved_node["with"], "注释不得混进命令参数"

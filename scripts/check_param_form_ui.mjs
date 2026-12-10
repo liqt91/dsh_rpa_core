@@ -1424,6 +1424,53 @@ checkAsync('入口层：select 固定选项不混对象变量，不开 fx/Py', a
   assert(!form.querySelector('.exprBar'), 'select 不该多一个 fx/Py 按钮组')
 })
 
+check('下拉层：枚举只列真实选项并选中默认值，初始不算未保存', () => {
+  const form = primeForm({
+    ...FIELD,
+    key: 'button', label: '鼠标按键', fx: false, python: false,
+    value: '', valueText: '', set: false,
+    hasDefault: true, default: 'left',
+    enum: [{ value: 'left', label: '左键' }, { value: 'right', label: '右键' }],
+  })
+  run('resetRefs({}); resetExprState({}); nodeComment = ""; savedComment = ""')
+  const select = form.querySelector('[data-key="button"]')
+  const labels = Array.from(select.children, (option) => option.textContent)
+  assert(JSON.stringify(labels) === JSON.stringify(['左键', '右键']), `选项有重复占位：${labels}`)
+  assert(select.value === 'left', `没有选中真实默认值：${select.value}`)
+  assert(
+    run('isDirty()') === false,
+    `只是展示默认值就被误判成未保存：live=${run('currentValues().button')} initial=${run('initialControlText(fields[0])')}`,
+  )
+  select.value = 'right'
+  select.dispatch('change')
+  assert(run('isDirty()') === true, '改成右键后没有判成未保存')
+
+  const noDefault = primeForm({
+    ...FIELD,
+    key: 'button', fx: false, python: false,
+    value: '', valueText: '', set: false, hasDefault: false, default: null,
+    enum: [{ value: 'left', label: '左键' }, { value: 'right', label: '右键' }],
+  })
+  assert(noDefault.querySelector('[data-key="button"]').value === 'left', '无默认值时没选第一项')
+})
+
+check('下拉层：布尔只列是/否并选中真实默认值', () => {
+  const form = primeForm({
+    ...FIELD,
+    key: 'headless', label: '无头模式', type: 'boolean', fx: false, python: false,
+    value: '', valueText: '', set: false, hasDefault: true, default: false,
+  })
+  run('resetRefs({}); resetExprState({}); nodeComment = ""; savedComment = ""')
+  const select = form.querySelector('[data-key="headless"]')
+  const values = Array.from(select.children, (option) => option.value)
+  assert(JSON.stringify(values) === JSON.stringify(['true', 'false']), `布尔含空占位：${values}`)
+  assert(select.value === 'false', `布尔默认值没有选中：${select.value}`)
+  assert(
+    run('isDirty()') === false,
+    `布尔默认值被误判成未保存：live=${run('currentValues().headless')} initial=${run('initialControlText(fields[0])')}`,
+  )
+})
+
 checkAsync('变量树：数字字段保留普通变量，非数字项置灰并右标类型', async () => {
   const form = primeForm({
     ...FIELD, type: 'integer', value: '', valueText: '', set: false,

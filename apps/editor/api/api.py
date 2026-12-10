@@ -1015,10 +1015,10 @@ class _Flattener:
                 command=command,
                 label=self.labels.get(command, command),
                 comment=note,
-                summary=note or summary,
-                summaryTokens=(
-                    [{"kind": "text", "text": note, "fullText": note}] if note else tokens
-                ),
+                # 备注回答「为什么做」，摘要回答「做什么」；两者分别下发，
+                # 写了备注也不能把实际操作对象与参数从卡片上抹掉。
+                summary=summary,
+                summaryTokens=tokens,
             )
         elif kind == "return":
             emit(kind="return", id=node_id, depth=depth, command="return", label="返回", summary="")

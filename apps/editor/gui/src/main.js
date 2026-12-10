@@ -34,6 +34,26 @@ const CONTROL_NODES = [
   { id: 'try', label: '尝试 / 捕获', control: true },
   { id: 'return', label: '返回', control: true },
 ]
+// 左侧分类只说用户做的事；底层命名空间仍保留在每条指令的悬浮提示里。
+const NAMESPACE_LABELS = {
+  board: '信息板',
+  browser: '网页',
+  clipboard: '剪贴板',
+  data: '数据',
+  desktop: '桌面',
+  dict: '字典',
+  http: '网络',
+  json: 'JSON',
+  list: '列表',
+  ocr: '图像识别',
+  system: '系统',
+  text: '文本',
+  workflow: '流程',
+  control: '流程控制',
+}
+function namespaceLabel(ns) {
+  return NAMESPACE_LABELS[ns] || ns
+}
 
 // 同源 iframe 里 HTML5 DnD 可用；自定义 MIME 避免把 JSON 当普通文本拖进输入框。
 const DND_MIME = 'application/x-ppx-node'
@@ -566,6 +586,8 @@ bindNodeFloatDrag()
 bindNodeFloatResize()
 
 let commands = []
+// 折叠状态跨搜索重绘保留；搜索期间临时展开，清空搜索后恢复原状。
+const commandGroupOpen = new Map()
 let flows = []
 let currentPath = null
 let cards = []
@@ -629,44 +651,46 @@ function setStatus(text, detail = '') {
 
 function renderCommands(list) {
   el.cmds.replaceChildren()
+  const q = el.search.value.trim().toLowerCase()
+  const appendGroup = (ns, items) => {
+    const section = mk('details', 'nsSection')
+    section.dataset.ns = ns
+    section.open = q ? true : commandGroupOpen.get(ns) !== false
+    const heading = mk('summary', 'nsGroup')
+    heading.append(
+      mk('span', 'nsLabel', namespaceLabel(ns)),
+      mk('span', 'nsCount', `${items.length} 条`),
+    )
+    section.append(heading)
+    section.addEventListener('toggle', () => {
+      // 搜索强制展开只是临时视图，不能覆盖用户原来的折叠选择。
+      if (!el.search.value.trim()) commandGroupOpen.set(ns, section.open)
+    })
+    for (const c of items) {
+      const row = mk('div', 'cmd')
+      row.append(mk('span', null, c.label))
+      row.title = c.control ? `插入结构节点：${c.id}` : c.id
+      row.draggable = true
+      row.addEventListener('dragstart', (event) =>
+        setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
+      )
+      row.addEventListener('click', () => insertCommand(c))
+      section.append(row)
+    }
+    el.cmds.append(section)
+  }
+
   const groups = new Map()
   for (const c of list) {
     if (!groups.has(c.ns)) groups.set(c.ns, [])
     groups.get(c.ns).push(c)
   }
-  for (const [ns, items] of groups) {
-    el.cmds.append(mk('div', 'nsGroup', `${ns} · ${items.length}`))
-    for (const c of items) {
-      const row = mk('div', 'cmd')
-      row.append(mk('span', null, c.label))
-      row.title = c.id
-      row.draggable = true
-      row.addEventListener('dragstart', (event) =>
-        setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
-      )
-      row.addEventListener('click', () => insertCommand(c))
-      el.cmds.append(row)
-    }
-  }
+  for (const [ns, items] of groups) appendGroup(ns, items)
   // 控制流与搜索框共用一份过滤：搜「如果」也要能找到它。cmdCount 仍只数 catalog 指令。
-  const q = el.search.value.trim().toLowerCase()
   const controls = q
     ? CONTROL_NODES.filter((c) => c.id.toLowerCase().includes(q) || c.label.includes(q))
     : CONTROL_NODES
-  if (controls.length) {
-    el.cmds.append(mk('div', 'nsGroup', `流程控制 · ${controls.length}`))
-    for (const c of controls) {
-      const row = mk('div', 'cmd')
-      row.append(mk('span', null, c.label))
-      row.title = `插入结构节点：${c.id}`
-      row.draggable = true
-      row.addEventListener('dragstart', (event) =>
-        setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
-      )
-      row.addEventListener('click', () => insertCommand(c))
-      el.cmds.append(row)
-    }
-  }
+  if (controls.length) appendGroup('control', controls)
   el.cmdCount.textContent = `${list.length} 条`
 }
 
@@ -1024,11 +1048,14 @@ function renderCards() {
       })
       row.append(bp)
     }
-    row.append(mk('span', 'no', String(card.no)), mk('span', 'name', card.label))
-    if (card.comment) {
-      row.append(mk('span', 'sum nodeCommentText', card.comment))
-    } else if (card.summaryTokens && card.summaryTokens.length) {
-      const sum = mk('span', 'sum')
+    row.append(mk('span', 'no', String(card.no)))
+    const hasSummary = Boolean(card.summary || (card.summaryTokens && card.summaryTokens.length))
+    const primarySummary = card.kind === 'action' && hasSummary
+    // 动作摘要本身已经包含「点击 / 输入 / 打开」等动词，不再重复指令名；
+    // 控制节点的摘要只有条件或循环对象，「如果 / 循环」这个名字仍要保留。
+    if (!primarySummary) row.append(mk('span', 'name', card.label))
+    if (card.summaryTokens && card.summaryTokens.length) {
+      const sum = mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum')
       for (const token of card.summaryTokens) {
         if (token.kind !== 'field') {
           sum.append(document.createTextNode(token.text))
@@ -1055,9 +1082,13 @@ function renderCards() {
       }
       row.append(sum)
     } else if (card.summary) {
-      row.append(mk('span', 'sum', card.summary))
+      row.append(mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum', card.summary))
     }
-    if (card.command) row.append(mk('span', 'badge', card.command.split('.')[0]))
+    if (card.comment) {
+      const note = mk('span', 'nodeCommentText', `备注：${card.comment}`)
+      note.title = card.comment
+      row.append(note)
+    }
     if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
     // 编译错误挂在**卡片上**，不是只留一段整文本在浮层里：用户要从「哪一行坏了」
     // 直接读出来。文案只写「编译错误」，具体原因进 title 与浮层列表，别挤在 38px 行里。
@@ -1071,9 +1102,15 @@ function renderCards() {
         removeCard(card, del)
       })
       row.append(del)
+      // 主行只读一遍动作；完整指令名、id、摘要和备注都留在悬浮提示里供核对。
+      const fullText = [
+        `${card.label}${card.command ? `（${card.command}）` : ''}`,
+        card.summary || '',
+        card.comment ? `备注：${card.comment}` : '',
+      ].filter(Boolean).join('\n')
       row.title = compileError
-        ? `编译错误：${compileError}\n\n单击选中 · 双击打开参数编辑框`
-        : '单击选中 · 双击打开参数编辑框'
+        ? `${fullText}\n\n编译错误：${compileError}\n\n单击选中 · 双击打开参数编辑框`
+        : `${fullText}\n\n单击选中 · 双击打开参数编辑框`
       row.addEventListener('click', () => selectCard(card))
       row.addEventListener('dblclick', () => selectCard(card, { openFloat: true }))
       // 卡片是 div：不补 tabindex 的话，整个画布对键盘用户是死的（一个节点都选不中）
@@ -1107,6 +1144,23 @@ function currentValues() {
     values[field.key] = node ? node.value : field.valueText
   }
   return values
+}
+
+/** 固定选项下拉的初始值：只展示真实选项，未设置时直接落在声明默认值上。 */
+function initialChoiceValue(field) {
+  if (field.set || field.semantic === 'enum') return String(field.value ?? '')
+  if (field.enum.length) {
+    const choices = field.enum.map((option) => String(option.value))
+    const configured = field.hasDefault ? String(field.default) : ''
+    return choices.includes(configured) ? configured : choices[0]
+  }
+  if (field.type === 'boolean') return field.hasDefault ? String(field.default) : 'true'
+  return ''
+}
+
+/** 下拉显示默认值不等于用户改过；脏判定要与同一个初始显示值比较。 */
+function initialControlText(field) {
+  return field.enum.length || field.type === 'boolean' ? initialChoiceValue(field) : field.valueText
 }
 
 /** 切节点 / 撤销 / 保存成功后重置表达式状态：槽与菜单都属于「当前这个节点」。
@@ -1161,7 +1215,7 @@ function isDirty() {
   if (aliasDirty()) return true
   if (!fields.length) return false
   const values = currentValues()
-  return fields.some((field) => (values[field.key] ?? '') !== field.valueText)
+  return fields.some((field) => (values[field.key] ?? '') !== initialControlText(field))
 }
 
 /** 输出变量列的全量提交内容（与参数同一次写盘，见 rpa.saveNodeParams 的 aliases）。 */
@@ -2224,25 +2278,18 @@ function buildControl(field) {
       })
   } else if (field.enum.length) {
     control = document.createElement('select')
-    // 结构字段的 enum（条件操作符）必有值，不给「未设置」——空操作符没有语义
-    if (field.semantic !== 'enum') {
-      addOption(control, '', field.hasDefault ? `（未设置 · ${defaultHint(field)}）` : '（未设置）')
-    }
     const known = new Set(field.enum.map((o) => String(o.value)))
     if (field.set && !known.has(String(field.value))) {
       addOption(control, String(field.value), `${field.value}（当前值，不在枚举内）`)
     }
     for (const option of field.enum) addOption(control, String(option.value), option.label)
-    // 影刀 select：变量不是另一个 fx 按钮，而是加入同一下拉；按字段声明启用。
-  // select 先只保留固定选项；变量选项待类型匹配（值语义）再接，避免塞对象/数字进字符串。
-  // 参见 §11：影刀这里按 Field.Type 过滤，当前变量清单没有足够类型信息，不盲放。
-    control.value = field.set || field.semantic === 'enum' ? String(field.value ?? '') : ''
+    // 只列真实可选值；未设置时选中声明默认值，不再多一项「未设置 · 默认 …」。
+    control.value = initialChoiceValue(field)
   } else if (field.type === 'boolean') {
     control = document.createElement('select')
-    addOption(control, '', field.hasDefault ? `（未设置 · ${defaultHint(field)}）` : '（未设置）')
     addOption(control, 'true', '是（true）')
     addOption(control, 'false', '否（false）')
-    control.value = field.set ? String(field.value) : ''
+    control.value = initialChoiceValue(field)
   } else if (field.type === 'array' || field.type === 'object' || field.type === 'json') {
     control = document.createElement('textarea')
     control.spellcheck = false
@@ -5333,7 +5380,10 @@ el.revert.addEventListener('click', revertParams)
 
 el.search.addEventListener('input', () => {
   const q = el.search.value.trim().toLowerCase()
-  const list = q ? commands.filter((c) => c.id.toLowerCase().includes(q) || c.label.includes(q)) : commands
+  const list = q
+    ? commands.filter((c) =>
+      c.id.toLowerCase().includes(q) || c.label.includes(q) || namespaceLabel(c.ns).toLowerCase().includes(q))
+    : commands
   renderCommands(list)
 })
 

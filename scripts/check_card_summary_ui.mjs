@@ -1,4 +1,4 @@
-// 卡片摘要 token 的 UI 契约（M116-S2，进默认门禁）。
+// 指令卡片与左侧指令库的 UI 契约（M116-S2 起，进默认门禁）。
 //
 // Python 侧能证明 `summaryTokens` 算对了，但证明不了两件只在浏览器里发生的事：
 //   1. 卡片真的把 field token 渲染成可点按钮（而不是纯文本拼回一个字符串）；
@@ -247,13 +247,17 @@ check('节点注释与失败定位：注释上卡片，runFinished 可点回失�
   run('cards = []')
   run(`cards.push(${JSON.stringify({
     ...CARD, label: '执行JS脚本', command: 'browser.executeScript',
-    comment: '扫描当前已加载帖子并按链接去重', summary: '扫描当前已加载帖子并按链接去重',
-    summaryTokens: [{ kind: 'text', text: '扫描当前已加载帖子并按链接去重' }],
+    comment: '扫描当前已加载帖子并按链接去重', summary: '执行脚本',
+    summaryTokens: [{ kind: 'text', text: '执行脚本' }],
   })})`)
   run('renderCards()')
   const row = nodeById('cards').querySelector('.card')
-  const text = (row?.children || []).map(n => n.textContent || '').join(' ')
-  assert(text.includes('扫描当前已加载帖子'), `注释没有显示在指令卡片：${text}`)
+  const note = row?.querySelector('.nodeCommentText')
+  const action = row?.querySelector('.actionSummary')
+  assert(note?.textContent.includes('扫描当前已加载帖子'), '备注没有独立显示在指令卡片')
+  assert(action, '写了备注后动作摘要被吞掉了')
+  assert(action.children.map(n => n.textContent || '').join('') === '执行脚本', '动作摘要文案不对')
+  assert(row.title.includes('browser.executeScript'), '完整指令 id 没有留在悬浮提示')
   const event = {
     type: 'runFinished', node_id: null,
     payload: { status: 'failed', error: {
@@ -278,14 +282,30 @@ check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文
   run('renderCards()')
   const row = nodeById('cards').querySelector('.card')
   assert(row, '卡片没渲染出来')
+  assert(!row.querySelector('.name'), '指令名与自然语言摘要仍重复并排')
+  assert(!row.querySelector('.badge'), '英文命名空间徽标仍占着主行')
+  assert(row.title.includes('点击元素（browser.click）'), '悬浮提示缺指令中文名与完整 id')
+  assert(row.title.includes('点击#kw：左键单击'), '默认参数没有保留在完整摘要里')
   const sum = row.querySelector('.sum')
   assert(sum, '摘要容器没渲染出来')
+  assert(sum.children.map(n => n.textContent || '').join('').includes('：左键单击'), '默认参数从主摘要里消失了')
   const chips = sum.querySelectorAll('.sumToken')
   assert(chips.length === 1, `field token 数量不对：${chips.length}`)
   assert(chips[0].tagName === 'BUTTON', 'token 不是 button，键盘用户 Tab 不到')
   assert(chips[0].dataset.field === 'selector', 'token 没带 data-field')
   assert(chips[0].textContent === '#kw', 'token 文案不对')
   assert(chips[0].title === '操作目标：#kw', 'tooltip 没带字段中文标签')
+})
+
+check('控制节点：摘要只有条件时仍保留「如果」名称', () => {
+  run('cards = []')
+  run(`cards.push(${JSON.stringify({
+    ...CARD, kind: 'if', label: '如果', command: 'if', summary: '数量 大于 0', summaryTokens: [],
+  })})`)
+  run('renderCards()')
+  const row = nodeById('cards').querySelector('.card')
+  assert(row.querySelector('.name')?.textContent === '如果', '控制节点名称被动作摘要规则误删')
+  assert(row.querySelector('.sum')?.textContent === '数量 大于 0', '控制条件没有显示')
 })
 
 check('行为层：点 token 经 selectCard 打开浮层并带 focusField', () => {
@@ -340,10 +360,12 @@ check('接线层：focusField 激活所在参数 Tab 并把焦点落进真实控
   assert(detailCall && detailCall.args.node_id === 'n1', '没走真实节点详情 RPC')
 })
 
-check('样式层：token 有独立 hover/focus 规则（不是继承纯文本的假高亮）', () => {
+check('样式层：token 有独立 hover/focus 规则，备注弱于动作主文案', () => {
   assert(/\.card\s+\.sumToken\s*\{/.test(css), 'style.css 没有 .sumToken 规则')
   assert(/\.card\s+\.sumToken:hover/.test(css), 'token 没有 hover 反馈')
   assert(/\.card\s+\.sumToken:focus-visible/.test(css), 'token 没有键盘焦点反馈')
+  assert(/\.card\s+\.actionSummary\s*\{[^}]*font-weight:\s*500/.test(css), '动作主文案没有主层级')
+  assert(/\.card\s+\.nodeCommentText\s*\{[^}]*color:\s*var\(--muted\)/.test(css), '备注没有次级颜色')
 })
 
 check('渲染层：token 的 tag 变成类别 class，老数据仍能渲染', () => {
@@ -382,6 +404,46 @@ check('形态层：非法 tag 不拼 class（前端不抄枚举，也不许造�
     run('renderCards()')
     const row = nodeById('cards').querySelector('.sumToken')
     assert(!/\bt-/.test(row.className), `非法 tag ${JSON.stringify(bad)} 拼出了 class：${row.className}`)
+  }
+})
+
+check('指令库：中文分类可折叠，搜索自动展开且清空后恢复', () => {
+  const palette = [
+    { id: 'browser.click', label: '点击元素', ns: 'browser' },
+    { id: 'data.log', label: '记录日志', ns: 'data' },
+  ]
+  run(`globalThis.__palette = ${JSON.stringify(palette)}`)
+  run('commands = globalThis.__palette')
+  run('el.search.value = ""; commandGroupOpen.clear(); renderCommands(commands)')
+  let sections = nodeById('cmds').querySelectorAll('.nsSection')
+  assert(sections.length === 3, `两个指令域 + 流程控制应为 3 组：${sections.length}`)
+  const browser = () => sections.find((section) => section.dataset.ns === 'browser')
+  assert(browser().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
+  assert(browser().querySelector('.cmd').title === 'browser.click', '指令完整 id 没留在悬浮提示')
+  assert(browser().querySelector('.cmd').draggable === true, '分组改造破坏了拖拽入口')
+  browser().open = false
+  browser().dispatch('toggle')
+  run('renderCommands(commands)')
+  sections = nodeById('cmds').querySelectorAll('.nsSection')
+  assert(browser().open === false, '重绘后折叠状态丢失')
+
+  run('el.search.value = "网页"; el.search.dispatch("input")')
+  sections = nodeById('cmds').querySelectorAll('.nsSection')
+  assert(sections.length === 1 && browser().open === true, '中文分类搜索没有展开匹配组')
+  run('el.search.value = ""; el.search.dispatch("input")')
+  sections = nodeById('cmds').querySelectorAll('.nsSection')
+  assert(browser().open === false, '清空搜索后没有恢复原折叠状态')
+})
+
+check('指令库：折叠分组里的点击仍插入原指令', () => {
+  run('el.search.value = ""; commandGroupOpen.clear(); renderCommands(globalThis.__palette)')
+  run('globalThis.__insertOriginal = insertCommand; globalThis.__inserted = null')
+  run('insertCommand = (command) => { globalThis.__inserted = command.id }')
+  try {
+    nodeById('cmds').querySelector('.nsSection').querySelector('.cmd').dispatch('click')
+    assert(run('globalThis.__inserted') === 'browser.click', '点击没有调到原指令插入路径')
+  } finally {
+    run('insertCommand = globalThis.__insertOriginal')
   }
 })
 

@@ -152,7 +152,17 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   content: "没有匹配的指令";
   display: block; padding: 12px; color: var(--faint); font-size: 12px;
 }
-.nsGroup { padding: 8px 12px 4px; color: var(--faint); font-size: 11.5px; letter-spacing: .4px; }
+.nsSection { border-bottom: 1px solid var(--border); padding: 2px 0 4px; }
+.nsGroup {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 12px 4px; color: var(--faint); font-size: 11.5px; letter-spacing: .4px;
+  cursor: pointer; user-select: none; list-style: none;
+}
+.nsGroup::-webkit-details-marker { display: none; }
+.nsGroup::before { content: "▸"; width: 12px; color: var(--muted); }
+.nsSection[open] > .nsGroup::before { content: "▾"; }
+.nsGroup:hover { background: var(--hover); color: var(--text); }
+.nsCount { margin-left: auto; font-size: 11px; letter-spacing: 0; }
 .cmd {
   display: flex; align-items: baseline; gap: 6px;
   height: 26px; padding: 0 12px; cursor: pointer;
@@ -217,8 +227,8 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   width: 1px; background: var(--border-strong);
 }
 .card:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
-/* 名字不许换行，摘要吃掉剩下的宽度：以前 .name 没有收缩约束，长名字会顶到 badge
-   上、46px 固定高下还会溢出卡片 */
+/* 主文案不许换行：有摘要时直接显示完整动作，没有摘要才退回指令名。
+   备注是独立的次级信息，不再顶替动作摘要。 */
 .card .no {
   flex: 0 0 auto; min-width: 16px; text-align: right;
   color: var(--faint); font: 11px/1 Consolas, monospace;
@@ -233,7 +243,12 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 .card .sum {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font: 12px/1.4 Consolas, "Microsoft YaHei", monospace;
+  color: var(--text); font: 13px/1.4 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+.card .actionSummary { font-weight: 500; }
+.card .nodeCommentText {
+  flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: 12px;
 }
 /* 摘要里的参数 token：视觉上像影刀的变量块，交互上是按钮（点一下直达字段）。 */
 .card .sumToken {
@@ -251,11 +266,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .card .sumToken.t-expr { background: #f4f0ff; color: var(--tag-var); }
 .card .sumToken.t-python { background: #fdf3e3; color: var(--warn); }
 .card .sumToken:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
-.card .badge {
-  margin-left: auto; flex: 0 0 auto;
-  padding: 1px 6px; border-radius: 10px;
-  background: var(--sunken); color: var(--faint); font-size: 11px;
-}
+/* 英文命名空间不再占据卡片主行；完整 command id 在卡片悬浮提示里。 */
 /* 删除按钮默认隐形：40px 高的行里常驻一个红叉太吵。但它是 tab 可达的，
    所以 `:focus-within` 必须让它显形——否则键盘用户会 tab 进一个看不见的按钮。 */
 .card .del {
@@ -940,12 +951,12 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 
 /* 正在执行的节点：卡片描边 + 呼吸，运行到哪儿一眼能看出来 */
 .card.running { border-color: var(--success); box-shadow: 0 0 0 2px rgba(26, 127, 55, .18); }
-.card.running .name::after {
+.card.running .name::after, .card.running .actionSummary::after {
   content: "▶"; margin-left: 6px; color: var(--success); font-size: 10px;
 }
 /* 停在断点：压过 running 的绿框，让「停在这」一眼可见。 */
 .card.paused { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(210, 127, 15, .20); }
-.card.paused .name::after { content: "⏸"; color: var(--warn); }
+.card.paused .name::after, .card.paused .actionSummary::after { content: "⏸"; color: var(--warn); }
 
 button {
   height: 26px; padding: 0 10px;
