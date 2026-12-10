@@ -608,3 +608,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-10 | card-summary-compact-layout | done | 摘要容器改 flex:0 1 auto 按内容宽度排列：备注贴近自然语义，无摘要时贴近指令名称，删除按钮仍固定右缘。UI 11/11、vite build 绿；摘要重新撑满的负向精确红并 md5 还原。
 2026-12-10 | command-palette-control-first | done | 流程控制分组提前到左侧指令分类最前，其它分类顺序、搜索过滤、点击与拖拽插入不变。UI 11/11、vite build 绿；移回底部的负向精确红并 md5 还原。
 2026-12-10 | command-palette-no-click-insert | done | 左侧指令单击只选中查看并显示顶栏提示，双击或拖拽才插入，避免浏览指令/查看数量时误改流程。UI 11/11、vite build 绿；恢复单击插入的负向精确红并 md5 还原。
+2026-12-10 | command-palette-two-level | done | 左栏改两层钻取：默认分类+数量，进入分类看指令，可返回；搜索跨分类扁结果显示所属分类，清空回原分类。流程控制置顶，单击查看/双击与拖拽插入不变。UI 11/11、参数 65/65、build 绿；4 刀负向精确红并 md5 还原。

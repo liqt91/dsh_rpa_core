@@ -586,8 +586,8 @@ bindNodeFloatDrag()
 bindNodeFloatResize()
 
 let commands = []
-// 折叠状态跨搜索重绘保留；搜索期间临时展开，清空搜索后恢复原状。
-const commandGroupOpen = new Map()
+// 两层指令树：空串=分类页；否则为当前分类。搜索临时切到跨分类结果页。
+let commandViewNs = ''
 let selectedCommandId = '' // 单击只查看；双击/拖拽才插入，避免浏览指令时误改流程
 let flows = []
 let currentPath = null
@@ -653,58 +653,99 @@ function setStatus(text, detail = '') {
 function renderCommands(list) {
   el.cmds.replaceChildren()
   const q = el.search.value.trim().toLowerCase()
-  const appendGroup = (ns, items) => {
-    const section = mk('details', 'nsSection')
-    section.dataset.ns = ns
-    section.open = q ? true : commandGroupOpen.get(ns) !== false
-    const heading = mk('summary', 'nsGroup')
-    heading.append(
-      mk('span', 'nsLabel', namespaceLabel(ns)),
-      mk('span', 'nsCount', `${items.length} 条`),
-    )
-    section.append(heading)
-    section.addEventListener('toggle', () => {
-      // 搜索强制展开只是临时视图，不能覆盖用户原来的折叠选择。
-      if (!el.search.value.trim()) commandGroupOpen.set(ns, section.open)
-    })
-    for (const c of items) {
-      const row = mk('div', 'cmd')
-      if (c.id === selectedCommandId) row.classList.add('selected')
-      row.append(mk('span', null, c.label))
-      const commandTitle = c.control ? `插入结构节点：${c.id}` : c.id
-      row.title = `${commandTitle}\n单击查看 · 双击或拖入流程添加`
-      row.draggable = true
-      row.addEventListener('dragstart', (event) =>
-        setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
-      )
-      row.addEventListener('click', () => {
-        selectedCommandId = c.id
-        el.cmds.querySelectorAll('.cmd.selected').forEach((item) => item.classList.remove('selected'))
-        row.classList.add('selected')
-        setStatus(`已选中「${c.label}」`, '单击只查看；双击或拖入流程添加')
-      })
-      row.addEventListener('dblclick', () => insertCommand(c))
-      section.append(row)
-    }
-    el.cmds.append(section)
-  }
-
-  // 流程控制是编排骨架，固定先于具体指令；搜索过滤与 cmdCount 口径不变。
   const controls = q
     ? CONTROL_NODES.filter((c) => c.id.toLowerCase().includes(q) || c.label.includes(q))
     : CONTROL_NODES
-  if (controls.length) appendGroup('control', controls)
-
   const groups = new Map()
   for (const c of list) {
     if (!groups.has(c.ns)) groups.set(c.ns, [])
     groups.get(c.ns).push(c)
   }
-  for (const [ns, items] of groups) appendGroup(ns, items)
+
+  const activate = (row, fn) => {
+    row.setAttribute('role', 'button')
+    row.tabIndex = 0
+    row.addEventListener('click', fn)
+    row.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      fn()
+    })
+  }
+  const appendCommand = (c, showNamespace = false) => {
+    const row = mk('div', 'cmd commandRow')
+    row.dataset.commandId = c.id
+    if (c.id === selectedCommandId) row.classList.add('selected')
+    row.append(mk('span', 'commandLabel', c.label))
+    if (showNamespace) row.append(mk('span', 'cmdNs', namespaceLabel(c.control ? 'control' : c.ns)))
+    const commandTitle = c.control ? `插入结构节点：${c.id}` : c.id
+    row.title = `${commandTitle}\n单击查看 · 双击或拖入流程添加`
+    row.draggable = true
+    row.addEventListener('dragstart', (event) =>
+      setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
+    )
+    row.addEventListener('click', () => {
+      selectedCommandId = c.id
+      el.cmds.querySelectorAll('.commandRow.selected').forEach((item) => item.classList.remove('selected'))
+      row.classList.add('selected')
+      setStatus(`已选中「${c.label}」`, '单击只查看；双击或拖入流程添加')
+    })
+    row.addEventListener('dblclick', () => insertCommand(c))
+    el.cmds.append(row)
+  }
+
+  if (q) {
+    // 搜索始终跨分类，不要求用户先进入某一组；清空后回到原来的分类页。
+    el.cmds.dataset.view = 'search'
+    for (const c of [...controls, ...list]) appendCommand(c, true)
+    el.cmdCount.textContent = `${list.length} 条`
+    return
+  }
+
+  if (commandViewNs) {
+    const items = commandViewNs === 'control' ? controls : groups.get(commandViewNs) || []
+    el.cmds.dataset.view = 'commands'
+    const back = mk('div', 'cmd cmdBack', '← 返回分类')
+    back.title = '返回全部指令分类'
+    activate(back, () => {
+      commandViewNs = ''
+      renderCommands(commands)
+    })
+    el.cmds.append(back)
+    const title = mk('div', 'nsDetailTitle')
+    title.append(
+      mk('span', 'nsLabel', namespaceLabel(commandViewNs)),
+      mk('span', 'nsCount', `${items.length} 条`),
+    )
+    el.cmds.append(title)
+    for (const c of items) appendCommand(c)
+    el.cmdCount.textContent = `${list.length} 条`
+    return
+  }
+
+  el.cmds.dataset.view = 'categories'
+  const appendCategory = (ns, items) => {
+    const row = mk('div', 'cmd nsEntry')
+    row.dataset.ns = ns
+    row.title = `查看${namespaceLabel(ns)}分类的 ${items.length} 条指令`
+    row.append(
+      mk('span', 'nsLabel', namespaceLabel(ns)),
+      mk('span', 'nsCount', `${items.length} 条`),
+      mk('span', 'nsChevron', '›'),
+    )
+    activate(row, () => {
+      commandViewNs = ns
+      renderCommands(commands)
+    })
+    el.cmds.append(row)
+  }
+  // 流程控制是编排骨架，固定先于具体指令。
+  if (controls.length) appendCategory('control', controls)
+  for (const [ns, items] of groups) appendCategory(ns, items)
   el.cmdCount.textContent = `${list.length} 条`
 }
 
-/** 插入一个真节点。点击走 anchor 末尾语义；拖入传 dropTarget 走显式落点。 */
+/** 插入一个真节点。双击走 anchor 末尾语义；拖入传 dropTarget 走显式落点。 */
 async function insertCommand(command, dropTarget = null) {
   if (!currentPath) return
   // 选中「否则 / 异常」这类虚拟组行时，锚点是它的父容器 + 分支键；

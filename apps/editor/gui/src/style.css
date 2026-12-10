@@ -152,17 +152,17 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   content: "没有匹配的指令";
   display: block; padding: 12px; color: var(--faint); font-size: 12px;
 }
-.nsSection { border-bottom: 1px solid var(--border); padding: 2px 0 4px; }
-.nsGroup {
+.nsEntry { height: 32px; align-items: center; }
+.nsEntry .nsLabel { color: var(--text); font-weight: 500; }
+.nsCount { margin-left: auto; flex: 0 0 auto; color: var(--faint); font-size: 11px; letter-spacing: 0; }
+.nsChevron { flex: 0 0 auto; color: var(--faint); font-size: 17px; line-height: 1; }
+.cmdBack { flex: 0 0 auto; color: var(--muted); border-bottom: 1px solid var(--border); }
+.nsDetailTitle {
   display: flex; align-items: center; gap: 6px;
-  padding: 6px 12px 4px; color: var(--faint); font-size: 11.5px; letter-spacing: .4px;
-  cursor: pointer; user-select: none; list-style: none;
+  padding: 9px 12px 6px; color: var(--text); font-size: 12px; font-weight: 600;
 }
-.nsGroup::-webkit-details-marker { display: none; }
-.nsGroup::before { content: "▸"; width: 12px; color: var(--muted); }
-.nsSection[open] > .nsGroup::before { content: "▾"; }
-.nsGroup:hover { background: var(--hover); color: var(--text); }
-.nsCount { margin-left: auto; font-size: 11px; letter-spacing: 0; }
+.commandRow .commandLabel { flex: 1 1 auto; }
+.cmdNs { flex: 0 0 auto; color: var(--faint); font-size: 11px; }
 .cmd {
   display: flex; align-items: baseline; gap: 6px;
   height: 26px; padding: 0 12px; cursor: pointer;
@@ -191,7 +191,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 
 .cardList { padding: 10px 12px 40px; }
 #cards:empty::after {
-  content: "这个流程还没有节点。从左边点一条或拖进来。";
+  content: "这个流程还没有节点。从左边双击一条或拖进来。";
   display: block; padding: 18px 4px;
   color: var(--faint); font-size: 12px;
 }
