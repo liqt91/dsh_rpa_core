@@ -220,8 +220,13 @@ def log_failure() -> str:
     return ""
 
 
-def wait_vite(proc: subprocess.Popen | None = None, timeout: float = 60.0) -> str:
-    """等前端就绪。返回空串 = 就绪，否则返回「为什么没就绪」。"""
+def wait_vite(proc: subprocess.Popen | None = None, timeout: float = 240.0) -> str:
+    """等前端就绪。返回空串 = 就绪，否则返回「为什么没就绪」。
+
+    240s 而不是 60s：`ppx dev` 自己的端口等待已放宽到 180s，这里必须留出余量 ——
+    否则它会先于 ppx 放弃，接着 `finally` 把还在冷启动的 ppx 杀掉。冷启动实测 26~30s
+    （项目盘是 HDD），240s 是兜底，不是常态。
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         failed = log_failure()
