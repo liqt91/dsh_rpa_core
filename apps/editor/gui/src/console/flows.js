@@ -5,6 +5,23 @@
  * 前端不自己拼——拼错一次就是「点了打开却载入失败」。
  */
 
+const STATUS_LABEL = {
+  succeeded: '成功',
+  failed: '失败',
+  cancelled: '已取消',
+  paused: '已暂停',
+  abandoned: '已放弃',
+  unknown: '未知',
+}
+
+function runTime(value) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 export function createFlowsView({ document, ppx, onStatus, confirm }) {
   const el = {
     list: document.querySelector('#flowsList'),
@@ -58,7 +75,7 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     }
   }
 
-  async function onDelete(item) {
+  async function onDelete(item, host) {
     const preview = await ppx.call('rpa.flowDeletePreview', { name: item.id })
     if (!preview || preview.ok === false) {
       onStatus?.(`${preview?.code || 'FAILED'}：${preview?.error || '读取失败'}`)
@@ -70,15 +87,31 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     }
     // 连带范围写进确认文案（ADR 0017 §2.4）：用户得知道删掉的不只是一个 json。
     const detail = [
-      `流程目录 workflows/${item.id}/（含 ${preview.elements} 个元素资产${preview.hasData ? '、数据表格' : ''}）`,
-      `该流程的 ${preview.runs} 条运行历史`,
+      `流程目录 workflows/${item.id}/（含 ${preview.elements ?? 0} 个元素资产${preview.hasData ? '、数据表格' : ''}）`,
+      `该流程的 ${preview.runs ?? 0} 条运行历史`,
     ].join('\n')
-    const yes = confirm?.(`确定删除流程「${item.title}」？\n\n将一并删除：\n${detail}\n\n此操作不可恢复。`)
-    if (!yes) return
-    await act(
-      () => ppx.call('rpa.deleteFlow', { name: item.id }),
-      (res) => `已删除 ${item.id}（元素 ${res.removed.elements} 个、历史 ${res.removed.runs} 条）`,
-    )
+    const text = `确定删除流程「${item.title}」？\n\n将一并删除：\n${detail}\n\n此操作不可恢复。`
+    // 与编辑器删节点同一个气泡形态：贴着操作按钮就地确认，不用居中的系统框。
+    const box = mk('div', 'confirmPop flowConfirmPop')
+    box.setAttribute?.('role', 'alertdialog')
+    box.append(mk('div', 'confirmPopText', text))
+    const actions = mk('div', 'confirmPopActions')
+    const cancel = mk('button', 'confirmPopCancel', '取消')
+    const ok = mk('button', 'confirmPopOk', '删除')
+    cancel.type = ok.type = 'button'
+    cancel.addEventListener('click', () => box.classList.add('hidden'))
+    ok.addEventListener('click', () => {
+      box.classList.add('hidden')
+      return act(
+        () => ppx.call('rpa.deleteFlow', { name: item.id }),
+        (res) => `已删除 ${item.id}（元素 ${res.removed.elements} 个、历史 ${res.removed.runs} 条）`,
+      )
+    })
+    actions.append(cancel, ok)
+    box.append(actions)
+    // 一行只留一个确认气泡：旧气泡不关掉，点删除时会出现两份「确定删除」。
+    for (const old of host.querySelectorAll?.('.flowConfirmPop') || []) old.classList.add('hidden')
+    host.append(box)
   }
 
   function rowFor(item) {
@@ -92,11 +125,22 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     const last = item.lastRun
     const meta = [
       item.id,
-      `${item.elementCount} 元素`,
+      item.nodeCount != null ? `${item.nodeCount} 节点` : null,
+      item.elementCount ? `${item.elementCount} 元素` : null,
       item.boardCount ? `写入 ${item.boardCount} 块信息板` : null,
-      last ? `最近运行 ${last.status}` : '尚未运行',
     ].filter(Boolean)
     main.append(mk('div', 'flowMeta', meta.join(' · ')))
+    if (last) {
+      const run = mk('span', 'flowLastRun')
+      run.append(mk('span', '', '最近运行 '))
+      run.append(mk('span', `flowStatus ${last.status || 'unknown'}`,
+        STATUS_LABEL[last.status] || last.status || '未知'))
+      const when = runTime(last.endedAt || last.startedAt)
+      if (when) run.append(mk('span', 'flowWhen', ` · ${when}`))
+      main.append(run)
+    } else {
+      main.append(mk('span', 'flowMeta', '尚未运行'))
+    }
     if (item.error) main.append(mk('div', 'flowError', item.error))
     row.append(main)
 
@@ -134,7 +178,7 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
       if (!name || name === item.id) return
       await act(() => ppx.call('rpa.renameFlow', { name: item.id, new_name: name }), () => `已改名为 ${name}`)
     }, null, menu)
-    add('删除', '', () => { closeMenu(); return onDelete(item) }, null, menu)
+    add('删除', '', () => { closeMenu(); return onDelete(item, bar) }, null, menu)
     bar.append(menu)
     row.append(bar)
     return row

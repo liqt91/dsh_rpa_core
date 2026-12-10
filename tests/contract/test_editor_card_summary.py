@@ -883,3 +883,14 @@ def test_selector_candidate_split_ignores_commas_inside_functions(editor):
     """
     xpath = "xpath://div[@class='x']/span[contains(text(),'确定')]"
     assert editor._brief(xpath, 50) == "文本「确定」"
+
+def test_list_flows_counts_nodes_from_ast(editor):
+    """流程列表主 meta 的节点数从 AST 现算；元素资产数多数为 0，不能冒充流程规模。"""
+    _make_flow(editor, [
+        {"id": "a", "type": "command", "command": "browser.navigate", "with": {}},
+        {"id": "page", "type": "if", "children": [],
+         "then": [{"id": "b", "type": "command", "command": "browser.click", "with": {}}]},
+    ])
+    flows = {item["id"]: item for item in editor.list_flows()["flows"]}
+    assert flows["probe"]["nodeCount"] == 4  # root + a + if + then 里的 b
+    assert flows["probe"]["elementCount"] == 0

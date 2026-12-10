@@ -1791,6 +1791,19 @@ select {
 }
 .flowMenu.open { display: flex; }
 .flowMenu button { width: 100%; text-align: left; }
+/* 最近运行状态回连到卡片：和「运行历史」同一套显色，别只写英文 status。 */
+.flowStatus { font-weight: 500; }
+.flowStatus.succeeded { color: var(--success); }
+.flowStatus.failed, .flowStatus.abandoned { color: var(--danger); }
+.flowStatus.paused { color: var(--warn); }
+.flowStatus.cancelled, .flowStatus.unknown { color: var(--muted); }
+.flowWhen { color: var(--faint); }
+/* 复用编辑器删节点的气泡外观，但贴着流程行的操作区就地展开。 */
+.flowConfirmPop {
+  position: absolute; left: auto; right: 0; top: calc(100% + 4px); z-index: 70;
+  width: 300px;
+}
+.flowConfirmPop.hidden { display: none; }
 /* 列表底部永远留一个插入口：末尾没有落点时，用户不知道「新建」会落到哪。
    无命中/无流程时换成解释性空态，而不是一片白。 */
 .flowTail, .flowEmpty {

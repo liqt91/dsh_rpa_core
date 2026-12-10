@@ -122,7 +122,8 @@ const FLOWS = {
   flows: [
     {
       id: 'demo', path: 'workflows/demo/workflow.json', title: '演示流程',
-      elementCount: 3, boardCount: 1, error: null, lastRun: { status: 'succeeded', runId: 'r1' },
+      nodeCount: 12, elementCount: 3, boardCount: 1, error: null,
+      lastRun: { status: 'succeeded', runId: 'r1', endedAt: '2026-12-09T10:30:00Z' },
     },
     {
       id: 'broken', path: 'workflows/broken/workflow.json', title: 'broken',
@@ -161,6 +162,14 @@ check('二档结构：搜索/排序控件、空态与末尾落点都有样式', 
   }
 })
 
+check('三档结构：节点数现算、状态显色、删除气泡复用编辑器形态', () => {
+  assert(css.includes('.flowStatus.succeeded') && css.includes('.flowStatus.failed'), '卡片状态没按结果显色')
+  assert(/\.flowConfirmPop\s*\{[\s\S]{0,220}position:\s*absolute/.test(css), '删除气泡没贴流程行')
+  assert(css.includes('confirmPopText') && css.includes('confirmPopActions'), '删除气泡没复用编辑器形态')
+  const summary = apiSrc.slice(apiSrc.indexOf('def _flow_summary'), apiSrc.indexOf('def _walk_nodes'))
+  assert(summary.includes('"nodeCount"') && summary.includes('_walk_nodes('), '节点数没从 AST 现算')
+})
+
 check('后端 RPC：七个方法都注册，且删除/改名要拦「正在编辑器中打开」', () => {
   for (const method of ['listFlows', 'createFlow', 'copyFlow', 'renameFlow', 'deleteFlow', 'listRuns', 'readRun', 'flowDeletePreview']) {
     assert(apiSrc.includes(`@api_method("rpa.${method}")`), `api.py 没注册 rpa.${method}`)
@@ -183,8 +192,11 @@ await checkAsync('流程列表：渲染行 + 点「打开」跳到 editor.html?f
   const rows = list.children.filter((n) => n.className.includes('flowRow'))
   assert(rows.length === 2, `应有 2 行，实际 ${rows.length}`)
   assert(textOf(rows[0]).includes('演示流程'), '没显示流程标题')
-  assert(textOf(rows[0]).includes('3 元素'), '没显示元素数')
-  assert(textOf(rows[0]).includes('最近运行 succeeded'), '没显示最近运行状态')
+  assert(textOf(rows[0]).includes('12 节点'), '主 meta 没显示流程节点数')
+  assert(/最近运行\s+成功/.test(textOf(rows[0])), '最近运行没翻成中文')
+  assert(/\d+\/\d+ \d{2}:\d{2}/.test(textOf(rows[0])), '最近运行没有时间，只说「成功」不可信')
+  const status = walk(rows[0]).find((n) => n.className.includes('flowStatus'))
+  assert(status && status.textContent === '成功' && status.className.includes('succeeded'), '状态没按结果显色')
   assert(rows[1].className.includes('error'), '坏流程没标 error')
   assert(textOf(rows[1]).includes('not valid JSON'), '坏流程没显示原因')
 
@@ -334,7 +346,7 @@ await checkAsync('新建流程：调 createFlow 并直接打开它', async () =>
   assert(location.href.includes('demo-copy'), '建完没打开新流程')
 })
 
-await checkAsync('删除：先预览连带范围，确认文案列出元素与历史数量', async () => {
+await checkAsync('删除：先预览连带范围，就地气泡确认（不再系统框）', async () => {
   const calls = []
   const { view, nodes, confirms } = makeView('flows.js', 'createFlowsView',
     ['flowsList', 'flowsRefresh', 'flowsNew'], {
@@ -353,14 +365,28 @@ await checkAsync('删除：先预览连带范围，确认文案列出元素与�
 
   const preview = calls.filter((c) => c.name === 'rpa.flowDeletePreview')
   assert(preview.length === 1, '删除前没先取连带范围预览')
-  assert(confirms.length === 1, '没弹确认框')
-  const text = confirms[0]
+  assert(confirms.length === 0, '还在用居中的 window.confirm')
+  const pop = walk(row).find((n) => n.className.includes('flowConfirmPop'))
+  assert(pop, '删除没有就地确认气泡')
+  const text = textOf(pop)
   assert(text.includes('将一并删除'), `确认文案没说清「连带删除」：${text}`)
   assert(text.includes('3 个元素'), `确认文案没写元素数量：${text}`)
   assert(text.includes('12 条运行历史'), '确认文案没写历史数量')
   assert(text.includes('不可恢复'), '确认文案没说明不可恢复')
+  assert(!pop.classList.contains('hidden'), '气泡默认就该可见')
+  buttonByText(pop, '取消').click()
+  assert(pop.classList.contains('hidden'), '点取消没关掉气泡')
+  assert(!calls.some((c) => c.name === 'rpa.deleteFlow'), '点取消竟然删了流程')
+
+  buttonByText(row, '删除').click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
+  const pop2 = walk(row).filter((n) => n.className.includes('flowConfirmPop')).pop()
+  buttonByText(pop2, '删除').click()
+  await new Promise((r) => setImmediate(r))
+  await new Promise((r) => setImmediate(r))
   const del = calls.filter((c) => c.name === 'rpa.deleteFlow')
-  assert(del.length === 1 && del[0].args.name === 'demo', '删除参数不对')
+  assert(del.length === 1 && del[0].args.name === 'demo', '点气泡里的删除参数不对')
 })
 
 await checkAsync('正在编辑器中打开的流程：删除被拦下，不调 deleteFlow', async () => {

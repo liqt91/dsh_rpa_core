@@ -4372,12 +4372,15 @@ def _flow_summary(name: str, latest: dict[str, Any] | None) -> dict[str, Any]:
         "error": None,
         "modifiedAt": None,
         "elementCount": 0,
+        "nodeCount": 0,
         "boardCount": 0,
         "lastRun": None,
     }
     try:
         document = store.read(name)
         entry["title"] = document.get("name") or name
+        # 从流程 AST 现算节点数：元素资产数多数流程是 0，拿它当主 meta 等于什么都没说。
+        entry["nodeCount"] = len(_walk_nodes(document.get("root") or {}))
     except (WorkflowStoreError, OSError) as exc:
         entry["error"] = str(exc)
     try:
