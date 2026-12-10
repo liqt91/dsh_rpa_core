@@ -125,6 +125,7 @@ from rpa_core.model.inputs import (  # noqa: E402
 )
 from rpa_core.model.ref_rename import rename_python, rename_value  # noqa: E402
 from rpa_core.flowstore import WorkflowDirStore, WorkflowStoreError  # noqa: E402
+from rpa_core.model.command import CommandManifest  # noqa: E402
 from rpa_core.model.workflow import Condition, Workflow  # noqa: E402
 from rpa_core import run_history  # noqa: E402
 from rpa_core.runtime.element_refs import (  # noqa: E402
@@ -1132,14 +1133,63 @@ class _Flattener:
             )
 
 
+def _preview_description(cid: str, schema: dict[str, Any]) -> str:
+    """预览里的「这条做什么」：模板按默认值渲染，缺值的参数显示成【字段名】。
+
+    直接摊模板会读成「【鼠标按钮】【点击方式】【操作目标】的【点击位置】」——默认值
+    本来是已知的（左键单击 / 元素中心），把它渲染出来才像一句话；剩下真正需要用户
+    填的格子仍标成字段名，和右侧参数面板的标签一一对应。
+    """
+    template = str(schema.get("x-comment") or "")
+    if not template.strip():
+        return ""
+    properties = dict(schema.get("properties") or {})
+
+    def fill(match: re.Match[str]) -> str:
+        field = match.group(1)
+        prop = properties.get(field) or {}
+        value = prop.get("default")
+        if value is None and prop.get("x-enum-source") == "webpages":
+            value = "当前网页"
+        if value is None or value == "":
+            return f"【{field_label(field, cid)}】"
+        return _summary_value(prop, value)
+
+    return re.sub(r"%([^%]+)%", fill, template)
+
+
 @api_method("rpa.bootstrap")
+def _command_overview(
+    cid: str, manifest: CommandManifest, labels: dict[str, str]
+) -> dict[str, Any]:
+    """左栏选中预览：复用 manifest，不在前端另抄 111 条说明。"""
+    schema = manifest.input_schema or {}
+    description = _preview_description(cid, schema) or labels.get(cid, cid)
+    required = [
+        field_label(key, cid) for key in schema.get("required") or []
+    ]
+    outputs = [
+        str(meta.get("label") or key)
+        for key, meta in (getattr(manifest, "x_outputs", None) or {}).items()
+        if not meta.get("hidden")
+    ]
+    return {
+        "id": cid,
+        "label": labels.get(cid, cid),
+        "ns": cid.split(".")[0],
+        "description": description,
+        "required": required,
+        "outputs": outputs,
+    }
+
+
 def bootstrap() -> dict[str, Any]:
     started = time.perf_counter()
     _scheduler_instance().start()
     catalog = _catalog_snapshot()
     labels = _display_names()
     commands = [
-        {"id": cid, "label": labels.get(cid, cid), "ns": cid.split(".")[0]}
+        _command_overview(cid, catalog[cid], labels)
         for cid in sorted(catalog)
     ]
     flows: list[dict[str, str]] = []

@@ -134,6 +134,8 @@ function nodeById(id) {
   if (!byId.has(id)) {
     const node = new El('div')
     if (id === 'nodeFloat') node.hidden = true
+    // 与 editor.html 的初始状态一致：没选中指令时预览区不占位。
+    if (id === 'commandPreview') node.hidden = true
     byId.set(id, node)
   }
   return byId.get(id)
@@ -494,6 +496,108 @@ check('指令库：单击只选中查看，双击才插入原指令', () => {
   } finally {
     run('insertCommand = globalThis.__insertOriginal')
   }
+})
+
+check('指令预览：单击后显示用途/必填/输出，未选中时不占位', () => {
+  const palette = [
+    {
+      id: 'browser.screenshot', label: '网页截图', ns: 'browser',
+      description: '截取当前网页的当前可见区，保存到【保存路径】',
+      required: ['保存路径'], outputs: ['截图路径'],
+    },
+    { id: 'data.log', label: '记录日志', ns: 'data', description: '写一条日志', required: [], outputs: [] },
+  ]
+  run(`globalThis.__previewPalette = ${JSON.stringify(palette)}`)
+  run('commands = globalThis.__previewPalette')
+  run('el.search.value = ""; expandedCommandGroups.clear(); selectedCommandId = ""; renderCommands(commands)')
+  const preview = nodeById('commandPreview')
+  // 替身的初始 hidden 是照页面写的；页面这边也得真带这个属性，否则首屏会空占一块。
+  const html = fs.readFileSync(path.join(ROOT, 'apps/editor/gui/editor.html'), 'utf8')
+  assert(/id="commandPreview"[^>]*hidden/.test(html), 'editor.html 里预览区没有初始 hidden')
+  // 上一条判据点过指令，这里先回到「没有选中」的状态，才能验收起行为。
+  run('renderCommandPreview(null)')
+  assert(preview.hidden === true && preview.children.length === 0, '没有选中指令时预览没有收起')
+
+  const group = (ns) => nodeById('cmds').querySelectorAll('.nsTreeGroup').find((g) => g.dataset.ns === ns)
+  group('browser').querySelector('.nsEntry').dispatch('click')
+  group('browser').querySelector('.commandRow').dispatch('click')
+  assert(preview.hidden === false, '单击指令后没有显示预览')
+  const text = preview.children.map((n) => n.textContent).join('\n')
+  assert(preview.querySelector('.commandPreviewTitle').textContent === '网页截图', '预览缺指令名称')
+  assert(preview.querySelector('.commandPreviewMeta').textContent.includes('browser.screenshot'), '预览缺分类/指令 id')
+  assert(text.includes('截取当前网页的当前可见区'), '预览没有把默认值读成一句话')
+  assert(text.includes('必填：保存路径'), '预览缺必填参数')
+  assert(text.includes('输出：截图路径'), '预览缺输出')
+  assert(text.includes('双击或拖入流程添加'), '预览缺添加方式提示')
+
+  // 换一条指令：内容是替换而不是叠加，且没有必填/输出时不编造。
+  group('data').querySelector('.nsEntry').dispatch('click')
+  group('data').querySelector('.commandRow').dispatch('click')
+  const second = preview.children.map((n) => n.textContent).join('\n')
+  assert(second.includes('记录日志') && !second.includes('网页截图'), '切换指令后预览残留了上一条')
+  assert(!second.includes('必填：'), '没有必填参数时仍显示「必填：」')
+})
+
+check('全局参数提示：引用语法与模型一致（{{inputs.名称}}）', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'apps/editor/gui/editor.html'), 'utf8')
+  // 旧语法 `${inputs.x}` 现在是纯文本，照着它写只会得到一串不生效的字面量。
+  assert(html.includes('{{inputs.名称}}'), '全局参数提示没有写当前引用语法')
+  assert(!html.includes('${inputs.'), '全局参数提示还留着旧语法 ${inputs.}')
+})
+
+check('流程折叠：只收起内部步骤，定位到内部节点时自动展开', async () => {
+  const loop = {
+    kind: 'forEach', id: 'loop1', no: 1, label: '循环每一项', depth: 0,
+    command: 'forEach', summary: '逐项处理网页列表，当前项作为item',
+    summaryTokens: [{ kind: 'text', text: '逐项处理网页列表' }],
+  }
+  const make = (id, parentId, no, depth, label) => ({
+    kind: 'action', id, parentId, no, depth, label, command: 'browser.click',
+    summary: '左键单击的元素中心', summaryTokens: [{ kind: 'text', text: '左键单击' }],
+  })
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(loop)})`)
+  run(`cards.push(${JSON.stringify(make('in1', 'loop1', 2, 1, '点击元素'))})`)
+  run(`cards.push(${JSON.stringify(make('in2', 'loop1', 3, 1, '填写输入框'))})`)
+  run(`cards.push(${JSON.stringify(make('out1', '', 4, 0, '打开网页'))})`)
+  run('collapsedFlowNodes.clear(); selected = null; renderCards()')
+  assert(nodeById('cards').querySelectorAll('.card').length === 4, '夹具没渲染出 4 行')
+
+  nodeById('cards').querySelector('.cardFold').dispatch('click')
+  const rows = nodeById('cards').querySelectorAll('.card')
+  assert(rows.length === 2, `折叠后仍渲染了内部步骤：${rows.length} 行`)
+  assert(run('collapsedFlowNodes.has("loop1")') === true, '折叠状态没有记录')
+  assert(rows[0].classList.contains('collapsed'), '折叠的卡片没有 collapsed 样式钩子')
+  assert(rows[0].querySelector('.foldCount')?.textContent === '包含 2 步', '折叠后没显示内部步数')
+  // 同级节点不受牵连：折叠只按父子关系算，不按「这一行之后全隐藏」。
+  assert(rows[1].dataset.nodeId === 'out1', '折叠把同级节点也吞了')
+  // 折叠后的行宽按可见内容排，删除按钮仍靠右（沿用卡片行规则）。
+  assert(rows[0].querySelector('.cardFold').getAttribute('aria-expanded') === 'false', '折叠按钮没有 aria-expanded=false')
+
+  // 从失败定位/选中进入折叠内部时，必须先展开祖先，否则目标行根本不存在。
+  run('globalThis.__isDirtyFold = isDirty')
+  run('isDirty = () => false')
+  try {
+    await run('selectCard(cards.find((c) => c.id === "in1"))')
+  } finally {
+    run('isDirty = globalThis.__isDirtyFold')
+  }
+  assert(run('collapsedFlowNodes.has("loop1")') === false, '定位到折叠内部节点时没有展开祖先')
+  assert(nodeById('cards').querySelectorAll('.card').length === 4, '展开后内部步骤没有回来')
+
+  // 全部折叠 / 全部展开按钮：文案和 disabled 都要跟着状态走。
+  run('el.title.replaceChildren(flowFoldAllButton()); renderCards()')
+  const foldAll = nodeById('flowTitle').querySelector('.flowFoldAll')
+  assert(foldAll, '标题栏没有「全部折叠」入口')
+  assert(foldAll.textContent === '全部折叠' && foldAll.disabled === false, '有容器时按钮状态不对')
+  foldAll.dispatch('click')
+  assert(run('collapsedFlowNodes.has("loop1")') === true, '全部折叠没有收起容器')
+  assert(foldAll.textContent === '全部展开', '折叠后按钮文案没有变成「全部展开」')
+  foldAll.dispatch('click')
+  assert(run('collapsedFlowNodes.size') === 0, '全部展开没有清空折叠状态')
+  // 没有控制节点时按钮不该可点（点了也没意义，还会让人以为流程被折叠了）。
+  run('cards = []; renderCards()')
+  assert(foldAll.disabled === true, '没有控制节点时「全部折叠」仍可点')
 })
 
 const results = []

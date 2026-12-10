@@ -371,7 +371,7 @@ def test_element_refs_are_visible_in_template_and_fallback_summaries(editor):
             {"selector": "弹窗关闭按钮"},
             "等待弹窗关闭按钮变为可见",
         ),
-        ("browser.scroll", {"position": "bottom"}, {"selector": "列表"}, "列表滚动到底部"),
+        ("browser.scroll", {"position": "bottom"}, {"selector": "列表"}, "把列表滚动到底部"),
         ("browser.select", {"value": "A"}, {"selector": "下拉框"}, "在下拉框选择A"),
         ("browser.getText", {"infoType": "text"}, {"selector": "标题"}, "读取标题的可见文本"),
         (
@@ -661,3 +661,58 @@ def test_element_command_summaries_read_like_sentences(editor):
     # 枚举走 x-enum-labels：卡片上不该出现 uncheck 这种英文原值。
     assert cards["c1"]["summary"] == "取消勾选#agree", cards["c1"]["summary"]
     assert cards["d1"]["summary"] == "把滑块拖到(100,200)", cards["d1"]["summary"]
+
+
+# ---- 左栏「查看指令」预览 ----------------------------------------------------
+# 预览是单击指令后唯一能看到的内容（不是卡片、也不进流程），所以它和摘要一样
+# 需要钉住两层：文案渲染走 manifest 默认值，接线走 bootstrap 下发的 commands。
+
+
+def _overview(api, cid: str) -> dict:
+    return api._command_overview(cid, api._catalog_snapshot()[cid], api._display_names())
+
+
+def test_command_preview_renders_defaults_and_marks_missing_fields(editor):
+    """默认值是已知的（左键单击 / 元素中心），预览要把它们读出来；
+    真正要用户填的格子才标成【字段名】，与参数面板的标签对齐。"""
+    click = _overview(editor, "browser.click")
+    assert click["label"] == "点击元素"
+    assert click["description"] == "左键单击【操作目标】的元素中心", click["description"]
+    # 必填/输出都走中文标签，前端不再拼一次
+    assert click["required"] == ["操作目标"], click["required"]
+    assert click["outputs"] == ["匹配数量"], click["outputs"]
+
+
+def test_every_command_preview_is_a_sentence_not_a_template(editor):
+    """全量口径从 manifest 现算：不许残留 `%字段%`，也不许整句以占位符开头。
+
+    「没登记」在这里等于「点了没内容」，所以不抽样——新命令那天自己就会被拦住。
+    """
+    catalog = editor._catalog_snapshot()
+    labels = editor._display_names()
+    rows = [
+        editor._command_overview(cid, catalog[cid], labels) for cid in sorted(catalog)
+    ]
+    assert len(rows) >= 100, f"只扫到 {len(rows)} 条指令，判定口径可能坏了"
+    assert [r["id"] for r in rows if not r["description"].strip()] == []
+    assert [r["id"] for r in rows if "%" in r["description"]] == []
+    assert [r["id"] for r in rows if r["description"].startswith("【")] == []
+    # 字段标签全量中文化：必填项里不该出现生键名（field_label 兜底会回键名）。
+    ascii_required = [r["id"] for r in rows if any(x.isascii() for x in r["required"])]
+    assert ascii_required == [], ascii_required
+
+
+def test_bootstrap_ships_preview_fields_to_the_palette(editor, monkeypatch):
+    """纯函数绿 ≠ 接线绿：bootstrap 下发的 commands 必须真的带 description。"""
+    monkeypatch.setattr(
+        editor, "_scheduler_instance", lambda: types.SimpleNamespace(start=lambda: None)
+    )
+    payload = editor.bootstrap()
+    commands = payload["commands"]
+    assert len(commands) >= 100, len(commands)
+    by_id = {item["id"]: item for item in commands}
+    click = by_id["browser.click"]
+    assert click["description"] == "左键单击【操作目标】的元素中心", click
+    assert click["required"] == ["操作目标"]
+    assert click["outputs"] == ["匹配数量"]
+    assert set(click) >= {"id", "label", "ns", "description", "required", "outputs"}

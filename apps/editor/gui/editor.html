@@ -26,6 +26,7 @@
           <div id="cmdCount" class="count"></div>
         </div>
         <div id="cmds" class="cmdList"></div>
+        <div id="commandPreview" class="commandPreview" hidden></div>
       </aside>
       <section id="mid">
         <div id="flowTitle" class="flowTitle">未打开流程</div>
@@ -79,7 +80,7 @@
           </div>
           <div class="dockPanel active" data-panel="globals">
             <div class="globalsPanel">
-              <div class="globalsHint">全局参数 = 流程的 inputs 声明；在节点参数里用 ${inputs.名称} 引用。默认值按 JSON 保存，「文本」类型会自动加引号。</div>
+              <div class="globalsHint">全局参数 = 流程的 inputs 声明；在节点参数里用 {{inputs.名称}} 引用。默认值按 JSON 保存，「文本」类型会自动加引号。</div>
               <div class="globalsScroll">
                 <div class="globalsHead"><span>参数名</span><span>类型</span><span>默认值</span><span></span></div>
                 <div id="globalsRows" class="globalsRows"></div>

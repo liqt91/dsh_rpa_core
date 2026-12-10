@@ -97,7 +97,7 @@
         "position": "point"
       }
     },
-    "x-comment": "%selector%滚动到%position%"
+    "x-comment": "把%selector%滚动到%position%"
   },
   "output_schema": {
     "type": "object",

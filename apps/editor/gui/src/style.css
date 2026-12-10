@@ -70,7 +70,11 @@ main {
   main { grid-template-columns: 172px minmax(0, 1fr); }
 }
 aside, section { min-height: 0; overflow: auto; background: var(--surface); }
-#left { border-right: 1px solid var(--border); }
+#left {
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#left .paneHead { flex: 0 0 auto; }
 /* 中栏 = 流程列表；运行日志在底栏，不再和参数抢右栏那点高度。 */
 #mid { background: var(--sunken); display: flex; flex-direction: column; overflow: hidden; }
 #mid > .cardList { flex: 1 1 auto; min-height: 0; overflow: auto; }
@@ -147,7 +151,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 #search:focus { outline: none; border-color: var(--info); }
 
-.cmdList { padding: 4px 0 12px; }
+.cmdList { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 0 12px; }
 #cmds:empty::after {
   content: "没有匹配的指令";
   display: block; padding: 12px; color: var(--faint); font-size: 12px;
@@ -175,6 +179,16 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .cmd.selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--primary); }
 /* 左栏窄到 172px 时长标签会被硬切（overflow:hidden 没有省略号） */
 .cmd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commandPreview {
+  flex: 0 0 auto; max-height: 210px; overflow: auto;
+  padding: 10px 12px; border-top: 1px solid var(--border); background: var(--sunken);
+}
+.commandPreview[hidden] { display: none; }
+.commandPreviewTitle { font-weight: 600; color: var(--text); }
+.commandPreviewMeta { margin-top: 2px; color: var(--faint); font-size: 11px; word-break: break-all; }
+.commandPreviewDescription { margin-top: 8px; color: var(--text); line-height: 1.55; }
+.commandPreviewFields { margin-top: 5px; color: var(--muted); font-size: 12px; }
+.commandPreviewHint { margin-top: 9px; color: var(--info); font-size: 11px; }
 
 .flowTitle {
   position: sticky; top: 0; z-index: 2;
@@ -191,6 +205,11 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   min-width: 0; overflow: hidden; text-overflow: ellipsis;
   color: var(--muted); font-weight: 400; margin-left: 0;
 }
+.flowFoldAll {
+  flex: 0 0 auto; margin-left: auto; height: 24px; padding: 0 8px;
+  font-size: 11px; color: var(--muted);
+}
+.flowFoldAll:disabled { opacity: .45; }
 
 .cardList { padding: 10px 12px 40px; }
 #cards:empty::after {
@@ -238,6 +257,13 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   color: var(--faint); font: 11px/1 Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
+.cardFold {
+  flex: 0 0 20px; width: 20px; height: 20px; padding: 0;
+  border: none; background: transparent; color: var(--muted); line-height: 1;
+}
+.cardFold:hover { background: var(--hover); color: var(--text); }
+.foldCount { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
+.card.collapsed > .sum { color: var(--muted); }
 .card .name {
   /* 不许收缩：和 .sum 一起按比例缩时，短名字会先被压成「点击元…」而摘要还留着一截。
      名字保内容宽度，超过 34% 才截；字重高于摘要，先认出指令再读动作。 */

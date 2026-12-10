@@ -25,14 +25,14 @@ const DEMO_FLOW_NAME = 'struct.json'
    所以它们不进 89 条指令的分组，单独一组，点击走 rpa.insertControlNode。
    id 必须与后端 _CONTROL_TEMPLATES 的键一致。 */
 const CONTROL_NODES = [
-  { id: 'if', label: '如果 / 否则', control: true },
-  { id: 'forEach', label: '循环每一项', control: true },
-  { id: 'forRange', label: '次数循环', control: true },
-  { id: 'while', label: '条件循环', control: true },
-  { id: 'break', label: '跳出循环', control: true },
-  { id: 'continue', label: '继续下次循环', control: true },
-  { id: 'try', label: '尝试 / 捕获', control: true },
-  { id: 'return', label: '返回', control: true },
+  { id: 'if', label: '如果 / 否则', control: true, description: '按条件选择要执行的分支。' },
+  { id: 'forEach', label: '循环每一项', control: true, description: '逐项处理列表或集合中的内容。' },
+  { id: 'forRange', label: '次数循环', control: true, description: '按开始值、结束值和步长循环。' },
+  { id: 'while', label: '条件循环', control: true, description: '条件成立时重复执行内部步骤。' },
+  { id: 'break', label: '跳出循环', control: true, description: '立即结束当前所在的循环。' },
+  { id: 'continue', label: '继续下次循环', control: true, description: '跳过本次剩余步骤，进入下一轮。' },
+  { id: 'try', label: '尝试 / 捕获', control: true, description: '尝试执行步骤，出错时进入异常分支。' },
+  { id: 'return', label: '返回', control: true, description: '结束流程并返回指定结果。' },
 ]
 // 左侧分类只说用户做的事；底层命名空间仍保留在每条指令的悬浮提示里。
 const NAMESPACE_LABELS = {
@@ -77,6 +77,7 @@ const el = {
   runLog: document.querySelector('#runLog'),
   search: document.querySelector('#search'),
   cmds: document.querySelector('#cmds'),
+  commandPreview: document.querySelector('#commandPreview'),
   cmdCount: document.querySelector('#cmdCount'),
   title: document.querySelector('#flowTitle'),
   cards: document.querySelector('#cards'),
@@ -592,6 +593,9 @@ let selectedCommandId = '' // 单击只查看；双击/拖拽才插入，避免�
 let flows = []
 let currentPath = null
 let cards = []
+const FLOW_CONTAINERS = new Set(['if', 'forEach', 'forRange', 'while', 'try'])
+// 仅是画布视图状态：不写 workflow，也不改变运行；换流程时清空。
+const collapsedFlowNodes = new Set()
 // 断点是「本次编辑会话」的调试意图，不写进流程文件：runtime/CLI 的 --breakpoints
 // 才是执行期事实源。换流程/节点被删时同步清掉，避免把旧 id 传给下一轮运行。
 const breakpoints = new Set()
@@ -650,6 +654,27 @@ function setStatus(text, detail = '') {
   el.status.title = detail || text
 }
 
+function renderCommandPreview(command) {
+  const box = el.commandPreview
+  if (!box) return
+  box.replaceChildren()
+  if (!command) {
+    box.hidden = true
+    return
+  }
+  box.hidden = false
+  box.append(mk('div', 'commandPreviewTitle', command.label))
+  box.append(mk('div', 'commandPreviewMeta', `${namespaceLabel(command.control ? 'control' : command.ns)} · ${command.id}`))
+  if (command.description) box.append(mk('div', 'commandPreviewDescription', command.description))
+  if (command.required?.length) {
+    box.append(mk('div', 'commandPreviewFields', `必填：${command.required.join('、')}`))
+  }
+  if (command.outputs?.length) {
+    box.append(mk('div', 'commandPreviewFields', `输出：${command.outputs.join('、')}`))
+  }
+  box.append(mk('div', 'commandPreviewHint', '双击或拖入流程添加'))
+}
+
 function renderCommands(list) {
   el.cmds.replaceChildren()
   const q = el.search.value.trim().toLowerCase()
@@ -689,6 +714,7 @@ function renderCommands(list) {
       el.cmds.querySelectorAll('.commandRow.selected').forEach((item) => item.classList.remove('selected'))
       row.classList.add('selected')
       setStatus(`已选中「${c.label}」`, '单击只查看；双击或拖入流程添加')
+      renderCommandPreview(c)
     })
     row.addEventListener('dblclick', () => insertCommand(c))
     parent.append(row)
@@ -1000,6 +1026,58 @@ function toggleBreakpoint(card) {
   renderCards()
 }
 
+function flowParent(card) {
+  return cards.find((item) => item.kind !== 'group' && item.id === card?.parentId) || null
+}
+
+function isFlowDescendant(card, ancestorId) {
+  let parent = flowParent(card)
+  const seen = new Set()
+  while (parent && !seen.has(parent.id)) {
+    if (parent.id === ancestorId) return true
+    seen.add(parent.id)
+    parent = flowParent(parent)
+  }
+  return false
+}
+
+function flowStepCount(nodeId) {
+  return cards.filter((card) => card.kind !== 'group' && isFlowDescendant(card, nodeId)).length
+}
+
+function flowCardHidden(card) {
+  let parent = flowParent(card)
+  const seen = new Set()
+  while (parent && !seen.has(parent.id)) {
+    if (collapsedFlowNodes.has(parent.id)) return true
+    seen.add(parent.id)
+    parent = flowParent(parent)
+  }
+  return false
+}
+
+function revealFlowCard(card) {
+  let parent = flowParent(card)
+  while (parent) {
+    collapsedFlowNodes.delete(parent.id)
+    parent = flowParent(parent)
+  }
+}
+
+function toggleAllFlowFolds() {
+  const containers = cards.filter((card) => FLOW_CONTAINERS.has(card.kind))
+  if (collapsedFlowNodes.size) collapsedFlowNodes.clear()
+  else for (const card of containers) collapsedFlowNodes.add(card.id)
+  renderCards()
+}
+
+function flowFoldAllButton() {
+  const button = mk('button', 'flowFoldAll', '全部折叠')
+  button.type = 'button'
+  button.addEventListener('click', toggleAllFlowFolds)
+  return button
+}
+
 function renderCards() {
   // replaceChildren 会先把内容清空，滚动容器的 scrollTop 随之被夹到 0；
   // 于是「滚到第 20 行点它」会在重绘后跳回顶部，选中的卡片跑出视野。
@@ -1008,8 +1086,19 @@ function renderCards() {
   for (const id of breakpoints) {
     if (!cards.some((card) => card.id === id)) breakpoints.delete(id)
   }
+  const containerIds = new Set(cards.filter((card) => FLOW_CONTAINERS.has(card.kind)).map((card) => card.id))
+  for (const id of collapsedFlowNodes) {
+    if (!containerIds.has(id)) collapsedFlowNodes.delete(id)
+  }
+  const foldAll = el.title?.querySelector('.flowFoldAll')
+  if (foldAll) {
+    foldAll.disabled = !containerIds.size
+    foldAll.textContent = collapsedFlowNodes.size ? '全部展开' : '全部折叠'
+    foldAll.title = collapsedFlowNodes.size ? '展开全部控制节点' : '折叠全部控制节点'
+  }
+  const visibleCards = cards.filter((card) => !flowCardHidden(card))
   el.cards.replaceChildren()
-  for (const card of cards) {
+  for (const card of visibleCards) {
     const depth = card.depth || 0
     if (card.kind === 'group') {
       // 空分支 = 落点卡（虚线 + 「拖入指令」）；非空分支 = 细色带 + 小字。
@@ -1089,6 +1178,21 @@ function renderCards() {
       row.append(bp)
     }
     row.append(mk('span', 'no', String(card.no)))
+    if (FLOW_CONTAINERS.has(card.kind)) {
+      const collapsed = collapsedFlowNodes.has(card.id)
+      if (collapsed) row.classList.add('collapsed')
+      const fold = mk('button', 'cardFold', collapsed ? '▸' : '▾')
+      fold.type = 'button'
+      fold.setAttribute('aria-expanded', collapsed ? 'false' : 'true')
+      fold.title = collapsed ? `展开内部 ${flowStepCount(card.id)} 步` : '折叠内部步骤'
+      fold.addEventListener('click', (event) => {
+        event.stopPropagation()
+        if (collapsedFlowNodes.has(card.id)) collapsedFlowNodes.delete(card.id)
+        else collapsedFlowNodes.add(card.id)
+        renderCards()
+      })
+      row.append(fold)
+    }
     // 指令名称始终保留：它回答「这是哪条指令」，摘要负责把参数读成具体动作。
     row.append(mk('span', 'name', card.label))
     // 「执行脚本」这种不含参数的摘要没有增量信息：有备注时让备注直接跟在名称后。
@@ -1129,6 +1233,9 @@ function renderCards() {
       const note = mk('span', 'nodeCommentText', `备注：${card.comment}`)
       note.title = card.comment
       row.append(note)
+    }
+    if (collapsedFlowNodes.has(card.id)) {
+      row.append(mk('span', 'foldCount', `包含 ${flowStepCount(card.id)} 步`))
     }
     if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
     // 编译错误挂在**卡片上**，不是只留一段整文本在浮层里：用户要从「哪一行坏了」
@@ -2844,6 +2951,8 @@ function renderForm() {
 
 async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
   if (isDirty() && !window.confirm('当前改动还没保存，切换会丢弃。继续？')) return
+  // 从错误/运行记录定位到折叠内部时，先展开祖先，目标行才真的会出现。
+  revealFlowCard(card)
   // 编辑框默认不展示：仅双击指令（openFloat=true）或浮层本已展开时才同步打开/刷新。
   // 先开浮层再填内容：`hidden=false` 之后才量得到真实宽度，落位才不会算错。
   if (openFloat || (el.float && el.float.hidden === false)) {
@@ -3022,6 +3131,7 @@ async function openFlow(path) {
     renderGlobals()
     cards = flow.cards
     breakpoints.clear()
+    collapsedFlowNodes.clear()
     RUN.pausedAtNode = null
     selected = null
     fields = []
@@ -3038,6 +3148,7 @@ async function openFlow(path) {
       mk('span', null, flow.name),
       // 可见只留「路径 · 行数」；sha 和耗时是排查用的，放 tooltip，不占标题的横向预算
       mk('small', null, `${path} · ${flow.cards.length} 行`),
+      flowFoldAllButton(),
     )
     el.title.title =
       `${path} · ${flow.cards.length} 行 · sha ${flow.sha} · ${(performance.now() - t0).toFixed(1)} ms`
