@@ -437,7 +437,7 @@ check('指令库：中文分类可折叠，搜索自动展开且清空后恢复'
   assert(sections[0].dataset.ns === 'control', '流程控制没有放在指令分类最前面')
   const browser = () => sections.find((section) => section.dataset.ns === 'browser')
   assert(browser().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
-  assert(browser().querySelector('.cmd').title === 'browser.click', '指令完整 id 没留在悬浮提示')
+  assert(browser().querySelector('.cmd').title.includes('browser.click'), '指令完整 id 没留在悬浮提示')
   assert(browser().querySelector('.cmd').draggable === true, '分组改造破坏了拖拽入口')
   browser().open = false
   browser().dispatch('toggle')
@@ -453,15 +453,21 @@ check('指令库：中文分类可折叠，搜索自动展开且清空后恢复'
   assert(browser().open === false, '清空搜索后没有恢复原折叠状态')
 })
 
-check('指令库：折叠分组里的点击仍插入原指令', () => {
-  run('el.search.value = ""; commandGroupOpen.clear(); renderCommands(globalThis.__palette)')
+check('指令库：单击只选中查看，双击才插入原指令', () => {
+  run('el.search.value = ""; commandGroupOpen.clear(); selectedCommandId = ""; renderCommands(globalThis.__palette)')
   run('globalThis.__insertOriginal = insertCommand; globalThis.__inserted = null')
   run('insertCommand = (command) => { globalThis.__inserted = command.id }')
   try {
-    nodeById('cmds').querySelectorAll('.nsSection')
+    const row = nodeById('cmds').querySelectorAll('.nsSection')
       .find((section) => section.dataset.ns === 'browser')
-      .querySelector('.cmd').dispatch('click')
-    assert(run('globalThis.__inserted') === 'browser.click', '点击没有调到原指令插入路径')
+      .querySelector('.cmd')
+    row.dispatch('click')
+    assert(run('globalThis.__inserted') === null, '单击查看指令就修改了流程')
+    assert(row.classList.contains('selected'), '单击没有显示选中态')
+    assert(run('selectedCommandId') === 'browser.click', '单击没有记录查看中的指令')
+    assert(run('el.status.textContent').includes('点击元素'), '选中后没有给出操作提示')
+    row.dispatch('dblclick')
+    assert(run('globalThis.__inserted') === 'browser.click', '双击没有调到原指令插入路径')
   } finally {
     run('insertCommand = globalThis.__insertOriginal')
   }

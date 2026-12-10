@@ -169,6 +169,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   white-space: nowrap; overflow: hidden;
 }
 .cmd:hover { background: var(--hover); }
+.cmd.selected { background: var(--sel); box-shadow: inset 2px 0 0 var(--primary); }
 /* 左栏窄到 172px 时长标签会被硬切（overflow:hidden 没有省略号） */
 .cmd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

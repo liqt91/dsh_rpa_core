@@ -588,6 +588,7 @@ bindNodeFloatResize()
 let commands = []
 // 折叠状态跨搜索重绘保留；搜索期间临时展开，清空搜索后恢复原状。
 const commandGroupOpen = new Map()
+let selectedCommandId = '' // 单击只查看；双击/拖拽才插入，避免浏览指令时误改流程
 let flows = []
 let currentPath = null
 let cards = []
@@ -668,13 +669,21 @@ function renderCommands(list) {
     })
     for (const c of items) {
       const row = mk('div', 'cmd')
+      if (c.id === selectedCommandId) row.classList.add('selected')
       row.append(mk('span', null, c.label))
-      row.title = c.control ? `插入结构节点：${c.id}` : c.id
+      const commandTitle = c.control ? `插入结构节点：${c.id}` : c.id
+      row.title = `${commandTitle}\n单击查看 · 双击或拖入流程添加`
       row.draggable = true
       row.addEventListener('dragstart', (event) =>
         setDragPayload(event, { mode: 'insert', command: c }, 'copy'),
       )
-      row.addEventListener('click', () => insertCommand(c))
+      row.addEventListener('click', () => {
+        selectedCommandId = c.id
+        el.cmds.querySelectorAll('.cmd.selected').forEach((item) => item.classList.remove('selected'))
+        row.classList.add('selected')
+        setStatus(`已选中「${c.label}」`, '单击只查看；双击或拖入流程添加')
+      })
+      row.addEventListener('dblclick', () => insertCommand(c))
       section.append(row)
     }
     el.cmds.append(section)
