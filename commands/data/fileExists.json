@@ -15,6 +15,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "判断%path%是否存在",
     "type": "object",
     "required": [
       "workspace",

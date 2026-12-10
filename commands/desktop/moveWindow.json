@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "把窗口%title%移动到（%x%，%y%）",
     "type": "object",
     "required": [
       "x",

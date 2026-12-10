@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "识别背景图中的滑块缺口位置",
     "type": "object",
     "properties": {
       "templateImagePath": {

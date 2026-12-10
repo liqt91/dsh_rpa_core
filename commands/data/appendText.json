@@ -17,6 +17,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "把%text%追加写入%path%",
     "type": "object",
     "required": [
       "workspace",

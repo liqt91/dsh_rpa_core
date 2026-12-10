@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "关闭网页对象%sessionId%的标签页",
     "type": "object",
     "properties": {
       "sessionId": {

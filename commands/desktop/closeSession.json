@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "关闭窗口会话%sessionId%",
     "type": "object",
     "required": [],
     "properties": {

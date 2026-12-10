@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "获取网页对象%sessionId%的标签页列表",
     "type": "object",
     "required": [],
     "properties": {

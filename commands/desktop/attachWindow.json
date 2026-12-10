@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "附着窗口%title%",
     "type": "object",
     "properties": {
       "title": {

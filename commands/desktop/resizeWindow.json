@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "把窗口%title%的大小调整为%width%×%height%",
     "type": "object",
     "required": [
       "width",

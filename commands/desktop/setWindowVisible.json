@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "设置窗口%title%的显隐状态",
     "type": "object",
     "required": [],
     "properties": {

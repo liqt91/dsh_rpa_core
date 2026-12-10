@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "识别图片%imagePath%中的验证码",
     "type": "object",
     "properties": {
       "imagePath": {

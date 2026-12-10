@@ -18,6 +18,7 @@
     "idempotency": "derived"
   },
   "input_schema": {
+    "x-comment": "设置网页对象%sessionId%的 Cookie",
     "type": "object",
     "required": [
       "sessionId",

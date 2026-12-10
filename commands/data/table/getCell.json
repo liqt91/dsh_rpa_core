@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "读取表格%table%的单元格（%row%，%column%）",
     "type": "object",
     "required": [
       "row",

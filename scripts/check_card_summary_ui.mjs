@@ -282,7 +282,7 @@ check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文
   run('renderCards()')
   const row = nodeById('cards').querySelector('.card')
   assert(row, '卡片没渲染出来')
-  assert(!row.querySelector('.name'), '指令名与自然语言摘要仍重复并排')
+  assert(row.querySelector('.name')?.textContent === '点击元素', '卡片缺少中文指令名称')
   assert(!row.querySelector('.badge'), '英文命名空间徽标仍占着主行')
   assert(row.title.includes('点击元素（browser.click）'), '悬浮提示缺指令中文名与完整 id')
   assert(row.title.includes('点击#kw：左键单击'), '默认参数没有保留在完整摘要里')

@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "获取已打开的网页",
     "type": "object",
     "required": [],
     "properties": {

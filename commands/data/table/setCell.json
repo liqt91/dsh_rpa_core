@@ -13,6 +13,7 @@
     "idempotency": "derived"
   },
   "input_schema": {
+    "x-comment": "把%value%写入表格%table%的单元格（%row%，%column%）",
     "type": "object",
     "required": [
       "row",

@@ -10,6 +10,7 @@
   "stability": "stable",
   "effect": {"kind": "session", "replay": "unsafe", "idempotency": "none"},
   "input_schema": {
+    "x-comment": "停止监听网页对象%sessionId%的网络请求",
     "type": "object",
     "required": [],
     "properties": {

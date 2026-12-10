@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "向表格%table%追加一行：%row%",
     "type": "object",
     "required": [
       "row"

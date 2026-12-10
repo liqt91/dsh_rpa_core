@@ -237,7 +237,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .card .name {
   /* 不许收缩：和 .sum 一起按比例缩时，短名字会先被压成「点击元…」而摘要还留着一截。
      名字保内容宽度，超过 46% 才截。 */
-  flex: 0 0 auto; min-width: 0; max-width: 46%;
+  flex: 0 0 auto; min-width: 0; max-width: 34%;
   font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -247,7 +247,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 }
 .card .actionSummary { font-weight: 500; }
 .card .nodeCommentText {
-  flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 0 1 32%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 12px;
 }
 /* 摘要里的参数 token：视觉上像影刀的变量块，交互上是按钮（点一下直达字段）。 */

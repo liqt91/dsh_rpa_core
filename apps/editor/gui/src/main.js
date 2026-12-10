@@ -1049,11 +1049,8 @@ function renderCards() {
       row.append(bp)
     }
     row.append(mk('span', 'no', String(card.no)))
-    const hasSummary = Boolean(card.summary || (card.summaryTokens && card.summaryTokens.length))
-    const primarySummary = card.kind === 'action' && hasSummary
-    // 动作摘要本身已经包含「点击 / 输入 / 打开」等动词，不再重复指令名；
-    // 控制节点的摘要只有条件或循环对象，「如果 / 循环」这个名字仍要保留。
-    if (!primarySummary) row.append(mk('span', 'name', card.label))
+    // 指令名称始终保留：它回答「这是哪条指令」，摘要负责把参数读成具体动作。
+    row.append(mk('span', 'name', card.label))
     if (card.summaryTokens && card.summaryTokens.length) {
       const sum = mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum')
       for (const token of card.summaryTokens) {

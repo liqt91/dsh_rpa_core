@@ -17,6 +17,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "在窗口中定位图像%imageTemplate%",
     "type": "object",
     "required": [
       "windowHandle"

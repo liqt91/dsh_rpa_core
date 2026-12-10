@@ -733,6 +733,11 @@ def _summary_value(prop: dict[str, Any], value: Any) -> str:
         return "、".join(str(labels.get(str(item), item)) for item in value)
     if value is None or value == "":
         return ""
+    if isinstance(value, str):
+        reference = REFERENCE_RE.fullmatch(value)
+        if reference:
+            # 卡片已经有紫色「变量」胶囊，正文再写 {{webpage}} 只会增加噪音。
+            return reference.group(1)
     return str(labels.get(str(value), value))
 
 

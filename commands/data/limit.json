@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "截取%items%的前%count%条",
     "type": "object",
     "required": [
       "items",

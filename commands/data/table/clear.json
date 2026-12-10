@@ -13,6 +13,7 @@
     "idempotency": "derived"
   },
   "input_schema": {
+    "x-comment": "清空表格%table%",
     "type": "object",
     "required": [],
     "properties": {

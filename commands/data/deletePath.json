@@ -17,6 +17,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "删除路径%path%",
     "type": "object",
     "required": [
       "workspace",

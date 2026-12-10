@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "读取窗口%title%的信息",
     "type": "object",
     "required": [],
     "properties": {

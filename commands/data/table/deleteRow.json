@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "删除表格%table%的行索引%row%",
     "type": "object",
     "required": [
       "row"

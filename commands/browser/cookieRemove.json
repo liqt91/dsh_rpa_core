@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "删除网页对象%sessionId%的 Cookie：%name%",
     "type": "object",
     "required": [
       "sessionId"

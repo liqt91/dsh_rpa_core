@@ -17,6 +17,7 @@
     "idempotency": "derived"
   },
   "input_schema": {
+    "x-comment": "把%data%写入 JSON 文件%path%",
     "type": "object",
     "required": [
       "workspace",

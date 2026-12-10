@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "开始监听网页对象%sessionId%的网络请求",
     "type": "object",
     "required": [],
     "properties": {

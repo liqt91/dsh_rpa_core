@@ -80,9 +80,11 @@ def _cards(editor, nodes) -> dict[str, dict]:
 def test_all_x_comment_fields_are_declared(editor):
     """`x-comment` 是展示契约：引用不存在字段必须红，不许静默显示 `%field%`。"""
     declared: set[str] = set()
+    command_ids: set[str] = set()
     verb_only: set[str] = set()
     for path in sorted((ROOT / "commands").rglob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
+        command_ids.add(data["id"])
         schema = data.get("input_schema") or {}
         if "x-comment" not in schema:
             continue
@@ -97,8 +99,8 @@ def test_all_x_comment_fields_are_declared(editor):
             verb_only.add(data["id"])
         declared.add(data["id"])
 
-    # 至少三条高频指令走模板；否则「有解析器但没人声明」等于没接上。
-    assert {"browser.navigate", "browser.click", "browser.input"} <= declared, declared
+    # 所有真实指令都必须有自然语言摘要，不能靠「参数名=参数值」的兼容回退凑展示。
+    assert declared == command_ids, f"缺少 x-comment：{sorted(command_ids - declared)}"
     # 纯动词模板也得真的存在，别让「模板只是非空串」成为空过判据。
     assert {"desktop.activateWindow", "data.datetimeNow"} <= verb_only, verb_only
 
@@ -142,6 +144,22 @@ def test_declared_template_renders_natural_summary_with_tokens(editor):
         "clickType",
         "clickPosition",
     ]
+
+
+def test_wait_load_summary_names_webpage_without_reference_braces(editor):
+    cards = _cards(
+        editor,
+        [{
+            "type": "action", "id": "waitHome", "command": "browser.waitLoad",
+            "with": {"sessionId": "{{webpage}}", "timeoutMs": 20000},
+        }],
+    )
+    card = cards["waitHome"]
+    assert card["label"] == "等待页面加载"
+    assert card["summary"] == "等待网页对象webpage加载完成", card
+    token = next(t for t in card["summaryTokens"] if t.get("field") == "sessionId")
+    assert token["text"] == "webpage" and token["fullText"] == "webpage", token
+    assert token["tag"] == "variable", token
 
 
 def test_node_comment_is_visible_alongside_action_and_saved_with_params(editor):

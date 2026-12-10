@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "等待网页对象%sessionId%加载完成",
     "type": "object",
     "required": [
       "sessionId"

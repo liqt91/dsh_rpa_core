@@ -13,6 +13,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "按模板%template%格式化文本",
     "type": "object",
     "required": [
       "template",

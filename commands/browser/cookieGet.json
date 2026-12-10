@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "读取网页对象%sessionId%的 Cookie",
     "type": "object",
     "required": [
       "sessionId",

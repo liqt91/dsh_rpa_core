@@ -18,6 +18,7 @@
     "idempotency": "none"
   },
   "input_schema": {
+    "x-comment": "终止%browserType%浏览器",
     "type": "object",
     "properties": {
       "browserType": {
