@@ -6,7 +6,6 @@
     "keyword": "AI效率工具",
     "workspace": "run_artifacts/xhs",
     "shotPath": "run_artifacts/xhs/results.png",
-    "browserType": "chrome",
     "maxBatches": 5,
     "batchSizeText": "20"
   },
@@ -19,10 +18,11 @@
         "id": "openHome",
         "command": "browser.navigate",
         "with": {
-          "browserType": "{{inputs.browserType}}",
-          "action": "goto",
+          "browserType": "msedge",
           "url": "https://www.xiaohongshu.com/explore",
-          "timeoutMs": 20000
+          "action": "goto",
+          "timeoutMs": 20000,
+          "onTimeout": "error"
         },
         "output_aliases": {
           "sessionId": "webpage"
@@ -32,7 +32,10 @@
         "type": "action",
         "id": "waitHome",
         "command": "browser.waitLoad",
-        "with": {"sessionId": "{{webpage}}", "timeoutMs": 20000}
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 20000
+        }
       },
       {
         "type": "action",
@@ -47,7 +50,9 @@
           "clickBeforeInput": true,
           "postDelayMs": 1500
         },
-        "elementRefs": {"selector": "xhs_search_box"}
+        "elementRefs": {
+          "selector": "xhs_search_box"
+        }
       },
       {
         "type": "action",
@@ -66,7 +71,10 @@
       {
         "type": "if",
         "id": "needFallback",
-        "condition": {"op": "truthy", "left": "{{searchProbe}}"},
+        "condition": {
+          "op": "truthy",
+          "left": "{{searchProbe}}"
+        },
         "then": [
           {
             "type": "action",
@@ -89,7 +97,10 @@
         "type": "action",
         "id": "waitResults",
         "command": "browser.waitLoad",
-        "with": {"sessionId": "{{webpage}}", "timeoutMs": 20000}
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 20000
+        }
       },
       {
         "type": "action",
@@ -119,7 +130,10 @@
       {
         "type": "if",
         "id": "hasAiPanel",
-        "condition": {"op": "truthy", "left": "{{aiPanelProbe}}"},
+        "condition": {
+          "op": "truthy",
+          "left": "{{aiPanelProbe}}"
+        },
         "then": [
           {
             "type": "action",
@@ -150,7 +164,9 @@
         "type": "action",
         "id": "sleepFilter",
         "command": "workflow.sleep",
-        "with": {"seconds": 1}
+        "with": {
+          "seconds": 1
+        }
       },
       {
         "type": "action",
@@ -167,7 +183,9 @@
         "type": "action",
         "id": "sleepLatest",
         "command": "workflow.sleep",
-        "with": {"seconds": 1}
+        "with": {
+          "seconds": 1
+        }
       },
       {
         "type": "action",
@@ -184,7 +202,9 @@
         "type": "action",
         "id": "sleepReload",
         "command": "workflow.sleep",
-        "with": {"seconds": 2}
+        "with": {
+          "seconds": 2
+        }
       },
       {
         "type": "action",
@@ -201,7 +221,10 @@
         "type": "action",
         "id": "shotResults",
         "command": "browser.screenshot",
-        "with": {"sessionId": "{{webpage}}", "savePath": "{{inputs.shotPath}}"}
+        "with": {
+          "sessionId": "{{webpage}}",
+          "savePath": "{{inputs.shotPath}}"
+        }
       },
       {
         "type": "action",
@@ -218,13 +241,21 @@
         "type": "action",
         "id": "initBatchCount",
         "command": "data.setVar",
-        "with": {"varName": "batchCount", "varType": "number", "value": 0}
+        "with": {
+          "varName": "batchCount",
+          "varType": "number",
+          "value": 0
+        }
       },
       {
         "type": "action",
         "id": "initStaleBatches",
         "command": "data.setVar",
-        "with": {"varName": "staleBatches", "varType": "number", "value": 0}
+        "with": {
+          "varName": "staleBatches",
+          "varType": "number",
+          "value": 0
+        }
       },
       {
         "type": "forRange",
@@ -242,7 +273,9 @@
             "with": {
               "sessionId": "{{webpage}}",
               "script": "const limit = Math.max(1, Number(__RPA_ARGS__[0]) || 20); const normalize = raw => { let u; try { u = new URL(raw || '', location.href); } catch (e) { return ''; } if (!/^https?:$/.test(u.protocol) || !/(^|\\.)xiaohongshu\\.com$/.test(u.hostname) || !/^\\/(explore|search_result)\\/[0-9a-f]+/i.test(u.pathname)) return ''; u.search = ''; u.hash = ''; return u.origin + u.pathname; }; const processed = new Set(JSON.parse(sessionStorage.getItem('__rpa_xhs_processed__') || '[]')); const seen = new Set(); const rows = []; document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]').forEach(a => { const href = normalize(a.getAttribute('href')); if (!href || seen.has(href)) return; const card = a.closest('section.note-item, .note-item, [data-note-id], [data-id]') || a; if (a.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')) return; seen.add(href); const label = card.querySelector('.title, [class*=\"title\"], span'); const image = card.querySelector('img'); const cover = image ? (image.currentSrc || image.src || image.getAttribute('src') || '') : ''; rows.push({ href: href, title: (((label && label.innerText) || a.innerText || '').trim()).slice(0, 200), cover: cover }); }); const items = rows.filter(row => !processed.has(row.href)).slice(0, limit); return { items: items, loaded: rows.length, fresh: items.length, processed: processed.size };",
-              "args": ["{{inputs.batchSizeText}}"],
+              "args": [
+                "{{inputs.batchSizeText}}"
+              ],
               "timeoutMs": 15000
             },
             "output_aliases": {
@@ -263,7 +296,9 @@
                 "with": {
                   "sessionId": "{{webpage}}",
                   "script": "const expected = __RPA_ARGS__[0] || ''; const normalize = raw => { try { const u = new URL(raw || '', location.href); u.search = ''; u.hash = ''; return u.origin + u.pathname; } catch (e) { return ''; } }; const a = Array.from(document.querySelectorAll('section.note-item a[href], a[href*=\"/search_result/\"], a[href*=\"/explore/\"]')).find(x => normalize(x.getAttribute('href')) === expected && !x.closest('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')); if (!a) throw new Error('当前 DOM 找不到帖子或链接签名已变化：' + expected); const card = a.closest('section.note-item, .note-item') || a; card.scrollIntoView({ block: 'center', inline: 'nearest' }); const blockNav = e => { e.preventDefault(); a.removeEventListener('click', blockNav, true); }; a.addEventListener('click', blockNav, true); a.click(); return 'opened-modal:' + expected;",
-                  "args": ["{{loop.post.href}}"],
+                  "args": [
+                    "{{loop.post.href}}"
+                  ],
                   "timeoutMs": 15000
                 }
               },
@@ -300,10 +335,6 @@
                       "message": "命中风控：页面显示「该笔记无法查看」，帖子弹层不会渲染，已停止采集",
                       "level": "error"
                     }
-                  },
-                  {
-                    "type": "return",
-                    "id": "stopRisk"
                   }
                 ],
                 "else": []
@@ -335,7 +366,9 @@
                 "type": "action",
                 "id": "sleepPost",
                 "command": "workflow.sleep",
-                "with": {"seconds": 1}
+                "with": {
+                  "seconds": 1
+                }
               },
               {
                 "type": "action",
@@ -345,7 +378,10 @@
                 "with": {
                   "sessionId": "{{webpage}}",
                   "script": "const href = __RPA_ARGS__[0] || ''; const fallbackTitle = __RPA_ARGS__[1] || ''; const visible = n => !!n && n.getClientRects().length > 0; const roots = Array.from(document.querySelectorAll('.note-detail-mask, [role=\"dialog\"], #note-container, .note-detail')).filter(visible); const root = roots.find(n => visible(n.querySelector('#detail-title, .note-content .title'))) || null; if (!root) throw new Error('帖子弹层未出现或详情结构已变化：' + href); const pick = list => { for (const s of list) { const n = root.querySelector(s); if (n && (n.innerText || '').trim()) return (n.innerText || '').trim(); } return ''; }; const num = list => pick(list).replace(/[^\\d.万亿kKwW]/g, '').trim(); const title = pick(['#detail-title', '.note-content .title', 'h1']) || fallbackTitle; const text = pick(['#detail-desc', '.note-content .desc', '.note-text']); const likes = num(['.like-wrapper .count', '[class*=\"like\"] .count']); const collects = num(['.collect-wrapper .count', '[class*=\"collect\"] .count']); const comments = num(['.chat-wrapper .count', '[class*=\"chat\"] .count']); const nodes = Array.from(root.querySelectorAll('.swiper-slide img, .media-container img, [class*=\"media\"] img, [class*=\"carousel\"] img, video, video source')); const seen = new Set(); const mediaList = []; const add = (type, url, poster) => { if (!url || !/^https?:\\/\\//.test(url)) return; const key = type + ':' + url; if (seen.has(key)) return; seen.add(key); mediaList.push({ type: type, url: url, poster: poster || '' }); }; nodes.forEach(n => { const video = n.tagName.toLowerCase() === 'video' ? n : n.closest('video'); if (n.tagName.toLowerCase() === 'img') { if (n.closest('[class*=\"avatar\"], [class*=\"author\"]')) return; add('image', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', ''); add('image', n.getAttribute('data-src') || n.getAttribute('data-original') || '', ''); return; } const poster = video ? (video.poster || '') : ''; add('video', n.currentSrc || n.src || n.getAttribute('src') || n.getAttribute('data-src') || '', poster); add('image', poster, ''); }); const imageList = mediaList.filter(x => x.type === 'image'); const videoList = mediaList.filter(x => x.type === 'video'); return JSON.stringify({ href: href, title: title, text: text, likes: likes, collects: collects, comments: comments, imageList: imageList, videoList: videoList, mediaList: mediaList, commentList: [] });",
-                  "args": ["{{loop.post.href}}", "{{loop.post.title}}"],
+                  "args": [
+                    "{{loop.post.href}}",
+                    "{{loop.post.title}}"
+                  ],
                   "timeoutMs": 15000
                 },
                 "output_aliases": {
@@ -367,7 +403,9 @@
                 "type": "action",
                 "id": "sleepComments1",
                 "command": "workflow.sleep",
-                "with": {"seconds": 1}
+                "with": {
+                  "seconds": 1
+                }
               },
               {
                 "type": "action",
@@ -384,7 +422,9 @@
                 "type": "action",
                 "id": "sleepComments2",
                 "command": "workflow.sleep",
-                "with": {"seconds": 1}
+                "with": {
+                  "seconds": 1
+                }
               },
               {
                 "type": "action",
@@ -401,7 +441,9 @@
                 "type": "action",
                 "id": "sleepComments3",
                 "command": "workflow.sleep",
-                "with": {"seconds": 1}
+                "with": {
+                  "seconds": 1
+                }
               },
               {
                 "type": "action",
@@ -473,7 +515,11 @@
             "type": "action",
             "id": "markBatch",
             "command": "data.setVar",
-            "with": {"varName": "batchCount", "varType": "number", "value": "{{py: steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed}}"}
+            "with": {
+              "varName": "batchCount",
+              "varType": "number",
+              "value": "{{py: steps.appendPost.outputs.result['processed'] if steps.listPosts.outputs.result.fresh else steps.listPosts.outputs.result.processed}}"
+            }
           },
           {
             "type": "action",
@@ -488,7 +534,11 @@
           {
             "type": "if",
             "id": "needMoreResults",
-            "condition": {"op": "eq", "left": "{{hasFreshPosts}}", "right": false},
+            "condition": {
+              "op": "eq",
+              "left": "{{hasFreshPosts}}",
+              "right": false
+            },
             "then": [
               {
                 "type": "action",
@@ -517,7 +567,9 @@
                 "type": "action",
                 "id": "sleepResults",
                 "command": "workflow.sleep",
-                "with": {"seconds": 2}
+                "with": {
+                  "seconds": 2
+                }
               },
               {
                 "type": "action",
@@ -546,8 +598,17 @@
               {
                 "type": "if",
                 "id": "stopAtBottom",
-                "condition": {"op": "gte", "left": "{{staleBatches}}", "right": 3},
-                "then": [{"type": "break", "id": "stopBatchLoop"}],
+                "condition": {
+                  "op": "gte",
+                  "left": "{{staleBatches}}",
+                  "right": 3
+                },
+                "then": [
+                  {
+                    "type": "break",
+                    "id": "stopBatchLoop"
+                  }
+                ],
                 "else": []
               }
             ],
@@ -583,7 +644,15 @@
         "type": "action",
         "id": "close",
         "command": "browser.close",
-        "with": {"sessionId": "{{webpage}}"}
+        "with": {
+          "sessionId": "{{webpage}}"
+        }
+      },
+      {
+        "type": "action",
+        "id": "n1",
+        "command": "desktop.attachWindow",
+        "with": {}
       }
     ]
   }

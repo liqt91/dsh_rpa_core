@@ -75,8 +75,8 @@ CASES = [
     ),
     case(
         "F2", "catalog 指令行不再可拖", JS,
-        "      row.title = c.id\n      row.draggable = true\n",
-        "      row.title = c.id\n      row.draggable = false\n", FRONT, {W},
+        "    row.draggable = true\n",
+        "    row.draggable = false\n", FRONT, {W},
     ),
     case(
         "F3", "移动改调一个不存在的 RPC", JS,
@@ -95,8 +95,8 @@ CASES = [
     ),
     case(
         "F6", "拖出画布后落点指示不再清理", JS,
-        "document.addEventListener('dragend', clearDropHint)",
-        "document.addEventListener('dragend', () => {})", FRONT, {W},
+        "document.addEventListener('dragend', () => {\n  clearDropHint()\n  clearElemDrag()\n})",
+        "document.addEventListener('dragend', () => {\n  clearElemDrag()\n})", FRONT, {W},
     ),
     # ---- 后端语义层 ----
     case(
@@ -189,8 +189,8 @@ def main() -> int:
         case(
             "M1", "等值断言放宽成 >= 后，指令行不可拖不再报红（元验证）",
             test_rel,
-            '    assert src.count("row.draggable = true") == 2  # catalog 分组 + 流程控制分组',
-            '    assert src.count("row.draggable = true") >= 1  # catalog 分组 + 流程控制分组',
+            '    assert src.count("row.draggable = true") == 1',
+            '    assert src.count("row.draggable = true") >= 0',
             FRONT, set(),
             extra=((JS, f2["old"], f2["new"]),), green=True,
         ),

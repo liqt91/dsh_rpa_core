@@ -300,7 +300,9 @@ def test_editor_palette_wires_control_flow_group_to_new_rpc() -> None:
         / "src"
         / "main.js"
     ).read_text(encoding="utf-8")
-    assert "流程控制 · ${controls.length}" in main_js
+    # 流程控制是独立分类，跟其他 ns 共用 appendCategory；条数由 nsCount 单独渲染。
+    assert "appendCategory('control', controls)" in main_js
+    assert "mk('span', 'nsCount', `${items.length} 条`)" in main_js
     assert "'rpa.insertControlNode'" in main_js
     for kind in ("if", "forEach", "forRange", "while", "break", "continue", "try", "return"):
         assert f"{{ id: '{kind}'" in main_js

@@ -71,8 +71,8 @@ CASES = [
         "id": "E",
         "desc": "虚拟组行不再带 branch，前端拿不到分支锚点",
         "rel": API,
-        "old": "            branch=branch,\n",
-        "new": '            branch="",\n',
+        "old": '        card.setdefault("branch", branch)\n',
+        "new": '        card.setdefault("branch", "")\n',
         "pytest": [T_BR],
         "expect": {f"{T_BR}::test_insert_control_node_writes_real_ast_and_exposes_branch_anchors"},
     },
@@ -123,8 +123,8 @@ CASES = [
         "id": "J",
         "desc": "指令栏不再显示「流程控制」分组",
         "rel": JS,
-        "old": "el.cmds.append(mk('div', 'nsGroup', `流程控制 · ${controls.length}`))",
-        "new": "el.cmds.append(mk('div', 'nsGroup', `其它 · ${controls.length}`))",
+        "old": "if (controls.length) appendCategory('control', controls)",
+        "new": "if (controls.length) appendCategory('other', controls)",
         # 带一条必绿的陪跑用例：单条用例全红时 0 passed，会被「环境级非零」判据误杀
         "pytest": [
             f"{T_BR}::test_editor_palette_wires_control_flow_group_to_new_rpc",

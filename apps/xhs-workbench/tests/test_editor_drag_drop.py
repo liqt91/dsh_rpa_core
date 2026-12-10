@@ -249,10 +249,11 @@ def test_editor_wires_html5_drag_and_drop() -> None:
     """
     src = MAIN_JS.read_text(encoding="utf-8")
     assert "const DND_MIME = 'application/x-ppx-node'" in src
-    assert src.count("row.draggable = true") == 2  # catalog 分组 + 流程控制分组
-    # 拖拽起点逐个点名：两处指令行 + 画布 grip + 元素库的把手与缩略图。整行永远不
-    # 可拖——会跟「点选 / 勾选 / 行内按钮」抢事件，画布与元素库是同一条结论。
-    assert src.count("addEventListener('dragstart'") == 5
+    # catalog 指令与流程控制节点现在共用 appendCommand（fa15a27 去重），只有一个赋值点。
+    assert src.count("row.draggable = true") == 1
+    # 拖拽起点逐个点名：指令行（catalog + 流程控制共用一处）+ 画布 grip + 元素库的
+    # 把手和缩略图。整行永远不可拖——会跟「点选 / 勾选 / 行内按钮」抢事件。
+    assert src.count("addEventListener('dragstart'") == 4
     assert src.count("beginElemDrag(event, e.name, row)") == 2  # 元素把手 + 缩略图
     assert "setDragPayload(event, { mode: 'move', nodeId: card.id }, 'move')" in src
     assert "grip.draggable = true" in src
@@ -263,8 +264,12 @@ def test_editor_wires_html5_drag_and_drop() -> None:
     assert "el.cards.addEventListener('drop'" in src
     assert "el.cards.addEventListener('dragleave'" in src
     # dragend 一次清两套状态：画布落点提示 + 元素库落点/拖拽态（拖出窗口松手也要清）
-    assert "document.addEventListener('dragend', () => {" in src
-    assert "clearDropHint()" in src and "clearElemDrag()" in src
+    assert (
+        "document.addEventListener('dragend', () => {\n"
+        "  clearDropHint()\n"
+        "  clearElemDrag()\n"
+        "})" in src
+    )
     assert "'rpa.moveNode'" in src
     assert "args.explicit = true" in src
     assert "await moveCard(payload.nodeId, target)" in src

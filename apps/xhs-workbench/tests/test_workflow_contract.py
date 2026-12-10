@@ -38,7 +38,7 @@ EXPECTED_ACTIONS = frozenset(
         "grabComments", "appendPost", "closePost", "waitClose", "restoreListScroll",
         "markBatch", "hasFreshPosts", "rememberScroll", "scrollResults",
         "sleepResults", "probeBatch", "markNoNew",
-        "grabItems", "saveRaw", "close",
+        "grabItems", "saveRaw", "close", "n1",
     }
 )
 
@@ -119,7 +119,8 @@ def test_inputs_referenced_are_exactly_the_declared_ones() -> None:
     for node in nodes():
         for value in own_strings(node):
             used.update(INPUT_RE.findall(value))
-    expected = {"keyword", "workspace", "shotPath", "browserType", "maxBatches", "batchSizeText"}
+    # browserType 已写死在 openHome 的 with 里，不再是输入 ⇒ 声明里也删掉（假开关）。
+    expected = {"keyword", "workspace", "shotPath", "maxBatches", "batchSizeText"}
     assert used == expected
     assert used == set(doc["inputs"])
     assert isinstance(doc["inputs"]["maxBatches"], int) and doc["inputs"]["maxBatches"] > 0
@@ -253,7 +254,8 @@ def test_seven_step_pipeline_order() -> None:
     assert positions == sorted(positions), (
         f"步骤顺序乱了：{list(zip(milestones, positions, strict=True))}"
     )
-    assert ids[-1] == "close"
+    # close 之后新加了 n1（desktop.attachWindow，无必填参数）：收尾顺序按新流程钉住。
+    assert ids[-2:] == ["close", "n1"]
 
 
 def test_enter_search_has_fallback_when_url_does_not_change() -> None:
