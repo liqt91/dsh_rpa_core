@@ -902,18 +902,56 @@ def _compact(value: Any, limit: int = 18) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _condition_summary(condition: dict[str, Any]) -> str:
+def _control_token(
+    field: str, label: str, raw: Any, text: str, tag: str = "plain"
+) -> dict[str, str]:
+    """控制节点的参数 token：与指令卡片同构，点一下就能落到对应参数。
+
+    `tag` 与指令摘要共用一套词汇（plain / variable / expr / enum），前端只按它上色，
+    不在这里另造类别。
+    """
+    return {
+        "kind": "field",
+        "field": field,
+        "label": label,
+        "text": text,
+        "fullText": text,
+        "tag": tag,
+    }
+
+
+def _control_tag(raw: Any) -> str:
+    """控制字段的语法类别：整串 `{{x}}` 是变量，混排是表达式，其余是字面量。"""
+    if isinstance(raw, str) and "{{" in raw:
+        return "variable" if REFERENCE_RE.fullmatch(raw) else "expr"
+    return "plain"
+
+
+def _text_token(text: str) -> dict[str, str]:
+    return {"kind": "text", "text": text, "fullText": text}
+
+
+def _condition_tokens(condition: dict[str, Any]) -> list[dict[str, str]]:
     # 新插入的 if 条件左值留空（不能编造 {{inputs.xxx}}，编译期会查引用是否存在），
     # 卡片上要直说「待设置」，别显示成 " truthy" 这种像坏了的样子。
-    if condition.get("left") in (None, ""):
-        return "待设置条件"
-    left = _compact(condition.get("left"))
-    op = condition.get("op", "")
-    op_label = load_op_labels().get(op, op)
+    left = condition.get("left")
+    if left in (None, ""):
+        return [_text_token("待设置条件")]
+    op = str(condition.get("op") or "")
+    tokens = [
+        _control_token("left", "左值", left, _compact(left), _control_tag(left)),
+        _text_token(" "),
+        _control_token("op", "条件操作符", op, load_op_labels().get(op, op), "enum"),
+    ]
     right = condition.get("right")
-    if right in (None, ""):
-        return f"{left} {op_label}"
-    return f"{left} {op_label} {_compact(right)}"
+    if right not in (None, ""):
+        tokens.extend(
+            [
+                _text_token(" "),
+                _control_token("right", "右值", right, _compact(right), _control_tag(right)),
+            ]
+        )
+    return tokens
 
 
 # 分支组行文案的唯一事实源是 i18n.js 的 branchLabels 块（冻结区只读，原型侧解析）。
@@ -1034,18 +1072,36 @@ class _Flattener:
                 summaryTokens=tokens,
             )
         elif kind == "return":
-            emit(kind="return", id=node_id, depth=depth, command="return", label="返回", summary="")
+            value = node.get("value")
+            tokens: list[dict[str, str]] = []
+            if value not in (None, ""):
+                tokens = [
+                    _control_token(
+                        "value", "返回值", value, _compact(value, 24), _control_tag(value)
+                    )
+                ]
+            emit(
+                kind="return",
+                id=node_id,
+                depth=depth,
+                command="return",
+                label="返回",
+                summary="".join(token["text"] for token in tokens),
+                summaryTokens=tokens,
+            )
         elif kind == "sequence":
             children("children", depth)
         elif kind == "if":
             cond = node.get("condition") or {}
+            cond_tokens = _condition_tokens(cond)
             emit(
                 kind="if",
                 id=node_id,
                 depth=depth,
                 command="if",
                 label="如果",
-                summary=_condition_summary(cond),
+                summary="".join(token["text"] for token in cond_tokens),
+                summaryTokens=cond_tokens,
             )
             self.group(
                 self.branch_label("then"),
@@ -1066,23 +1122,55 @@ class _Flattener:
         elif kind in ("forEach", "forRange", "while"):
             if kind == "forEach":
                 label = "循环每一项"
-                summary = (
-                    f"逐项处理{_compact(node.get('items'), 24)}，"
-                    f"当前项作为{node.get('item_var')}"
-                )
+                items = node.get("items")
+                tokens = [
+                    _text_token("逐项处理"),
+                    _control_token(
+                        "items", "遍历对象", items, _compact(items, 24), _control_tag(items)
+                    ),
+                    _text_token("，当前项作为"),
+                    _control_token(
+                        "item_var",
+                        "循环变量名",
+                        node.get("item_var"),
+                        str(node.get("item_var") or ""),
+                        "plain",
+                    ),
+                ]
             elif kind == "forRange":
                 label = "次数循环"
-                start = _compact(node.get("start", 0), 12)
-                end = _compact(node.get("end", 24), 24)
-                step = _compact(node.get("step", 1), 12)
-                summary = (
-                    f"从{start}到{end}（不含），步长{step}，"
-                    f"当前值作为{node.get('item_var', 'i')}"
-                )
+                start, end = node.get("start", 0), node.get("end", 24)
+                step = node.get("step", 1)
+                tokens = [
+                    _text_token("从"),
+                    _control_token(
+                        "start", "开始值", start, _compact(start, 12), _control_tag(start)
+                    ),
+                    _text_token("到"),
+                    _control_token("end", "结束值", end, _compact(end, 24), _control_tag(end)),
+                    _text_token("（不含），步长"),
+                    _control_token("step", "步长", step, _compact(step, 12), _control_tag(step)),
+                    _text_token("，当前值作为"),
+                    _control_token(
+                        "item_var",
+                        "循环变量名",
+                        node.get("item_var", "i"),
+                        str(node.get("item_var", "i")),
+                        "plain",
+                    ),
+                ]
             else:
                 label = "条件循环"
-                summary = _condition_summary(node.get("condition") or {})
-            emit(kind=kind, id=node_id, depth=depth, command=kind, label=label, summary=summary)
+                tokens = _condition_tokens(node.get("condition") or {})
+            emit(
+                kind=kind,
+                id=node_id,
+                depth=depth,
+                command=kind,
+                label=label,
+                summary="".join(token["text"] for token in tokens),
+                summaryTokens=tokens,
+            )
             self.group(
                 self.branch_label("children"),
                 depth + 1,

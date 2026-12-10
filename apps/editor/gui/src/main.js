@@ -1329,6 +1329,18 @@ function resetExprState(nodeModes) {
   closeScopeMenu()
 }
 
+/** 落盘的 Python 模式现在只存在值里（`{{py: …}}`），`_exprModes` 已从模型删除：
+ *  nodeDetail 会把这类字段标成 `mode: 'python'`。不从这里播种，重新打开节点就会
+ *  显示成「一段普通文本 + Py 灭着」，再保存一次就把它当字面量写回去（静默改语义）。
+ */
+function resetExprModes(node, list) {
+  const derived = {}
+  for (const field of list || []) {
+    if (field && field.mode === 'python') derived[field.key] = 'python'
+  }
+  resetExprState({ ...derived, ...((node && node._exprModes) || {}) })
+}
+
 /** 引用也要有基准快照：换绑只改 nodeRefs，不比基准就永远不算脏（保存按钮点不动）。 */
 function resetRefs(refs) {
   savedRefs = { ...(refs || {}) }
@@ -2995,7 +3007,7 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
     groups = res.groups || []
     outputs = res.outputs || []
     resetRefs(res.node && res.node.elementRefs)
-    resetExprState(res.node && res.node._exprModes)
+    resetExprModes(res.node, fields)
     savedComment = String(res.node?._comment || '')
     nodeComment = savedComment
     renderForm()
@@ -3062,7 +3074,7 @@ async function saveParams() {
     resetRefs(detail.node && detail.node.elementRefs)
     // 保存成功后以**落盘值**为新基准：服务端可能撤销了无标签的 fx（modesCleared），
     // 那之后前端还留着旧模式就会显示成「改了但没保存」。
-    resetExprState(detail.node && detail.node._exprModes)
+    resetExprModes(detail.node, fields)
     savedComment = String(detail.node?._comment || '')
     nodeComment = savedComment
     renderCards()

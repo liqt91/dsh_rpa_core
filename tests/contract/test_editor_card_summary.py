@@ -716,3 +716,63 @@ def test_bootstrap_ships_preview_fields_to_the_palette(editor, monkeypatch):
     assert click["required"] == ["操作目标"]
     assert click["outputs"] == ["匹配数量"]
     assert set(click) >= {"id", "label", "ns", "description", "required", "outputs"}
+
+
+def test_control_node_parameters_are_clickable_tokens(editor):
+    """控制节点的摘要也要能点到参数：纯文本摘要等于「只能看，不能改」。
+
+    token 的 `field` 必须是该节点参数表单里**真有的键**，否则点了落不到控件——
+    这条绑定靠 `_structural_fields` 现算，不手抄键名。
+    """
+    nodes = [
+        {
+            "type": "if", "id": "gate",
+            "condition": {"op": "gte", "left": "{{staleBatches}}", "right": 3},
+            "then": [{"type": "break", "id": "b1"}], "else": [],
+        },
+        {
+            "type": "forEach", "id": "each", "items": "{{steps.list.outputs.rows}}",
+            "item_var": "row", "children": [],
+        },
+        {
+            "type": "forRange", "id": "times", "start": 0, "end": "{{inputs.total}}",
+            "step": 1, "item_var": "i", "children": [],
+        },
+        {"type": "return", "id": "ret", "value": "{{inputs.result}}"},
+    ]
+    rel = _make_flow(editor, nodes)
+    cards = {card["id"]: card for card in editor.open_flow(rel)["cards"]}
+
+    gate = cards["gate"]
+    assert gate["summary"] == "staleBatches 大于等于 3", gate["summary"]
+    assert [t["field"] for t in gate["summaryTokens"] if t["kind"] == "field"] == [
+        "left", "op", "right",
+    ], gate["summaryTokens"]
+    # 引用应该一眼看出来是变量，字面量不是。
+    assert [t["tag"] for t in gate["summaryTokens"] if t["kind"] == "field"] == [
+        "variable", "enum", "plain",
+    ], gate["summaryTokens"]
+
+    assert cards["each"]["summary"] == "逐项处理steps.list.outputs.rows，当前项作为row"
+    assert cards["times"]["summary"] == "从0到inputs.total（不含），步长1，当前值作为i"
+    assert cards["ret"]["summary"] == "inputs.result"
+
+    # 每个 field token 都必须在对应节点的参数表单里有落点。
+    for node in nodes:
+        keys = {field["key"] for field in editor._structural_fields(node)}
+        for token in cards[node["id"]]["summaryTokens"]:
+            if token["kind"] != "field":
+                continue
+            assert token["field"] in keys, (node["id"], token["field"], keys)
+
+
+def test_empty_condition_says_pending_and_has_nothing_to_click(editor):
+    """新插入的 if 左值是空的：说「待设置条件」，不要造一个能点却无内容的参数。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "if", "id": "gate", "condition": {"op": "truthy", "left": ""},
+          "then": [], "else": []}],
+    )
+    gate = {card["id"]: card for card in editor.open_flow(rel)["cards"]}["gate"]
+    assert gate["summary"] == "待设置条件"
+    assert [t for t in gate["summaryTokens"] if t["kind"] == "field"] == []

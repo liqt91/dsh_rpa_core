@@ -187,6 +187,8 @@ const sandbox = {
       calls.push({ name, args })
       if (name === 'rpa.bootstrap') return { commands: [], flows: [], catalogDigest: '' }
       if (name === 'rpa.nodeDetail') {
+        // 个别判据要换一组字段（如落盘的 {{py:}} 值），按需从这里覆盖。
+        if (sandbox.__nodeDetail) return sandbox.__nodeDetail
         return {
           fields: [COMMON_FIELD, FIELD],
           groups: [{ label: '常规' }, { label: '高级', fields: ['selector'] }],
@@ -598,6 +600,79 @@ check('流程折叠：只收起内部步骤，定位到内部节点时自动展�
   // 没有控制节点时按钮不该可点（点了也没意义，还会让人以为流程被折叠了）。
   run('cards = []; renderCards()')
   assert(foldAll.disabled === true, '没有控制节点时「全部折叠」仍可点')
+})
+
+check('控制节点：条件与循环参数落成可点 token，点到对应字段', () => {
+  const gate = {
+    kind: 'if', id: 'gate', no: 1, label: '如果', depth: 0, command: 'if',
+    summary: 'staleBatches 大于等于 3',
+    summaryTokens: [
+      { kind: 'field', field: 'left', label: '左值', text: 'staleBatches', fullText: 'staleBatches', tag: 'variable' },
+      { kind: 'text', text: ' ', fullText: ' ' },
+      { kind: 'field', field: 'op', label: '条件操作符', text: '大于等于', fullText: '大于等于', tag: 'enum' },
+      { kind: 'text', text: ' ', fullText: ' ' },
+      { kind: 'field', field: 'right', label: '右值', text: '3', fullText: '3', tag: 'plain' },
+    ],
+  }
+  run('cards = []')
+  run(`cards.push(${JSON.stringify(gate)})`)
+  run('selected = null; renderCards()')
+  const chips = nodeById('cards').querySelectorAll('.sumToken')
+  assert(chips.length === 3, `控制卡片只有 ${chips.length} 个可点参数（期望 3）`)
+  assert(chips[0].classList.contains('t-variable'), '变量左值没有变量样式')
+  assert(chips[0].title.includes('左值'), `token 没带字段名：${chips[0].title}`)
+
+  run('globalThis.__origSelectCardCtrl = selectCard')
+  run('globalThis.__selArgsCtrl = null')
+  run('selectCard = (card, opts) => { globalThis.__selArgsCtrl = [card.id, opts] }')
+  try {
+    chips[2].dispatch('click')
+    const args = run('globalThis.__selArgsCtrl')
+    assert(args && args[0] === 'gate', `没把控制节点传下去：${JSON.stringify(args)}`)
+    assert(args[1].openFloat === true, '点参数没有打开浮层')
+    assert(args[1].focusField === 'right', '点参数没有落到对应字段')
+  } finally {
+    run('selectCard = globalThis.__origSelectCardCtrl')
+  }
+})
+
+check('参数面板：落盘的 {{py:}} 值重新打开后 Py 是亮的', async () => {
+  run('currentPath = "workflows/probe/workflow.json"')
+  run('globalThis.__isDirtyPy = isDirty')
+  run('isDirty = () => false')
+  // nodeDetail 把 `{{py: …}}` 的字段标成 mode=python（模式只存在值里，没有 _exprModes）。
+  sandbox.__nodeDetail = {
+    fields: [
+      {
+        ...FIELD, key: 'value', label: '变量值', type: 'string', multiline: true,
+        fx: true, python: true, required: true, value: '{{py: 1 + 1}}', valueText: '1 + 1',
+        mode: 'python', description: '要赋给变量的值',
+      },
+    ],
+    groups: [{ label: '常规' }],
+    outputs: [],
+    node: { id: 'n9' },
+  }
+  try {
+    await run('selectCard({ id: "n9", kind: "action", label: "设置变量" }, { openFloat: true })')
+  } finally {
+    delete sandbox.__nodeDetail
+    run('isDirty = globalThis.__isDirtyPy')
+  }
+  assert(run('exprModes.value') === 'python', '落盘的 {{py:}} 没有恢复成 Py 模式')
+  const py = nodeById('paramForm').querySelector('.exprBtn.py')
+  assert(py, '变量值字段没有 Py 按钮')
+  assert(py.classList.contains('on'), 'Py 按钮没亮，用户会以为这是普通文本')
+  // 只是打开节点，什么都没改：不许立刻变成「有未保存改动」。
+  assert(run('modesDirty()') === false, '恢复 Py 模式后立刻被判脏')
+
+  // 「打开 → 直接保存」是最危险的路径：这次保存必须仍带上 python 模式，
+  // 否则服务端会把整段表达式当字面量写回文件（语义被静默改掉）。
+  const before = calls.filter((call) => call.name === 'rpa.saveNodeParams').length
+  await run('saveParams()')
+  const save = calls.filter((call) => call.name === 'rpa.saveNodeParams')[before]
+  assert(save, '保存没有发请求')
+  assert(save.args.expr_modes.value === 'python', '保存时没带上恢复出来的 Py 模式')
 })
 
 const results = []
