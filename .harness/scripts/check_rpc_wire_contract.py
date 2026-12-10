@@ -52,6 +52,53 @@ def _func_signature(node: ast.FunctionDef) -> dict:
     }
 
 
+def _misplaced_decorators() -> list[str]:
+    """@api_method 挂到了「不该是入口」的函数上：私有函数，或名字与方法对不上。
+
+    2026-12-10 真机事故：在 ``@api_method("rpa.bootstrap")`` 与 ``def bootstrap`` 之间
+    插入新的模块级函数后，装饰器被挂到了那个新函数上，``bootstrap`` 反而没注册。
+    前端 ``ppx.call('rpa.bootstrap')`` 零参数 ⇒ 桥层 ``signature.bind`` 抛
+    ``INVALID_PARAMS: missing a required argument``，编辑器起手就红。
+
+    参数契约检查只在「调用方参数不够」时才报；真有调用方凑够参数时两侧都"对"，
+    所以还要一条与调用点无关的结构判据：**RPC 方法尾段的 snake_case 必须落在函数名
+    尾部**（``rpa.listRuns`` ↔ ``list_runs_rpc`` 这类 ``_rpc`` 后缀是既有惯例）。
+    """
+    tree = ast.parse(API.read_text(encoding="utf-8"))
+    problems: list[str] = []
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        for deco in node.decorator_list:
+            if not (
+                isinstance(deco, ast.Call)
+                and isinstance(deco.func, ast.Name)
+                and deco.func.id == "api_method"
+                and deco.args
+                and isinstance(deco.args[0], ast.Constant)
+                and isinstance(deco.args[0].value, str)
+            ):
+                continue
+            method = deco.args[0].value
+            if node.name.startswith("_"):
+                problems.append(f"{method} 挂在私有函数 {node.name} 上")
+                continue
+            tail = _snake(method.rsplit(".", 1)[-1])
+            if not node.name.removesuffix("_rpc").endswith(tail):
+                problems.append(
+                    f"{method} 挂在 {node.name} 上（名字与方法尾段 {tail} 对不上）"
+                )
+    return problems
+
+
+_CAMEL_BOUNDARY = re.compile(r"(?<!^)(?=[A-Z])")
+
+
+def _snake(name: str) -> str:
+    """``listRuns`` → ``list_runs``（比较用，不求完整命名风格转换）。"""
+    return _CAMEL_BOUNDARY.sub("_", name).lower()
+
+
 def _api_signatures() -> dict[str, dict]:
     """@api_method("rpa.X") / @api_method("studio.X") → {参数名集合, 必填集合, 有 **kwargs}。"""
     tree = ast.parse(API.read_text(encoding="utf-8"))
@@ -283,6 +330,12 @@ def main() -> int:
         print("RPC WIRE CHECK FAILED: api.py 里没有解析到任何 @api_method 注册")
         return 1
     errors: list[str] = []
+    for problem in _misplaced_decorators():
+        errors.append(
+            f"api.py 的 @api_method 挂错函数：{problem}——装饰器与目标函数之间多半"
+            "插进了新函数，注册名指向了错的那个（真机表现：起手 "
+            "INVALID_PARAMS: missing a required argument）"
+        )
     checked = 0
     host_only = 0
     per_file: list[str] = []

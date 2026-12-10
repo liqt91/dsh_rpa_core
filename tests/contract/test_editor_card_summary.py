@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import sys
 import types
@@ -28,7 +29,20 @@ def _load_api():
             super().__init__(message)
             self.code = code
 
-    stub.api_method = lambda _name: (lambda fn: fn)
+    def api_method(name: str):
+        """按真实装饰器打标记（只打不打桩）。
+
+        以前这里返回恒等函数，于是「装饰器挂错函数」这类事故在测试里完全隐身——
+        真机是 `INVALID_PARAMS: missing a required argument`。
+        """
+
+        def decorate(fn):
+            fn.__ppx_api_method__ = name
+            return fn
+
+        return decorate
+
+    stub.api_method = api_method
     stub.BridgeError = BridgeError
     sys.modules["ppx_py"] = stub
     # api 目录是多模块包（api.py + scheduler.py），必须给个假父包：
@@ -720,6 +734,27 @@ def test_bootstrap_ships_preview_fields_to_the_palette(editor, monkeypatch):
     assert click["required"] == ["操作目标"]
     assert click["outputs"] == ["匹配数量"]
     assert set(click) >= {"id", "label", "ns", "description", "required", "outputs"}
+
+
+def test_bootstrap_is_registered_on_its_own_paramless_handler(editor):
+    """装饰器必须挂在 `bootstrap` 自己身上，且入口零参数。
+
+    2026-12-10 真机事故：在 `@api_method("rpa.bootstrap")` 与 `def bootstrap` 之间插入
+    新函数后，装饰器跟着挂到了 `_command_overview(cid, manifest, labels)`，而 `bootstrap`
+    反而没注册。前端 `ppx.call('rpa.bootstrap')` 不带参数 ⇒ 桥层 `signature.bind` 抛
+    `INVALID_PARAMS: missing a required argument: 'cid'`，编辑器起手就红。
+    私有不带前缀的函数不该是 RPC 入口——一起钉住。
+    """
+    assert getattr(editor.bootstrap, "__ppx_api_method__", None) == "rpa.bootstrap"
+    assert list(inspect.signature(editor.bootstrap).parameters) == []
+    private = sorted(
+        fn.__name__
+        for fn in vars(editor).values()
+        if inspect.isfunction(fn)
+        and fn.__name__.startswith("_")
+        and getattr(fn, "__ppx_api_method__", None)
+    )
+    assert private == [], f"这些私有函数被注册成了 RPC 入口：{private}"
 
 
 def test_control_node_parameters_are_clickable_tokens(editor):

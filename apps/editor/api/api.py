@@ -1250,7 +1250,6 @@ def _preview_description(cid: str, schema: dict[str, Any]) -> str:
     return re.sub(r"%([^%]+)%", fill, template)
 
 
-@api_method("rpa.bootstrap")
 def _command_overview(
     cid: str, manifest: CommandManifest, labels: dict[str, str]
 ) -> dict[str, Any]:
@@ -1275,6 +1274,7 @@ def _command_overview(
     }
 
 
+@api_method("rpa.bootstrap")
 def bootstrap() -> dict[str, Any]:
     started = time.perf_counter()
     _scheduler_instance().start()
