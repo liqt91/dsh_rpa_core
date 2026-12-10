@@ -1097,6 +1097,12 @@ function renderCards() {
     foldAll.title = collapsedFlowNodes.size ? '展开全部控制节点' : '折叠全部控制节点'
   }
   const visibleCards = cards.filter((card) => !flowCardHidden(card))
+  // 缩进只推左边界：把最深层数交给 CSS，由列表右侧留出等量空白，于是所有卡片的
+  // 右边界落在同一条线上（深度不同不再让卡片一张比一张窄）。
+  el.cards.style.setProperty(
+    '--max-depth',
+    String(visibleCards.reduce((deepest, card) => Math.max(deepest, card.depth || 0), 0)),
+  )
   el.cards.replaceChildren()
   for (const card of visibleCards) {
     const depth = card.depth || 0
@@ -1117,7 +1123,7 @@ function renderCards() {
       group.append(
         mk('span', 'gdot'),
         mk('span', 'gname', card.label),
-        mk('span', 'ghint', empty ? '· 空，拖入指令' : `· ${card.steps} 步`),
+        mk('span', 'ghint', empty ? '空 · 拖入指令' : `· ${card.steps} 步`),
       )
       // 组行不是 AST 节点，但它是「往这条分支插节点」的唯一可见落点：可点、可键盘选中。
       if (card.branch) {
@@ -1199,6 +1205,7 @@ function renderCards() {
     // 但点击对象、截图路径等有效摘要仍保留，不能因写了备注又丢掉实际操作。
     const hasParamSummary = (card.summaryTokens || []).some((token) => token.kind === 'field')
     const showSummary = !card.comment || hasParamSummary
+    let summaryShown = false
     if (showSummary && card.summaryTokens && card.summaryTokens.length) {
       const sum = mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum')
       for (const token of card.summaryTokens) {
@@ -1226,11 +1233,19 @@ function renderCards() {
         sum.append(chip)
       }
       row.append(sum)
+      summaryShown = true
     } else if (showSummary && card.summary) {
       row.append(mk('span', card.kind === 'action' ? 'sum actionSummary' : 'sum', card.summary))
+      summaryShown = true
     }
     if (card.comment) {
-      const note = mk('span', 'nodeCommentText', `备注：${card.comment}`)
+      // 备注是「人写的附注」，不是参数的延续。紧跟着摘要时用一道竖线隔开——
+      // 否则 `…的元素中心 备注：点击"筛选"…` 读起来是同一句话（2026-12-10 实拍）。
+      const note = mk(
+        'span',
+        'nodeCommentText' + (summaryShown ? ' afterSum' : ''),
+        `备注：${card.comment}`,
+      )
       note.title = card.comment
       row.append(note)
     }

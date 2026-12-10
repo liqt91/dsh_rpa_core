@@ -270,6 +270,8 @@ check('节点注释与失败定位：注释上卡片，runFinished 可点回失�
   const nameIndex = row.children.indexOf(row.querySelector('.name'))
   const noteIndex = row.children.indexOf(note)
   assert(noteIndex === nameIndex + 1, '备注没有紧跟指令名称')
+  // 没有摘要时备注直接跟在名称后，不该带分隔线——那会凭空造出一个「有前文」的错觉
+  assert(!note.classList.contains('afterSum'), '无摘要的备注被加上了分隔线')
   assert(row.title.includes('执行脚本'), '完整摘要没有留在悬浮提示')
   assert(row.title.includes('browser.executeScript'), '完整指令 id 没有留在悬浮提示')
   const event = {
@@ -298,6 +300,8 @@ check('节点注释：有参数摘要仍保留，且备注排在摘要后', () =
   const action = row.querySelector('.actionSummary')
   assert(note && action, '有参数信息的摘要被备注吞掉了')
   assert(row.children.indexOf(note) > row.children.indexOf(action), '备注没有排到动作摘要后')
+  // 摘要 + 备注同在一条 38px 行里，靠一道竖线才分得开「动作」与「人写的说明」
+  assert(note.classList.contains('afterSum'), '摘要后的备注没有加分隔线标记')
 })
 
 check('渲染层：摘要 field token 落成可点按钮，文字段落仍是文本', () => {

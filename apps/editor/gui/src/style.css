@@ -244,6 +244,13 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .flowFoldAll:disabled { opacity: .45; }
 
 .cardList { padding: 10px 12px 40px; }
+/* 缩进只推左边界。右侧留出「最深那一层」的等量空白，于是深度 0 和深度 3 的卡片
+   右边界落在同一条线上（原来是各自短 16px，画布右缘参差得像没对齐的表格）。
+   `--indent-step` 是缩进的唯一事实源：卡片、组行、右侧留白都从它算。 */
+#cards {
+  --indent-step: 16px;
+  padding-right: calc(12px + var(--max-depth, 0) * var(--indent-step));
+}
 #cards:empty::after {
   content: "这个流程还没有节点。从左边双击一条或拖进来。";
   display: block; padding: 18px 4px;
@@ -256,7 +263,7 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
  * 三通道里任意一个失效（色盲、灰度打印、色条被裁）都还读得出层级。
  */
 .card {
-  --indent: calc(var(--depth-n, 0) * 16px);
+  --indent: calc(var(--depth-n, 0) * var(--indent-step, 16px));
   position: relative;
   box-sizing: border-box; /* min-height 要算总高，不含 padding——否则 38 变 50 */
   display: flex; align-items: center; gap: 8px;
@@ -312,6 +319,11 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
 .card .nodeCommentText {
   flex: 0 1 32%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 12px;
+}
+/* 紧跟摘要的备注：加了竖线才读得出「前面那句是动作，后面这句是人写的说明」。
+   竖线用 border 而不是伪元素——.card 是 flex，span 的 border 高度就是行盒高度。 */
+.card .nodeCommentText.afterSum {
+  margin-left: 2px; padding-left: 7px; border-left: 1px solid var(--border-strong);
 }
 /* 摘要里的参数 token：视觉上像影刀的变量块，交互上是按钮（点一下直达字段）。 */
 .card .sumToken {
@@ -400,6 +412,9 @@ aside, section { min-height: 0; overflow: auto; background: var(--surface); }
   width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 7px;
   background: var(--branch-accent, var(--faint));
 }
+/* 分支名是结构标签，得压得住下面的节点卡：原来整体 muted 11.5px，「否则」两个字
+   在灰底上几乎看不见，反而比它包着的节点还轻。 */
+.card.group .gname { color: var(--text); font-size: 12px; }
 .card.group .ghint { margin-left: 3px; color: var(--faint); font-size: 11px; }
 .card.group.empty .ghint { color: var(--info); }
 /* 空分支自己有背景/边框，会盖掉通用选中态，这里把选中反馈补回来 */

@@ -746,6 +746,88 @@ def _summary_value(prop: dict[str, Any], value: Any) -> str:
     return str(labels.get(str(value), value))
 
 
+# 定位器摘要：xpath/css 超长时硬截断会截在最没信息量的地方。2026-12-10 实测 xhs
+# 流程：`xpath:(//*[normalize-space(.)='筛选' and not(.//*[normalize-space(.)='筛选'])])[1]`
+# 截成 `xpath:(//*[normalize-space(.)='筛选' and not(.//*[normalize-s…`，一行里全是对
+# 方括号，而「筛选 / 最新 / 一天内」这三个真正能区分它们的词全被切掉了，六张卡片看
+# 起来一模一样。这里改成提语义锚点：文本谓词 > 属性 > 末级选择器 > 原样截断（不发明）。
+_XPATH_LITERALS = (
+    re.compile(r"normalize-space\(\s*\.?\s*\)\s*=\s*['\"]([^'\"]{1,40})['\"]"),
+    re.compile(r"(?:text|string)\s*\(\s*\)\s*=\s*['\"]([^'\"]{1,40})['\"]"),
+    re.compile(r"contains\s*\([^,]{1,80}?,\s*['\"]([^'\"]{1,40})['\"]"),
+)
+_XPATH_ID = re.compile(r"@id\s*=\s*['\"]([^'\"]{1,40})['\"]")
+_XPATH_ATTR = re.compile(r"@([A-Za-z-]+)\s*=\s*['\"]([^'\"]{1,40})['\"]")
+_CSS_LAST_SEGMENT = re.compile(r"(?:^|[\s>~+])([#.]?[A-Za-z][\w.#-]*)\s*$")
+
+
+def _split_candidates(body: str) -> list[str]:
+    """按**顶层**逗号切多候选定位器。
+
+    不能直接 ``body.split(",")``：`contains(text(),'确定')` 的逗号在括号里，切开会
+    把函数参数当成第二个候选，于是字面量提取失配、退到属性锚点，显示出 `文本「x」`
+    这种莫名其妙的短语（2026-12-10 实测踩到）。
+    """
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for char in body:
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth = max(0, depth - 1)
+        if char == "," and depth == 0:
+            parts.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(char)
+    parts.append("".join(buf).strip())
+    return [part for part in parts if part]
+
+
+def _brief_selector(text: str) -> str:
+    """长定位器 → 短语；认不出就返回空串，调用方退回原样截断（绝不编造）。"""
+    body = text.strip()
+    lower = body.lower()
+    for prefix in ("xpath:", "css:", "uia:"):
+        if lower.startswith(prefix):
+            body = body[len(prefix) :].strip()
+            break
+    if not body:
+        return ""
+    # `a, b, c` 是同一字段的多个候选定位器，报第一个 + 剩余数量（点开才知道全部）
+    parts = _split_candidates(body)
+    extra = len(parts) - 1
+    suffix = f" +{extra}" if extra > 0 else ""
+    first = parts[0] if parts else body
+    for pattern in _XPATH_LITERALS:
+        found = pattern.search(first)
+        if found:
+            return f"文本「{found.group(1)}」{suffix}"
+    found_id = _XPATH_ID.search(first)
+    if found_id:
+        return f"#{found_id.group(1)}{suffix}"
+    found_attr = _XPATH_ATTR.search(first)
+    if found_attr:
+        return f"@{found_attr.group(1)}={found_attr.group(2)}{suffix}"
+    if " > " in first or "//" in first or first.startswith((".", "#")):
+        tail = _CSS_LAST_SEGMENT.search(first)
+        if tail:
+            return f"{tail.group(1)}{suffix}"
+    return ""
+
+
+def _brief(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    brief = _brief_selector(value)
+    if brief:
+        # 缩出来的锚点还是超限时，截**锚点**而不是退回原串：`@placeholder=请…` 比
+        # `xpath://input[@pl…` 有用得多。
+        return brief if len(brief) <= limit else brief[: limit - 1] + "…"
+    return value[: limit - 1] + "…"
+
+
 def _token_tag(
     prop: dict[str, Any],
     field: str,
@@ -799,7 +881,7 @@ def _field_token(
     if value is None and prop.get("x-enum-source") == "webpages":
         value = "当前网页"
     full = _summary_value(prop, value)
-    text = full if len(full) <= limit else full[: limit - 1] + "…"
+    text = _brief(full, limit)
     label = field_label(field, command)
     return {
         "kind": "field",
@@ -903,7 +985,7 @@ def _compact(value: Any, limit: int = 18) -> str:
         if isinstance(value, str)
         else json.dumps(value, ensure_ascii=False)
     )
-    return text if len(text) <= limit else text[: limit - 1] + "…"
+    return _brief(text, limit)
 
 
 def _control_token(

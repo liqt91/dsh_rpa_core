@@ -815,3 +815,46 @@ def test_empty_condition_says_pending_and_has_nothing_to_click(editor):
     gate = {card["id"]: card for card in editor.open_flow(rel)["cards"]}["gate"]
     assert gate["summary"] == "待设置条件"
     assert [t for t in gate["summaryTokens"] if t["kind"] == "field"] == []
+
+
+def test_long_selector_summary_keeps_the_recognizable_anchor(editor):
+    """长定位器的摘要要留「认得出是哪个元素」的那一截。
+
+    2026-12-10 实拍：xhs 流程里六张「点击元素」卡片的摘要都截在
+    `xpath:(//*[normalize-space(.)='筛选' and not(.//*[normalize-space(.)='筛…`——
+    彼此唯一的区别（筛选 / 最新 / 一天内）正好被切掉，扫流程时六行长得一模一样。
+    """
+    xpath = (
+        "xpath:(//*[normalize-space(.)='筛选' and not(.//*[normalize-space(.)='筛选'])])[1]"
+    )
+    assert editor._brief(xpath, 50) == "文本「筛选」"
+
+    # 压缩只改展示：原文必须还在 fullText 里（卡片 tooltip 与参数面板都靠它）
+    tokens, _ = editor._summary_tokens("browser.click", {"selector": xpath})
+    token = next(t for t in tokens if t.get("field") == "selector")
+    assert token["text"] == "文本「筛选」", token
+    assert token["fullText"] == xpath, token
+
+
+def test_css_chain_and_candidates_are_shortened_without_losing_count(editor):
+    """CSS 后代链留末级；一个字段的多候选留第一个 + 剩余数量。"""
+    chain = (
+        "div.main-content > div.ai-feeds-page > div.search-layout-wrapper "
+        "> div.search-layout > div.search-layout__top > div.filter"
+    )
+    assert editor._brief(chain, 50) == "div.filter"
+    candidates = (
+        '.note-detail-mask #detail-title, [role="dialog"] #detail-title, '
+        "#note-container #detail-title"
+    )
+    assert editor._brief(candidates, 50) == "#detail-title +2"
+
+
+def test_selector_candidate_split_ignores_commas_inside_functions(editor):
+    """`contains(text(),'确定')` 里的逗号不是「多候选」分隔符。
+
+    按逗号直接切会把函数参数当成第二个候选，字面量提取失配后一路退到属性锚点，
+    摘要显示成 `文本「x」`（@class 的值）——指向的是一个完全无关的短语。
+    """
+    xpath = "xpath://div[@class='x']/span[contains(text(),'确定')]"
+    assert editor._brief(xpath, 50) == "文本「确定」"
