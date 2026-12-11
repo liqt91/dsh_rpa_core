@@ -3946,6 +3946,29 @@ def _env_status_json(argv: list[str]) -> tuple[int, dict[str, Any]]:
     return rc, json.loads(raw.decode("utf-8", errors="replace"))
 
 
+def _offline_fix(browsers: dict) -> str:
+    """全离线时的修法：按浏览器分级，只说「装了插件」的那些。
+
+    笼统的「已装插件：chrome, edge；先打开装好插件的浏览器再试」有两个毛病
+    （q 实测困惑）：把用户以为没装的浏览器也列上（开发者模式装载没有图标），
+    且不区分「没开着」和「开着没连上」——这两种的下一步完全不同。
+    """
+    parts = []
+    for name, info in sorted(browsers.items()):
+        if not isinstance(info, dict):
+            continue
+        if not (info.get("installed") or info.get("enabled")):
+            continue  # 没装插件的浏览器不出现在提示里
+        label = {"edge": "Edge", "chrome": "Chrome"}.get(name, name)
+        if info.get("running"):
+            parts.append(f"{label} 开着但插件没连上：完全退出 {label} 再打开")
+        else:
+            parts.append(f"{label} 没开着：打开 {label} 再试")
+    if not parts:
+        return "还没装浏览器插件：先安装并启用，再打开浏览器"
+    return "；".join(parts)
+
+
 @api_method("rpa.capabilitySnapshot")
 def capability_snapshot() -> dict[str, Any]:
     """一次取回能力真值：运行时 / 扩展在线 / 各浏览器 / 会话端口。
@@ -3985,11 +4008,7 @@ def capability_snapshot() -> dict[str, Any]:
     if not snap["runtime"]:
         snap["fix"] = "运行时没连上：重新打开窗口再试"
     elif not snap["extensionOnline"]:
-        installed = [n for n, i in browsers.items() if isinstance(i, dict) and i.get("installed")]
-        snap["fix"] = (
-            f"浏览器还没连上（已装插件：{', '.join(sorted(installed)) or '无'}）；"
-            "先打开装好插件的浏览器再试"
-        )
+        snap["fix"] = _offline_fix(browsers)
     snap["ms"] = round((time.perf_counter() - started) * 1000, 1)
     return snap
 
