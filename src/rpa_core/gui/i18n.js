@@ -18,6 +18,9 @@ window.RPA_I18N = {
     "browser.waitFor": "等待元素出现",
     "browser.getText": "读取元素文本",
     "browser.queryAll": "抓取列表文本",
+    // 与「抓取列表文本」刻意区分：那条输出**文本**列表，这条输出**元素对象**列表
+    // （可继续点击/悬停）。名称里保留「相似元素」是因为它的 selector 本来就该命中多条。
+    "browser.getElements": "获取相似元素对象",
     "browser.close": "关闭网页",
     "browser.closeTabs": "关闭标签页",
     "browser.closeBrowser": "终止浏览器",
@@ -281,6 +284,10 @@ window.RPA_I18N = {
     imageKeyword: "目标文本关键词",
     templateSize: "模板图尺寸",
     minConfidence: "最低置信度",
+    // ADR 0026 S4：`element`（元素对象）是 `selector` 的替代定位入口，不是并列参数。
+    // 标签刻意写"元素对象"而不是"元素"——参数面板上要能一眼看出它接的是
+    // `{{loop.item}}` 这类**对象值**，不是选择器字符串（填错会被运行期 fail-closed 拒）。
+    element: "元素对象",
     executionWorld: "执行环境",
     verifyInput: "输入验证",
     retryCount: "重试次数",
@@ -373,6 +380,9 @@ window.RPA_I18N = {
     "browser.setAttribute": { sessionId: "网页对象", name: "属性名", value: "属性值" },
     "browser.getText": { sessionId: "网页对象", infoType: "信息类型", attributeName: "属性名", completeUrlPrefix: "智能补全地址前缀" },
     "browser.queryAll": { sessionId: "网页对象", selector: "元素选择器", attributeName: "属性名（留空读文本）" },
+    // ADR 0026 S3：输出是**元素对象列表**（不是文本列表）——每项可整格喂给
+    // click/getText 的「元素对象」参数，也是「循环相似元素」的唯一上游。
+    "browser.getElements": { sessionId: "网页对象", selector: "相似元素选择器" },
     "browser.getScrollPosition": { sessionId: "网页对象", direction: "滚动条方向", position: "获取位置" },
     // M60：验证码识别指令族（ddddocr）。图片输入与自定义模型路径是字符串字段，
     // 走 fx 变量引用；withProbability 是布尔开关。

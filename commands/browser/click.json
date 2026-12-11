@@ -156,6 +156,36 @@
         "description": "纵向像素偏移（相对点击锚点向下为正，向上为负）",
         "default": 0,
         "x-editor": "spin"
+      },
+      "element": {
+        "type": "object",
+        "description": "元素对象（来自 getElements/循环项），与 selector 互斥；按 index 定位命中项",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "selector": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matchedCount": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "sessionId",
+          "selector",
+          "index",
+          "matchedCount"
+        ]
       }
     },
     "additionalProperties": false,

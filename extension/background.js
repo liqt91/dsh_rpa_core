@@ -15,7 +15,7 @@ const HOST_NAME = "com.rpa_core.ext_bridge";
 // 快照（2026-09-29 真机排障：仓库已修好「已开网页无红框」，但浏览器还跑着旧 background，
 // 表现成「修复无效」）。把标识随 ack/进度/结果回传，host 侧对账即可判「扩展过期」，
 // 不用再靠症状猜。
-const EXT_BUILD = "0.13.0";
+const EXT_BUILD = "0.14.0";
 const RECONNECT_MS = 3000;      // 断开后的重连退避
 const ALARM_NAME = "rpa-bridge-reconnect";  // SW 被回收时的兜底拉起（MV3 alarm 最小 30s）
 const PERMISSION_KEY = "rpaExecPermission";
@@ -2114,7 +2114,11 @@ async function domOp(payload) {
   }
 
   const list = selector ? query(selector) : [];
-  const el = list[0] || null;
+  // ADR 0026 S4：元素对象（ElementValue）按 index 取命中集里的指定项。
+  // 默认 0 保持既有行为；index 越界视为未命中，交上层报 ELEMENT_NOT_FOUND，
+  // 绝不回退第 0 个——那会把「点错标题」伪装成成功。
+  const matchIndex = Number((args && args.matchIndex) || 0);
+  const el = list[matchIndex] || null;
   const matchedCount = list.length;
   if (!el || matchedCount === 0) return { matchedCount: 0, result: null };
 

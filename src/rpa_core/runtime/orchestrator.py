@@ -29,6 +29,11 @@ from rpa_core.model.command import (
     resolve_node_timeout_seconds,
 )
 from rpa_core.model.editor_caps import declared_capabilities
+from rpa_core.model.element_value import (
+    ELEMENT_PARAM,
+    element_value_error,
+    expand_element_inputs,
+)
 from rpa_core.model.errors import ErrorCode, RpaError
 from rpa_core.model.field_value import is_python_value, python_source
 from rpa_core.model.runtime import RunResult, RunStatus
@@ -36,6 +41,7 @@ from rpa_core.model.workflow import (
     ActionNode,
     BreakNode,
     ContinueNode,
+    ForEachElementNode,
     ForEachNode,
     ForRangeNode,
     IfNode,
@@ -706,6 +712,49 @@ class Orchestrator:
             finally:
                 scopes["loop"] = previous
             return
+        if isinstance(node, ForEachElementNode):
+            try:
+                items = resolve(node.items, scopes)
+            except ResolverReferenceError as exc:
+                raise RpaError(ErrorCode.INVALID_REFERENCE, str(exc)) from exc
+            if isinstance(items, tuple):
+                items = list(items)
+            if not isinstance(items, list):
+                raise RpaError(
+                    ErrorCode.INVALID_INPUT,
+                    f"forEachElement {node.id} requires a list (getElements.elements)",
+                )
+            # 每项必须是合法 ElementValue，fail-closed——静默跳过坏项会让
+            # "漏点了几个标题"伪装成成功（ADR 0026 §1.1）。这条不在「可选开关」后面：
+            # 本节点唯一的合法上游是 getElements，混进文本项说明接错了游。
+            for position, item in enumerate(items):
+                error = element_value_error(item)
+                if error is not None:
+                    raise RpaError(
+                        ErrorCode.INVALID_INPUT,
+                        f"forEachElement {node.id} 第 {position} 项不是合法元素对象：{error}",
+                    )
+            previous = dict(scopes["loop"])
+            try:
+                for index, item in enumerate(items):
+                    scopes["loop"].update({node.item_var: item, "index": index})
+                    await self._run_loop_iteration(
+                        node.children,
+                        path,
+                        index,
+                        run_id,
+                        scopes,
+                        events,
+                        cancellation,
+                        control,
+                        workflow_deadline,
+                        completed,
+                    )
+            except _LoopBreak:
+                pass
+            finally:
+                scopes["loop"] = previous
+            return
         if isinstance(node, ForRangeNode):
             start = self._resolve_loop_int(node.start, "start", node.id, scopes)
             end = self._resolve_loop_int(node.end, "end", node.id, scopes)
@@ -1032,6 +1081,22 @@ class Orchestrator:
                             for miss_key, miss_name in resolution.missing
                         ],
                     },
+                )
+
+        # ADR 0026 S4：`element`（元素对象）是 `selector` 的**替代定位入口**。必须在 schema
+        # 校验**之前**换入 selector —— required 里仍留着 selector（编译期/卡片/元素引用对账
+        # 都靠它），不先兑现替代关系，只给 element 的合法节点会被判「缺必填」。
+        # 语义校验（index 越界）在这里就死掉，而不是靠扩展 `query(selector)[index]` 拿
+        # undefined 变成「元素没找到」—— 两层的报错口径不能打架。
+        # 与节点上显式 selector 的关系：**不同才报错**（一致是幂等重放，见
+        # `expand_element_inputs` 的冲突口径）—— 编排器自己刚写回去的 selector 不许反过来被判冲突。
+        if ELEMENT_PARAM in command_inputs:
+            _match_index, element_error = expand_element_inputs(
+                command_inputs[ELEMENT_PARAM], command_inputs
+            )
+            if element_error is not None:
+                raise RpaError(
+                    ErrorCode.INVALID_INPUT, element_error, details=context
                 )
 
         # 运行时注入：按 manifest x-runtime.inject 声明，把 flowDir 等运行时量注入 input

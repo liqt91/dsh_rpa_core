@@ -2062,3 +2062,16 @@ P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
   （不计 checked 也不计 skipped），所以 `clipboard.getText` / `clipboard.clear` 不出现在计数里。
   零参数命令没有「声明了不读」的风险，暂不改；但计数对不上（88 manifests vs 86 checked）时
   别误判成有命令被跳过。
+
+## ADR 0026 尾巴（2026-12-11，相似元素组）
+
+- **捕获交互未接线**：`capture_kit/group_selector.group_css_from_paths` 只有单测消费者，
+  没有生产调用点。缺的是「捕获第 1 个 → 捕获相似元素 → 捕获第 2 个 → 预览 N 个命中 → 命名入库」
+  这条交互 + 它需要的捕获会话状态机（一个会话攒两个描述符）。能力层（值模型 / getElements /
+  循环节点 / `element` 参数）已全通，手工写 `elementKind: "group"` 的资产也能用，
+  **但界面上造不出组资产**——「能力齐、入口缺」。下一步 S6 见 `adr/0026-similar-element-groups.md` §N1。
+- **元素库组展示未做**：`listElements` 把 `elementKind=group` 当普通元素列出（无徽标/命中数）。
+  元素库工具区是刻意的「单按钮」形态（`check_element_library.mjs` 钉着），加按钮属于改既有
+  设计取向 ⇒ 动手前先问维护者。
+- **桌面腿**：影刀 `win32.element.get_all_elements` 有对应能力，`desktop.click` 走
+  elementId/locator，多命中语义不同，另立 ADR（本轮按拍板只做网页）。

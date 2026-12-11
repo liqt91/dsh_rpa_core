@@ -1122,6 +1122,39 @@
             }
           }
         }
+      },
+      {
+        "name": "element-object-clicks-by-index-and-skips-uniqueness",
+        "stub": {
+          "page.call": {
+            "matchedCount": 3,
+            "result": null
+          }
+        },
+        "inputs": {
+          "element": {
+            "kind": "browser",
+            "sessionId": "s",
+            "selector": ".t",
+            "index": 1,
+            "matchedCount": 3
+          }
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "click",
+              "args": {
+                "matchIndex": 1
+              }
+            }
+          },
+          "effect": "unsafe-write"
+        }
       }
     ]
   },
@@ -2230,7 +2263,16 @@
     "stub": {
       "page.call": {
         "matchedCount": 1,
-        "result": [["A", "1"], ["B", "2"]]
+        "result": [
+          [
+            "A",
+            "1"
+          ],
+          [
+            "B",
+            "2"
+          ]
+        ]
       }
     },
     "variants": [
@@ -2253,7 +2295,16 @@
             }
           },
           "outputs": {
-            "rows": [["A", "1"], ["B", "2"]],
+            "rows": [
+              [
+                "A",
+                "1"
+              ],
+              [
+                "B",
+                "2"
+              ]
+            ],
             "rowCount": 2,
             "sessionId": "s"
           },
@@ -2266,7 +2317,10 @@
           "sessionId": "s",
           "selector": "#grid",
           "rowSelector": ".row",
-          "colSelectors": [".name", ".price"],
+          "colSelectors": [
+            ".name",
+            ".price"
+          ],
           "maxRows": 5,
           "timeoutMs": 1
         },
@@ -2279,7 +2333,10 @@
               "method": "dataScraping",
               "args": {
                 "rowSelector": ".row",
-                "colSelectors": [".name", ".price"],
+                "colSelectors": [
+                  ".name",
+                  ".price"
+                ],
                 "maxRows": 5
               }
             }
@@ -3007,40 +3064,162 @@
   "browser.getResponses": {
     "stub": {
       "network.getResponses": {
-        "responses": [{"url": "https://api.test/v1", "status": 200, "body": "{\"ok\":true}"}],
+        "responses": [
+          {
+            "url": "https://api.test/v1",
+            "status": 200,
+            "body": "{\"ok\":true}"
+          }
+        ],
         "count": 1
       }
     },
     "variants": [
       {
         "name": "default-get-responses-reads-all",
-        "inputs": {"sessionId": "s", "url": "", "useWildcard": false, "resourceType": "All", "clearAfterRead": false, "timeoutMs": 5000},
-        "expect": {"outputs": {"count": 1, "sessionId": "s"}, "effect": "read"}
+        "inputs": {
+          "sessionId": "s",
+          "url": "",
+          "useWildcard": false,
+          "resourceType": "All",
+          "clearAfterRead": false,
+          "timeoutMs": 5000
+        },
+        "expect": {
+          "outputs": {
+            "count": 1,
+            "sessionId": "s"
+          },
+          "effect": "read"
+        }
       },
       {
         "name": "filter-xhr-and-clear-after-read",
-        "inputs": {"sessionId": "s", "url": "*/v1*", "useWildcard": true, "resourceType": "XHR", "clearAfterRead": true, "timeoutMs": 1},
+        "inputs": {
+          "sessionId": "s",
+          "url": "*/v1*",
+          "useWildcard": true,
+          "resourceType": "XHR",
+          "clearAfterRead": true,
+          "timeoutMs": 1
+        },
         "expect": {
           "onlyCall": {
             "op": "network.getResponses",
-            "argsExact": {"tabId": "7", "url": "*/v1*", "useWildcard": true, "resourceType": "XHR", "clearAfterRead": true}
+            "argsExact": {
+              "tabId": "7",
+              "url": "*/v1*",
+              "useWildcard": true,
+              "resourceType": "XHR",
+              "clearAfterRead": true
+            }
           }
         }
       },
-      {"name": "filter-fetch", "inputs": {"sessionId": "s", "resourceType": "Fetch"}, "expect": {"effect": "read"}},
-      {"name": "filter-script", "inputs": {"sessionId": "s", "resourceType": "Script"}, "expect": {"effect": "read"}},
-      {"name": "filter-stylesheet", "inputs": {"sessionId": "s", "resourceType": "Stylesheet"}, "expect": {"effect": "read"}},
-      {"name": "filter-image", "inputs": {"sessionId": "s", "resourceType": "Image"}, "expect": {"effect": "read"}},
-      {"name": "filter-media", "inputs": {"sessionId": "s", "resourceType": "Media"}, "expect": {"effect": "read"}},
-      {"name": "filter-font", "inputs": {"sessionId": "s", "resourceType": "Font"}, "expect": {"effect": "read"}},
-      {"name": "filter-document", "inputs": {"sessionId": "s", "resourceType": "Document"}, "expect": {"effect": "read"}},
-      {"name": "filter-websocket", "inputs": {"sessionId": "s", "resourceType": "WebSocket"}, "expect": {"effect": "read"}},
-      {"name": "filter-other", "inputs": {"sessionId": "s", "resourceType": "Other"}, "expect": {"effect": "read"}},
+      {
+        "name": "filter-fetch",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Fetch"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-script",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Script"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-stylesheet",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Stylesheet"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-image",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Image"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-media",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Media"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-font",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Font"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-document",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Document"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-websocket",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "WebSocket"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
+      {
+        "name": "filter-other",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Other"
+        },
+        "expect": {
+          "effect": "read"
+        }
+      },
       {
         "name": "timeout-error-propagates",
-        "errors": {"network.getResponses": {"code": "TIMEOUT", "message": "timeout"}},
-        "inputs": {"sessionId": "s"},
-        "expect": {"errorCode": "TIMEOUT"},
+        "errors": {
+          "network.getResponses": {
+            "code": "TIMEOUT",
+            "message": "timeout"
+          }
+        },
+        "inputs": {
+          "sessionId": "s"
+        },
+        "expect": {
+          "errorCode": "TIMEOUT"
+        },
         "negative": true
       }
     ]
@@ -3842,6 +4021,42 @@
           "outputs": {
             "value": "https://www.baidu.com"
           }
+        }
+      },
+      {
+        "name": "element-object-gettext-by-index",
+        "stub": {
+          "page.call": {
+            "matchedCount": 3,
+            "result": "title"
+          }
+        },
+        "inputs": {
+          "element": {
+            "kind": "browser",
+            "sessionId": "s",
+            "selector": ".t",
+            "index": 1,
+            "matchedCount": 3
+          }
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "getText",
+              "args": {
+                "matchIndex": 1
+              }
+            }
+          },
+          "outputs": {
+            "value": "title"
+          },
+          "effect": "read"
         }
       }
     ]
@@ -6435,40 +6650,157 @@
   },
   "browser.startMonitorNetwork": {
     "stub": {
-      "network.start": {"monitoring": true}
+      "network.start": {
+        "monitoring": true
+      }
     },
     "variants": [
       {
         "name": "start-all-default",
-        "inputs": {"sessionId": "s", "url": "", "useWildcard": false, "resourceType": "All", "maxEntries": 1},
+        "inputs": {
+          "sessionId": "s",
+          "url": "",
+          "useWildcard": false,
+          "resourceType": "All",
+          "maxEntries": 1
+        },
         "expect": {
           "onlyCall": {
             "op": "network.start",
-            "argsExact": {"tabId": "7", "url": "", "useWildcard": false, "resourceType": "All", "maxEntries": 1}
+            "argsExact": {
+              "tabId": "7",
+              "url": "",
+              "useWildcard": false,
+              "resourceType": "All",
+              "maxEntries": 1
+            }
           },
-          "outputs": {"sessionId": "s"},
+          "outputs": {
+            "sessionId": "s"
+          },
           "effect": "session"
         }
       },
       {
         "name": "start-xhr-wildcard-max-1000",
-        "inputs": {"sessionId": "s", "url": "https://api.test/*", "useWildcard": true, "resourceType": "XHR", "maxEntries": 1000},
-        "expect": {"outputs": {"sessionId": "s"}, "effect": "session"}
+        "inputs": {
+          "sessionId": "s",
+          "url": "https://api.test/*",
+          "useWildcard": true,
+          "resourceType": "XHR",
+          "maxEntries": 1000
+        },
+        "expect": {
+          "outputs": {
+            "sessionId": "s"
+          },
+          "effect": "session"
+        }
       },
-      {"name": "start-fetch", "inputs": {"sessionId": "s", "resourceType": "Fetch"}, "expect": {"effect": "session"}},
-      {"name": "start-script", "inputs": {"sessionId": "s", "resourceType": "Script"}, "expect": {"effect": "session"}},
-      {"name": "start-stylesheet", "inputs": {"sessionId": "s", "resourceType": "Stylesheet"}, "expect": {"effect": "session"}},
-      {"name": "start-image", "inputs": {"sessionId": "s", "resourceType": "Image"}, "expect": {"effect": "session"}},
-      {"name": "start-media", "inputs": {"sessionId": "s", "resourceType": "Media"}, "expect": {"effect": "session"}},
-      {"name": "start-font", "inputs": {"sessionId": "s", "resourceType": "Font"}, "expect": {"effect": "session"}},
-      {"name": "start-document", "inputs": {"sessionId": "s", "resourceType": "Document"}, "expect": {"effect": "session"}},
-      {"name": "start-websocket", "inputs": {"sessionId": "s", "resourceType": "WebSocket"}, "expect": {"effect": "session"}},
-      {"name": "start-other", "inputs": {"sessionId": "s", "resourceType": "Other"}, "expect": {"effect": "session"}},
+      {
+        "name": "start-fetch",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Fetch"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-script",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Script"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-stylesheet",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Stylesheet"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-image",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Image"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-media",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Media"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-font",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Font"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-document",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Document"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-websocket",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "WebSocket"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
+      {
+        "name": "start-other",
+        "inputs": {
+          "sessionId": "s",
+          "resourceType": "Other"
+        },
+        "expect": {
+          "effect": "session"
+        }
+      },
       {
         "name": "channel-failure-reports-timeout",
-        "errors": {"network.start": {"code": "TIMEOUT", "message": "cdp timeout"}},
-        "inputs": {"sessionId": "s"},
-        "expect": {"errorCode": "TIMEOUT"},
+        "errors": {
+          "network.start": {
+            "code": "TIMEOUT",
+            "message": "cdp timeout"
+          }
+        },
+        "inputs": {
+          "sessionId": "s"
+        },
+        "expect": {
+          "errorCode": "TIMEOUT"
+        },
         "negative": true
       }
     ]
@@ -6560,28 +6892,53 @@
   },
   "browser.stopMonitorNetwork": {
     "stub": {
-      "network.stop": {"stopped": true}
+      "network.stop": {
+        "stopped": true
+      }
     },
     "variants": [
       {
         "name": "stop-explicit-session",
-        "inputs": {"sessionId": "s"},
+        "inputs": {
+          "sessionId": "s"
+        },
         "expect": {
-          "onlyCall": {"op": "network.stop", "argsExact": {"tabId": "7"}},
-          "outputs": {"sessionId": "s"},
+          "onlyCall": {
+            "op": "network.stop",
+            "argsExact": {
+              "tabId": "7"
+            }
+          },
+          "outputs": {
+            "sessionId": "s"
+          },
           "effect": "session"
         }
       },
       {
         "name": "stop-reuses-active-session",
         "inputs": {},
-        "expect": {"outputs": {"sessionId": "s"}, "effect": "session"}
+        "expect": {
+          "outputs": {
+            "sessionId": "s"
+          },
+          "effect": "session"
+        }
       },
       {
         "name": "channel-failure-reports-error",
-        "errors": {"network.stop": {"code": "EXECUTOR_FAILED", "message": "failed"}},
-        "inputs": {"sessionId": "s"},
-        "expect": {"errorCode": "EXECUTOR_FAILED"},
+        "errors": {
+          "network.stop": {
+            "code": "EXECUTOR_FAILED",
+            "message": "failed"
+          }
+        },
+        "inputs": {
+          "sessionId": "s"
+        },
+        "expect": {
+          "errorCode": "EXECUTOR_FAILED"
+        },
         "negative": true
       }
     ]
@@ -6941,6 +7298,146 @@
           "onlyCall": {
             "timeoutSeconds": 0.1,
             "op": "tabs.waitLoad"
+          }
+        }
+      }
+    ]
+  },
+  "browser.getElements": {
+    "stub": {
+      "page.call": {
+        "matchedCount": 2,
+        "result": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "variants": [
+      {
+        "name": "matched-elements-are-returned-with-index-and-session",
+        "stub": {
+          "page.call": {
+            "matchedCount": 2,
+            "result": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": ".result-title"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "queryAll"
+            }
+          },
+          "outputs": {
+            "count": 2
+          },
+          "effect": "read"
+        },
+        "l2": {
+          "page": "basic",
+          "inputs": {
+            "selector": ".q"
+          },
+          "expect": {
+            "outputs": {
+              "count": 2
+            },
+            "effect": "read"
+          }
+        }
+      },
+      {
+        "name": "single-match-element-has-index-zero",
+        "stub": {
+          "page.call": {
+            "matchedCount": 1,
+            "result": [
+              "only"
+            ]
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t"
+        },
+        "expect": {
+          "outputs": {
+            "count": 1
+          },
+          "effect": "read"
+        },
+        "l2": {
+          "page": "basic",
+          "inputs": {
+            "selector": ".q1"
+          },
+          "expect": {
+            "outputs": {
+              "count": 1
+            },
+            "effect": "read"
+          }
+        }
+      },
+      {
+        "name": "timeoutMs-changes-channel-timeout",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t",
+          "timeoutMs": 200
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "timeoutSeconds": 0.2
+          }
+        }
+      },
+      {
+        "name": "timeoutMs-minimum-value-is-accepted",
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t",
+          "timeoutMs": 1
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "timeoutSeconds": 0.1
+          }
+        }
+      },
+      {
+        "name": "zero-match-reports-element-not-found",
+        "stub": {
+          "page.call": {
+            "matchedCount": 0,
+            "result": null
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": "#t"
+        },
+        "expect": {
+          "errorCode": "ELEMENT_NOT_FOUND"
+        },
+        "negative": true,
+        "l2": {
+          "page": "basic",
+          "inputs": {
+            "selector": "#absent"
+          },
+          "expect": {
+            "errorCode": "ELEMENT_NOT_FOUND"
           }
         }
       }

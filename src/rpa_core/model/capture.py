@@ -70,6 +70,9 @@ class ElementDescriptor(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     kind: Literal["browser", "desktop"]
+    #: 单元素（默认）或相似元素组（ADR 0026）。组是一条命中 N 个的 selector，
+    #: 不是 N 个样本资产——样本只是捕获原料，不落盘为独立资产。
+    element_kind: Literal["element", "group"] = Field(default="element", alias="elementKind")
     selector: dict[str, Any]
     verify_count: int = Field(default=1, alias="verifyCount", ge=0)
     name: str | None = None
@@ -177,13 +180,36 @@ def _path_errors(element: ElementDescriptor) -> list[dict]:
     return errors
 
 
+def _group_errors(element: ElementDescriptor) -> list[dict]:
+    """相似元素组（ADR 0026 S2）的语义校验。
+
+    组 = 一条命中 N≥2 个的 selector；必须：
+    - kind=browser（桌面另立方案，见 ADR §3）；
+    - verifyCount≥2（单点不成组——"捕获相似元素"若只命中 1 个，不该占一个组资产）；
+    - 有 path（成组原料；用户可据它再编辑组 selector）。
+    """
+    if element.element_kind != "group":
+        return []
+    errors: list[dict] = []
+    if element.kind != "browser":
+        errors.append({"path": "elementKind", "message": "相似元素组只支持 browser 元素"})
+    if element.verify_count < 2:
+        errors.append(
+            {"path": "verifyCount", "message": "相似元素组需要 verifyCount≥2（单点不成组）"}
+        )
+    if not isinstance(element.selector.get("path"), list) or not element.selector["path"]:
+        errors.append({"path": "selector.path", "message": "相似元素组需要 path 作为成组原料"})
+    return errors
+
+
 def selector_errors(element: ElementDescriptor) -> list[dict]:
     """selector 语义结构校验：browser 需非空 css；desktop 需合法 DesktopLocator。
 
     browser 另校验可选的 ``candidates``（见 ``_candidate_errors``）与 ``path``
-    （见 ``_path_errors``）。
+    （见 ``_path_errors``）；相似元素组另走 ``_group_errors``（ADR 0026）。
     """
     errors: list[dict] = []
+    errors.extend(_group_errors(element))
     if element.kind == "browser":
         css = element.selector.get("css")
         if not isinstance(css, str) or not css.strip():

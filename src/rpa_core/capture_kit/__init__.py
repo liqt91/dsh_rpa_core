@@ -53,6 +53,7 @@ from .engine import (
     web_status,
 )
 from .float_window import CaptureFloat
+from .group_selector import group_css_from_paths
 from .shot_view import ShotView, load_shot_bitmap
 from .toast import CheckToast
 from .window_host import MaximizedAwareHost
@@ -80,6 +81,7 @@ __all__ = [
     "extension_dir",
     "extension_installed",
     "gesture_hint",
+    "group_css_from_paths",
     "is_valid_name",
     "levels_from_path",
     "load_shot_bitmap",

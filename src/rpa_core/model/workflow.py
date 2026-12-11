@@ -99,6 +99,29 @@ class ForRangeNode(NodeBase):
     children: list["WorkflowNode"] = Field(default_factory=list)
 
 
+class ForEachElementNode(NodeBase):
+    """相似元素循环（ADR 0026 / S3，对标影刀 ``web.element.foreach_element``）。
+
+    ``items`` 整格引用前置 ``browser.getElements`` 的 ``elements`` 输出——元素组本身
+    不进编排器的执行器调用（编排器不 import executors，避免 COM 初始化），
+    节点只负责把命中集逐项展开成 loop 变量。
+
+    每轮的 ``{{loop.<item_var>}}`` 是 ElementValue（见 ``model/element_value.py``），
+    可整格喂给 ``browser.click`` / ``browser.getText`` 的 ``element`` 参数。
+
+    ★ 刻意**没有** ``operation`` 开关：影刀的 element/text/value/href/html/attr 是同一个
+    指令上的"取什么"，但我们的 getElements 只产 `elements`（元素对象），文本读取由
+    ``queryAll`` / ``getText`` 承担。留一个没有产出源的枚举＝假开关（勾了不生效），
+    所以这里把契约写硬：**items 必须是元素对象列表，混入非元素项即硬失败**。
+    想遍历文本列表用 ``forEach``——那是另一条积分明、已有上游的路。
+    """
+
+    type: Literal["forEachElement"] = "forEachElement"
+    items: Any
+    item_var: str = Field(default="el", pattern=VAR_NAME_PATTERN)
+    children: list["WorkflowNode"] = Field(default_factory=list)
+
+
 class WhileNode(NodeBase):
     type: Literal["while"] = "while"
     condition: Condition
@@ -132,6 +155,7 @@ type WorkflowNode = Annotated[
     | IfNode
     | ForEachNode
     | ForRangeNode
+    | ForEachElementNode
     | WhileNode
     | BreakNode
     | ContinueNode
@@ -175,6 +199,7 @@ SequenceNode.model_rebuild()
 IfNode.model_rebuild()
 ForEachNode.model_rebuild()
 ForRangeNode.model_rebuild()
+ForEachElementNode.model_rebuild()
 WhileNode.model_rebuild()
 TryNode.model_rebuild()
 Workflow.model_rebuild()

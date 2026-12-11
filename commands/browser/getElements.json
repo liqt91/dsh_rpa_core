@@ -1,0 +1,86 @@
+{
+  "id": "browser.getElements",
+  "x-palette-order": 28,
+  "version": "1.0.0",
+  "executor": "browser.playwright",
+  "kind": "query",
+  "risk": "read",
+  "capabilities": [
+    "browser.read"
+  ],
+  "resources": [
+    "browser.session"
+  ],
+  "stability": "stable",
+  "effect": {
+    "kind": "read",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "selector"
+    ],
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "x-enum-source": "webpages",
+        "description": "目标网页会话（留空默认作用于当前激活网页）"
+      },
+      "selector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "相似元素选择器（可引用元素组）：把命中的每个元素展开为可操作的元素对象",
+        "x-editor": "textbox"
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "等待元素出现的超时时间（毫秒，默认 30000）",
+        "x-editor": "spin"
+      }
+    },
+    "additionalProperties": false,
+    "x-comment": "获取%selector%的元素对象列表"
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "elements",
+      "count"
+    ],
+    "properties": {
+      "elements": {
+        "type": "array",
+        "description": "元素对象列表（ElementValue：kind/sessionId/selector/index/matchedCount），可整格引用喂给 click/getText 的 element 参数"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "elements": {
+      "label": "元素对象列表",
+      "primary": true
+    },
+    "count": {
+      "label": "元素数量"
+    }
+  },
+  "errors": [
+    "ELEMENT_NOT_FOUND",
+    "SESSION_NOT_FOUND",
+    "TIMEOUT",
+    "CANCELLED",
+    "EXECUTOR_FAILED"
+  ],
+  "implementation": {
+    "handler": "browser.playwright:get_elements"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

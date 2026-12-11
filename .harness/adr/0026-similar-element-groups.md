@@ -1,0 +1,186 @@
+# ADR 0026：相似元素（对标影刀：命中集 + 元素对象循环，仅网页）
+
+状态：**定案**（2026-12-11，维护者逐点签字：值模型传值 / 组存 elements 标记 / element 先铺 click+getText / 新增循环节点）
+日期：2026-12-11
+关联：ADR-001（元素引用模型）、ADR-002（ref-only 去快照）、ADR-0023（选择器优化/M106 运行期唯一性）、
+`docs/yingdao-gap-catchup.md` D4、`docs/adr-001-element-reference-model.md`；
+影刀信源：`rea-yigndao/影刀指令与参数参考.html`（`web.element.get_all_elements` / `web.element.foreach_element` 的 handler 配置、
+inputs/outputs 全量定义）、影刀官方帮助中心《循环相似元素(web)》《网页相似元素循环常见场景及解决方案》、
+`影刀元素库与流程编辑器逆向报告.md`、`影刀网页元素筛选器优化报告.md` §5.2 `makePathMinimal`
+
+## 0. 拍板与问题
+
+维护者先拍 C 档全量、只做网页；复看后追加 **"再看下影刀的情况，按对标影刀的来"**。
+本版按影刀实测改写，v1 里"组内每元素独立资产 + 模式派/样本派双轨"的设计**作废**——那是我按 C 档字面推的，
+影刀不是这么做。
+
+场景：① 取搜索结果列表的所有标题；② 依次点击所有标题。
+
+### 0.1 影刀真相（取证，不是印象）
+
+| 影刀机制 | 实证 |
+|---|---|
+| 相似元素组 = **一条 selector**，不是 N 个独立元素资产 | `get_all_elements` / `foreach_element` 的 `selector` 参数类型 `WebElement`，`editor: uitarget, onlySelector:true, selectorType:simple`；定位方式可选"默认（捕获元素）/ CSS选择器 / XPath选择器" |
+| 捕获是**二样本成组**：抓第 1 个 → "捕获相似元素" → 抓第 2 个 → 系统用合并算法产出一条组 selector | 官方 FAQ《如何捕获相似元素组》；逆向报告 `SelectorNode.Merge/SameAs` / `SelectorBridgeSimilarTransformByElementIdsRequest` / `Tools.Spy.SelectorBuilder.BuildSimilarSelectorV2`；JS 侧 `makePathMinimal`（命中集恰等于目标集的最小路径，用于 `buildSimilar`） |
+| 运行期把组 selector 展开成 **WebElement 对象列表**，不是文本、不是 selector 字符串 | `get_all_elements` outputs: `element_list : list<xbot._web.element.WebElement>` + `element_count`；`foreach_element` outputs: `loop_item : WebElement` + `loop_index : int` |
+| 循环项可**直接作为点击等操作的目标** | 官方《循环相似元素(web)》："获取元素对象：对象本身，可执行点击、悬停等操作"；`operation` 选项 element/text/value/href/html/attr |
+| 循环输出可按位置切片 | `foreach_element` 高级参数 `loop_start_index`（默认 0）、`loop_end_index`（默认 -1） |
+| 刷新/新标签页场景的官方解法 | 《常见场景》：不刷新直接循环；新标签页另取网页对象；**页面刷新则用 For次数循环 + 每轮重新获取列表 + 下标取项**；元素操作后从列表消失则每轮点第一项、长度为 0 退出 |
+
+一句话：**影刀的核心不是"元素组资产"，是"元素对象（WebElement）+ 命中集"值模型**——
+捕获产出一条组 selector，运行期展开成对象列表，循环把对象直接喂给点击/悬停/取文本。
+
+### 0.2 我们的现状与本版要补的
+
+| 现状 | 证据 |
+|---|---|
+| 元素库单元素一等资产：`elements/<name>.json`，selector.css + candidates + path | `model/capture.py::ElementDescriptor`；`apps/editor/api/api.py::_do_commit` |
+| 引用是单值 `elementRefs: {参数键: 元素名}` → 解析成一条 css 注入 selector 参数 | `runtime/element_refs.py::_VALUE_BY_KEY`；ref-only（ADR-002） |
+| 多命中被自愈修成唯一（ADR-0023/M106：`matchedCount>1` 走唯一化） | 组 selector 若不显式授权，会当失败救援 |
+| selector 字段非 x-fx，禁变量文本混排 | `compiler/compiler.py::_validate_action` |
+| **无任何"元素对象"值类型**：变量只能是 scalar/list/dict，native 值模型里没有 DOM 句柄 | `runtime` 变量作用域（orchestrator scopes）；`resolve` 只认整串引用 |
+| 读多命中已有 `queryAll`（文本列表）、`dataScraping`（二维行表） | `commands/browser/*.json` |
+| 循环已有 `forEach` / `forRange`，loop 变量 `{{loop.item}}` / `{{loop.index}}` | `model/workflow.py`；`orchestrator._run_loop_iteration` |
+
+**结论：对标影刀的真正缺口是"元素对象"这个值类型**，不是"元素组资产"这个文档。
+上一版草案把组资产当主体是抓错了重点——影刀的组就存一条 selector，没存 N 个样本。
+
+## 1. 决策
+
+### 1.1 值模型：新增"元素引用值"（web element value）
+
+不传 DOM 句柄跨进程（Python ↔ 扩展，禁止动态句柄）。元素是**带会话身份的定位值**：
+
+```
+ElementValue = {
+  "kind": "browser",
+  "sessionId": "<webpage session>",
+  "selector": "<css/xpath 串，命中该项>",
+  "index": 0,                      # 命中集里的位置
+  "matchedCount": 10,              # 展开时的命中总数（诊断用）
+}
+```
+
+- 它是**一等变量值**：可存进 loop 变量（`{{el}}`）、可作为 action 输出（`element`）、
+  可整格引用传入任何"接受元素对象"的参数（新参数键 `element`，不是 `selector`）。
+- 元素对象**不携带 DOM 节点**，扩展侧按 `selector` + `index` 现场 `querySelectorAll` 后取第 index 个 ——
+  影刀的 `WebElement` 也是这个语义（对象可被传递，但操作前重新定位）。
+- **失效语义**：命中数不足或 index 越界 → 硬失败（对齐 ref-only `ELEMENT_REF_MISSING` 的 fail-closed 口径），
+  不静默取第一个。这条比影刀严格（影刀文档允许"点第一项"作为刷新场景的解法，
+  那由用户在流程里显式写 `forRange` + 固定 index=0，不靠本值模型降级）。
+
+### 1.2 数据模型：元素组 = 一条组 selector（不存 N 个样本）
+
+复用单元素资产载体，新增 `elementKind: "group"`（或独立 `elementSets.json`，二选一由签字定）：
+
+```json
+{
+  "id": "<stable-id>",
+  "name": "搜索结果标题",
+  "kind": "browser",
+  "elementKind": "group",
+  "selector": {"css": "<二样本成组产出的一条 css>", "candidates": []},
+  "selectType": "selector | css_selector | xpath_selector",
+  "verifyCount": 10,
+  "metadata": {"captureSamples": 2}
+}
+```
+
+- **不存成员样本**：影刀的组就是一条 selector；样本是捕获过程原料，不是资产。
+- 组 selector 命中数可 >1，这是**合法状态**——需要一处显式开关让自愈不把它"修"成唯一（见 §1.4）。
+- 元素组是独立资产，与元素库单元素并列展示，用图标/标签区分；M92/M93 的"元素分组"是 UI 文件夹，
+  与"元素组"名字相近但语义不同，UI 文案须分开。
+
+### 1.3 捕获交互：二样本成组
+
+影刀产 `buildSimilarSelectorV2`；我们用 ADR-0023 已有的 `content.js` 纯函数区（`pathEntryFor` /
+候选生成）加 `groupSelectorFromTwo(aPath, bPath)`：
+
+1. 取两条祖先链最长公共前缀，公共级类名取交集、剔状态类/哈希（复用 ADR-0023 过滤规则）；
+2. 差异级剥 `:nth-of-type`（它就是"第几个"，不属于组模式）；
+3. 合成一条 css，实测 `matchedCount`，**< 2 不成组**（单点不配占一个组资产）；
+4. 另外支持用户直接给 CSS / XPath 串（影刀三种定位方式全有；XPath 走 ADR-0023 已落地的 `kind="xpath"` 分派）。
+
+交互：捕获第 1 个 → "捕获相似元素" → 捕获第 2 个 → 预览闪烁 N 个命中 → 命名入库。
+新开 capture intent，不塞进单元素 `commit_element` 那条链路。
+
+### 1.4 命令面：两条指令 + 循环项直喂
+
+对标影刀 `get_all_elements` / `foreach_element`：
+
+| 指令 | 输入 | 输出 | 对标 |
+|---|---|---|---|
+| `browser.getElements` | `selector`（相似元素的组选择器） | `elements`（ElementValue[]）+ `count` | 影刀 `web.element.get_all_elements` |
+| `browser.forEachElement`（**节点**，不是命令） | `items`（整格引用 `{{steps.getX.elements}}`）+ `item_var` | 循环体每轮注入 `{{loop.<item_var>}}`（ElementValue）+ `{{loop.index}}` | 影刀 `web.element.foreach_element` |
+
+★ 实施时对影刀的 `operation`（element/text/value/href/html/attr）**刻意只做 element 一项**：
+`operation` 在影刀上是「同一条指令取什么」，而我们从 `getElements` 只产元素对象，
+文本/属性读取已由 `queryAll` / `dataScraping` / `getText` 承担。留一个没有产出源的枚举
+＝假开关（勾了不生效），比缺功能更坏；因此 `forEachElement` **只遍历元素对象列表**，
+混入标量项直接 `INVALID_INPUT`（要遍历文本列表用 `forEach`）。
+`forEachElement` 也从显式循环指令改成**控制流节点**（见 §1.5），理由同既有 `forEach`：
+控制流是 workflow AST，不是命令插件（AGENTS.md 规则 1）。
+
+- **`browser.click` 等元素操作命令新增 `element` 参数**（ElementValue 整格引用），与 `selector` 互斥；
+  传 `{{loop.item}}` 时执行器按 ElementValue 现场定位，**跳过唯一化自愈**，按 index 取项。
+  这是"循环项直接点击"的落点——与影刀"元素对象可直接点击"同构，且不碰 selector 非 x-fx 的禁令
+  （`element` 是独立参数键，整格引用合法）。
+- `queryAll` / `dataScraping` 保持原样（文本/表格读取是另一档需求，影刀也有文本操作选项）。
+
+### 1.5 循环节点 vs 循环指令
+
+影刀把"循环相似元素"做成**指令**（`isLoop:true`），不是通用 forEach 节点的一个变体。
+ ours 已有 `ForEachNode` 通用节点。两种接法：
+
+- **A（贴影刀）**：新增 `ForEachElementNode` 节点，`items` 整格引用前置 `getElements.elements`，
+  每轮把 ElementValue 写进 loop 变量。**本版选这条**——参数面板能照抄影刀，且不需要把
+  ElementValue 塞进 `forEach.items` 的类型约束。
+  实施时把原方案里的「组引用 + operation + 起止索引」收窄成「items 引用 + item_var」：
+  索引切片的真实用法是「for 次数循环 + 每轮重取」（页面刷新场景，见下），做进节点内部
+  会变成第二套定位语义；operation 收窄理由见 §1.4 的 ★。
+- **B（复用）**：`forEach(items = {{steps.getX.elements}})` 先展开再循环。保留为"用户可手搭"的路径，
+  不额外做节点。
+
+页面刷新场景：影刀官方解法是"For次数循环 + 每轮重新获取列表 + 下标取项"，用现有 `forRange` +
+`getElements` 就能搭，**不做特殊自动重取**（保持与影刀同构）。
+
+## 2. 实施切片与落地状态（2026-12-11）
+
+| 切片 | 内容 | 状态 |
+|---|---|---|
+| S1 值模型 | `model/element_value.py`：`ElementValue` 校验（键集封闭 / index 越界 fail-closed）+ `expand_element_inputs` 唯一展开点 | **已落地**（`tests/unit/test_element_value.py` 26 条 + 三刀负向） |
+| S2 组资产 | `ElementDescriptor.elementKind: group` + 组语义校验（browser-only / `verifyCount ≥ 2`）+ 二样本成组纯函数 `capture_kit/group_selector.py` | **模型与纯函数已落地**；★ **捕获交互未接线**（见 §N1） |
+| S3 命令面 | `browser.getElements`（三份 manifest + 用例表 5 变体 + 执行器）+ `ForEachElementNode`（模型/编译/运行/面板） | **已落地**（矩阵 + 契约 + 单元，含 fail-closed 负向） |
+| S4 元素对象直喂 | `click`/`getText` 的 `element` 参数（`selector` 的替代入口）+ 扩展 `matchIndex` 取值 + 跳过唯一化 | **已落地**（编排器层契约 + JS 判据 + 矩阵 269 变体） |
+| S5 编辑器 | 循环相似元素节点（模板/面板/卡片/容器/改名）+ 指令中文名 + 门禁 | **节点已落地**；★ **元素库组展示未做**（见 §N1） |
+
+每片 `check_all.py` 末行 `FULL GATE PASSED` + rc=0；新判据负向验证 + 逐字节还原（本 ADR 的 S1/S3/S4/S5 均做过注入→红→还原）。
+
+### N1. 明确未接线（不假装完成）
+
+- **二样本捕获交互**：`capture_kit/group_cursor` 的 `group_css_from_paths` 只有单测消费者，
+  **没有生产调用点**。缺口是「捕获第 1 个 → 点『捕获相似元素』→ 捕获第 2 个 → 预览 N 个命中
+  → 命名入库」这条交互，以及它需要的捕获会话状态机（一个会话里攒两个描述符）。
+- **元素库组展示**：`listElements` 现在会把 `elementKind=group` 的资产当普通元素列出来
+  （没有分组徽标/命中数提示）。元素库工具区目前是刻意的「单按钮」形态
+  （`check_element_library.mjs` 钉着），加按钮属于改既有设计取向 ⇒ 需维护者单独拍板。
+- 影响：手工写 `elementKind: "group"` 的资产**能用**（`getElements` 只认 selector，
+  不读 elementKind），但用户界面上**造不出**组资产。也就是「能力齐、入口缺」。
+
+下一片（S6）建议顺序：捕获交互状态机 → 预览命中数（复用 `rpa-capture-verify` 活体通道）
+→ 元素库徽标。这三步都不动值模型与命令面。
+
+## 3. 代价与已知不做
+
+- **代价**：值模型 + 组资产 + 两条指令 + 循环节点 + 编辑器，跨 5 片；比上一版草案更聚焦（不建样本资产双轨）。
+- **不做桌面**：`win32.element.get_all_elements` 影刀也有，但桌面 elementId/locator 语义不同，另立 ADR。
+- **不做 iframe 跨文档 / shadow 沿用 ADR-0023 边界**；本轮组 selector 只查主文档（除非 ADR-0023 的 `::shadow` 分段已覆盖）。
+- **不做组级活体批量校验**（C4，依赖会话保活）；只做捕获时实测命中数。
+- **不做自动重取**：刷新场景由用户用 `forRange + getElements` 显式搭（影刀同款）。
+
+## 4. 维护者拍板（2026-12-11，四点逐项签字）
+
+1. **值模型**：ElementValue（带 sessionId/selector/index），传值不传 DOM 句柄。理由：跨进程边界只能传值。
+2. **组资产落点**：`elements/` 里加 `elementKind: "group"` 标记（复用现有读写/引用对账），不另建 `elementSets.json`。
+3. **`element` 参数铺开范围**：先 `click` + `getText`（覆盖"点击所有标题"与"取所有标题"两例），其余命令验证后再铺。
+4. **循环节点**：新增 `ForEachElementNode`，不复用 `ForEachNode` 的新 items 形态（贴影刀指令参数面板）。

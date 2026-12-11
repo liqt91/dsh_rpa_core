@@ -27,6 +27,7 @@ const DEMO_FLOW_NAME = 'struct.json'
 const CONTROL_NODES = [
   { id: 'if', label: '如果 / 否则', control: true, description: '按条件选择要执行的分支。' },
   { id: 'forEach', label: '循环每一项', control: true, description: '逐项处理列表或集合中的内容。' },
+  { id: 'forEachElement', label: '循环相似元素', control: true, description: '依次处理「获取相似元素对象」拿到的一组元素：每轮的当前项是元素对象，可直接喂给点击/读取文本。' },
   { id: 'forRange', label: '次数循环', control: true, description: '按开始值、结束值和步长循环。' },
   { id: 'while', label: '条件循环', control: true, description: '条件成立时重复执行内部步骤。' },
   { id: 'break', label: '跳出循环', control: true, description: '立即结束当前所在的循环。' },
@@ -625,7 +626,7 @@ let selectedCommandId = '' // 单击只查看；双击/拖拽才插入，避免�
 let flows = []
 let currentPath = null
 let cards = []
-const FLOW_CONTAINERS = new Set(['if', 'forEach', 'forRange', 'while', 'try'])
+const FLOW_CONTAINERS = new Set(['if', 'forEach', 'forEachElement', 'forRange', 'while', 'try'])
 // 仅是画布视图状态：不写 workflow，也不改变运行；换流程时清空。
 const collapsedFlowNodes = new Set()
 // 卡片区的搜索与筛选（会话态，不落盘）：70 行流程滚五个屏，靠折叠找不到「第 34 行

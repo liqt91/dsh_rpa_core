@@ -1206,7 +1206,7 @@ class _Flattener:
                 len(node.get("else") or []),
             )
             children("else", depth + 1)
-        elif kind in ("forEach", "forRange", "while"):
+        elif kind in ("forEach", "forEachElement", "forRange", "while"):
             if kind == "forEach":
                 label = "循环每一项"
                 items = node.get("items")
@@ -1216,6 +1216,23 @@ class _Flattener:
                         "items", "遍历对象", items, _compact(items, 24), _control_tag(items)
                     ),
                     _text_token("，当前项作为"),
+                    _control_token(
+                        "item_var",
+                        "循环变量名",
+                        node.get("item_var"),
+                        str(node.get("item_var") or ""),
+                        "plain",
+                    ),
+                ]
+            elif kind == "forEachElement":
+                label = "循环相似元素"
+                items = node.get("items")
+                tokens = [
+                    _text_token("依次处理"),
+                    _control_token(
+                        "items", "相似元素列表", items, _compact(items, 24), _control_tag(items)
+                    ),
+                    _text_token("中的每个元素，当前元素作为"),
                     _control_token(
                         "item_var",
                         "循环变量名",
@@ -1495,7 +1512,9 @@ def _is_in_loop(node: Any, target_id: str, in_loop: bool = False) -> bool:
         return False
     if node.get("id") == target_id:
         return in_loop
-    child_in_loop = in_loop or node.get("type") in ("forEach", "forRange", "while")
+    child_in_loop = in_loop or node.get("type") in (
+        "forEach", "forEachElement", "forRange", "while"
+    )
     for key in _NESTED:
         for child in node.get(key) or []:
             if _is_in_loop(child, target_id, child_in_loop):
@@ -2078,7 +2097,7 @@ def _lexical_var_owners(document: dict[str, Any]) -> dict[str, str]:
         if not isinstance(node, dict):
             return
         node_id = str(node.get("id") or "")
-        if node.get("type") in ("forEach", "forRange"):
+        if node.get("type") in ("forEach", "forEachElement", "forRange"):
             name = node.get("item_var")
             if isinstance(name, str) and name:
                 owners.setdefault(name, node_id)
@@ -2143,7 +2162,7 @@ def _rename_refs(
                 for side in ("left", "right"):
                     condition[side], count = rename_value(condition.get(side), renames)
                     record(node_id, f"condition.{side}", count)
-        elif kind == "forEach":
+        elif kind in ("forEach", "forEachElement"):
             node["items"], count = rename_value(node.get("items"), renames)
             record(node_id, "items", count)
         elif kind == "forRange":
@@ -2423,11 +2442,12 @@ def compile_check(path: str) -> dict[str, Any]:
 # AST 里 then/else 本来就是两个列表，直接按列表分即可。
 # ---------------------------------------------------------------------------
 
-_CONTAINERS = ("sequence", "forEach", "forRange", "while", "try", "if")
+_CONTAINERS = ("sequence", "forEach", "forEachElement", "forRange", "while", "try", "if")
 # 容器里"新节点默认进哪条分支"
 _DEFAULT_BRANCH = {
     "sequence": "children",
     "forEach": "children",
+    "forEachElement": "children",
     "forRange": "children",
     "while": "children",
     "try": "children",
@@ -2438,6 +2458,7 @@ _DEFAULT_BRANCH = {
 _BRANCHES_BY_TYPE = {
     "sequence": ("children",),
     "forEach": ("children",),
+    "forEachElement": ("children",),
     "forRange": ("children",),
     "while": ("children",),
     "try": ("children", "catch"),
@@ -2662,6 +2683,10 @@ def insert_node(
 _CONTROL_TEMPLATES: dict[str, dict[str, Any]] = {
     "if": {"type": "if", "condition": {"op": "truthy", "left": ""}, "then": [], "else": []},
     "forEach": {"type": "forEach", "items": [], "item_var": "item", "children": []},
+    # ADR 0026：遍历一组相似元素（上游是 browser.getElements 的 elements 输出）。
+    # 默认 items 空列表——必须由用户/「循环相似元素」向导指到 getElements，否则跑起来
+    # 是 0 轮（不静默、但也什么都不做，属于显式空转而非假成功）。
+    "forEachElement": {"type": "forEachElement", "items": [], "item_var": "el", "children": []},
     "forRange": {
         "type": "forRange",
         "start": 0,
@@ -3026,6 +3051,21 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
             _sf("item_var", "循环变量名", "name", node.get("item_var") or "item", required=True,
                 description="循环体内用 ${loop.<变量名>} 引用当前项，${loop.index} 是下标"),
         ]
+    if kind == "forEachElement":
+        return [
+            _sf(
+                "items", "相似元素列表", "json", node.get("items"), required=True, fx=True,
+                description=(
+                    "必须整格引用「获取相似元素对象」的输出（如 ${steps.get1.elements}）——"
+                    "本节点只遍历元素对象，文本列表请用「循环每一项」"
+                ),
+            ),
+            _sf("item_var", "循环变量名", "name", node.get("item_var") or "el", required=True,
+                description=(
+                    "循环体内用 ${loop.<变量名>} 拿到当前元素对象，可整格填给"
+                    "「元素对象」参数（点击/读取元素文本）；${loop.index} 是第几轮"
+                )),
+        ]
     if kind == "forRange":
         return [
             _sf("start", "开始值", "literal", node.get("start", 0), required=True, fx=True,
@@ -3202,6 +3242,23 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
                     "key": "items",
                     "reason": f"遍历对象是 {type(items).__name__}，运行期要求 list/tuple"
                     "（可直接写 ${inputs.rows} 或点 fx 选填）",
+                }
+            )
+        if not rejected:
+            node["items"] = items
+            node["item_var"] = item_var
+    elif kind == "forEachElement":
+        # 与 forEach 完全同口径：整格引用（`${steps.get1.elements}`）是**主用法**，
+        # 所以字符串必须放行，实际求值留给运行期 resolve。只挡「明显写错形状」并告警——
+        # 在这里 rejected 掉引用写法等于禁掉整个功能。
+        item_var = need_name("item_var", "循环变量名")
+        items = need_json("items", "相似元素列表", [])
+        if not rejected and not isinstance(items, (list, str)):
+            warnings.append(
+                {
+                    "key": "items",
+                    "reason": f"相似元素列表是 {type(items).__name__}，运行期要求 list"
+                    "（请整格引用「获取相似元素对象」的输出，如 ${steps.get1.elements}）",
                 }
             )
         if not rejected:

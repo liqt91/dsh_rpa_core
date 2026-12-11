@@ -138,6 +138,9 @@ PURE_FUNCTION_SCRIPTS = (
     "check_capture_broadcast.mjs",
     "check_input_helpers.mjs",
     "check_precheck_helpers.mjs",
+    # 元素对象按 index 取命中项（ADR 0026 S4）：默认取第 0 个、越界未命中不回退——
+    # Python 桩测不到 domOp 里 `list[matchIndex]` 的真实取值与早退语义。
+    "check_match_index.mjs",
     "check_click_helpers.mjs",
     # 「智能识别并补充地址前缀」（background.js，M53）：「获取元素属性」与补前缀两项
     # 对标影刀「获取元素信息」的参数缺口。补前缀是纯字符串语义、五种形态各有归处，

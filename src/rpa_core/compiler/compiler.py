@@ -7,6 +7,10 @@ from jsonschema import Draft202012Validator
 from rpa_core.catalog import CommandCatalog
 from rpa_core.model.command import ReplayPolicy
 from rpa_core.model.editor_caps import declared_capabilities
+
+# 只借**语法定义**（``{{…}}`` 引用正则），不求值：
+# 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
+from rpa_core.model.element_value import SUBSTITUTED_PARAMS
 from rpa_core.model.field_value import is_python_value, python_source
 from rpa_core.model.inputs import (
     RESERVED_INPUT_NAMES as RESERVED_ALIAS_ROOTS,
@@ -15,9 +19,6 @@ from rpa_core.model.inputs import (
     InputDeclarationError,
     validate_declaration,
 )
-
-# 只借**语法定义**（``{{…}}`` 引用正则），不求值：
-# 多处各写一份正则就会出现「菜单说这个变量能用、编译说不行」。
 from rpa_core.model.references import INLINE_REFERENCE_RE as _INLINE
 from rpa_core.model.references import METHOD_REFERENCE_RE as _METHOD_REFERENCE
 from rpa_core.model.references import REFERENCE_RE as _REFERENCE
@@ -27,6 +28,7 @@ from rpa_core.model.workflow import (
     ActionNode,
     BreakNode,
     ContinueNode,
+    ForEachElementNode,
     ForEachNode,
     ForRangeNode,
     IfNode,
@@ -45,6 +47,7 @@ _CONTROL_TYPES = {
     "if",
     "forEach",
     "forRange",
+    "forEachElement",
     "while",
     "break",
     "continue",
@@ -164,7 +167,16 @@ def _validate_node_inputs(node: ActionNode, manifest: Any) -> None:
         )
 
     provided = set(node.with_) | set(node.element_refs or {})
-    missing = sorted(set(schema.get("required") or ()) - provided)
+    required = set(schema.get("required") or ())
+    # ADR 0026 S4：`element` 是 `selector` 的替代定位入口（二选一）。被替代的参数**仍留在
+    # required 里**——编译期 `missing-required`、卡片摘要、元素引用对账都靠它；这里只是
+    # 承认「给了替代者也算满足」，与运行期 `expand_element_inputs` 读同一份声明。
+    # 只对 manifest **真的声明了**替代者属性的命令生效（没声明就没入口，不许放行）。
+    covered = set(provided)
+    for key, alternative in SUBSTITUTED_PARAMS.items():
+        if key in required and alternative in properties and alternative in provided:
+            covered.add(key)
+    missing = sorted(required - covered)
     if missing:
         raise WorkflowCompileError(
             f"Missing required parameter(s) {', '.join(missing)} for command {manifest.id} "
@@ -396,7 +408,7 @@ def visible_scope(root: WorkflowNode, catalog: CommandCatalog, node_id: str) -> 
                 visit(child, loop_vars, error_vars)
             for child in node.otherwise:
                 visit(child, loop_vars, error_vars)
-        elif isinstance(node, ForEachNode | ForRangeNode):
+        elif isinstance(node, ForEachNode | ForRangeNode | ForEachElementNode):
             child_vars = loop_vars | {node.item_var}
             for child in node.children:
                 visit(child, child_vars, error_vars)
@@ -690,6 +702,13 @@ class WorkflowCompiler:
                 for child in node.otherwise:
                     walk(child, loop_vars, error_vars, in_loop)
             elif isinstance(node, ForEachNode):
+                validate_refs(node.items, loop_vars, error_vars, set(), in_loop=in_loop)
+                child_vars = loop_vars | {node.item_var}
+                for child in node.children:
+                    walk(child, child_vars, error_vars, True)
+            elif isinstance(node, ForEachElementNode):
+                # 相似元素循环：items 整格引用前置 getElements.elements（ADR 0026 S3）。
+                # 和其它表达式位一样只认整格/字面，混排会静默变字面量 ⇒ 立即报错。
                 validate_refs(node.items, loop_vars, error_vars, set(), in_loop=in_loop)
                 child_vars = loop_vars | {node.item_var}
                 for child in node.children:

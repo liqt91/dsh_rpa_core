@@ -26,6 +26,10 @@ from rpa_core.model.command import (
     EffectKind,
     EffectRecord,
 )
+from rpa_core.model.element_value import (
+    expand_element_inputs,
+    make_element_value,
+)
 from rpa_core.model.errors import ErrorCode
 from rpa_core.model.selector_ranking import rank_web_candidates
 
@@ -501,6 +505,11 @@ class PlaywrightExecutor(CommandExecutor):
             args=args, timeout_seconds=timeout_s, target_host=target_host,
         )
         count = int(payload.get("matchedCount") or 0)
+        # ADR 0026 S4：元素对象直喂时 matchIndex 已明确指定命中集里的哪一项，
+        # 组 selector 故意多命中（count>1）是合法状态——跳过唯一化自愈，
+        # 否则候选救援会把"点第 i 个标题"换成"点唯一匹配的那一个"，静默点错。
+        if "matchIndex" in args:
+            return payload, None
         if count == 1:
             return payload, None
         not_unique = count > 1  # M106 S5：歧义也要走 Stats + 候选唯一化
@@ -586,6 +595,33 @@ class PlaywrightExecutor(CommandExecutor):
             }
         )
 
+    def _expand_element_input(self, command: str, inputs: dict[str, Any]) -> str | None:
+        """把 ElementValue 参数展开成 selector/sessionId/_matchIndex；返回错误文案或 None。
+
+        ADR 0026 S4：**只有声明了 `element` 参数的命令**才消费它（click/getText）——
+        按命令字面量分支读取，既让参数消费门禁能按命令切片识别，也避免把
+        "任意命令塞 element" 静默放过。
+
+        展开规则**不在这里复制一份**：调用 `model.element_value.expand_element_inputs`
+        （运行期 schema 校验前走同一函数）。两份实现分叉过一次就会出现「编排器认 element、
+        执行器不认」的半截契约——这比没有实现更难查。
+
+        ★ 编排器路径下 `element` 已被同一函数展开过（selector 已写回），这里是**幂等重放**：
+        只补 `_matchIndex`（运行期不能在校验前写它，`additionalProperties: false` 会拒绝）。
+        """
+        element_value = None
+        if command == "browser.click":
+            element_value = inputs.get("element")
+        elif command == "browser.getText":
+            element_value = inputs.get("element")
+        if element_value is None:
+            return None
+        index, error = expand_element_inputs(element_value, inputs)
+        if error is not None:
+            return error
+        inputs["_matchIndex"] = index
+        return None
+
     async def _execute_command(
         self, invocation: CommandInvocation, cancellation: asyncio.Event
     ) -> CommandResult:
@@ -594,7 +630,12 @@ class PlaywrightExecutor(CommandExecutor):
         # 与 execute() 的度量同源：perf_counter 才有 Windows 上的亚毫秒分辨率
         started = time.perf_counter()
         command = invocation.command_id
-        inputs = invocation.inputs
+        inputs = dict(invocation.inputs)
+        # ADR 0026 S4：元素对象（ElementValue）直喂——从循环项解包出 selector + index，
+        # 覆盖会话与选择器，并把 index 注入 `_matchIndex` 供 page.call 按位置取项。
+        element_error = self._expand_element_input(command, inputs)
+        if element_error is not None:
+            return CommandResult.failure(ErrorCode.INVALID_INPUT, element_error)
         try:
             explicit = str(inputs.get("sessionId") or "")
             # attach/listPages 不依赖已有会话：直接进扩展通道（会话缺失时不得被会话门拦下）
@@ -1120,13 +1161,17 @@ class PlaywrightExecutor(CommandExecutor):
                 # `.harness/scripts/check_param_consumption.py` 只认命令分支里的字面量键。
                 attribute_name = str(inputs.get("attributeName") or "")
                 complete_url_prefix = bool(inputs.get("completeUrlPrefix", False))
+                get_text_args = {
+                    "infoType": info_type,
+                    "attributeName": attribute_name,
+                    "completeUrlPrefix": complete_url_prefix,
+                }
+                # ADR 0026 S4：ElementValue 直喂时指定命中集里的第 i 项
+                if "_matchIndex" in inputs:
+                    get_text_args["matchIndex"] = inputs["_matchIndex"]
                 payload, fallback = await self._page_call_with_fallback(
                     tab_id, selector, "getText",
-                    args={
-                        "infoType": info_type,
-                        "attributeName": attribute_name,
-                        "completeUrlPrefix": complete_url_prefix,
-                    },
+                    args=get_text_args,
                     timeout_s=timeout_s, target_host=host,
                 )
                 precheck = _precheck_result(payload)
@@ -1519,6 +1564,9 @@ class PlaywrightExecutor(CommandExecutor):
         # -- DOM 读取/写入原语（page.call） -----------------------------------
         page_methods = {
             "browser.queryAll": ("queryAll", EffectKind.READ),
+            # ADR 0026：元素对象列表复用 queryAll 的 page.call 取命中列表，
+            # 执行器把它包装成 ElementValue[]（不碰扩展、不 bump EXT_BUILD）。
+            "browser.getElements": ("queryAll", EffectKind.READ),
             "browser.pressKey": ("pressKey", EffectKind.UNSAFE_WRITE),
             "browser.getPosition": ("getPosition", EffectKind.READ),
             "browser.getScrollPosition": ("getScrollPosition", EffectKind.READ),
@@ -1577,6 +1625,23 @@ class PlaywrightExecutor(CommandExecutor):
                     invocation, effect, resource + f":selector:{selector}",
                     {"operation": op, "matchedCount": count},
                     outputs={"items": items, "count": count},
+                )
+            if command == "browser.getElements":
+                # ADR 0026 S3：把命中集展开成 ElementValue[]——每项携带会话身份 +
+                # 组 selector + 位置索引。扩展只回命中列表（queryAll），元素对象在此构造。
+                # count>1 是合法状态（组 selector 故意多命中），故走直连 page.call，
+                # 不经唯一化 fallback（与 queryAll 同一条路径）。
+                matched = [str(v) for v in result] if isinstance(result, list) else []
+                elements = [
+                    make_element_value(
+                        session_id=session_id, selector=selector, index=i, matched_count=count
+                    )
+                    for i in range(len(matched))
+                ]
+                return self._ext_success(
+                    invocation, effect, resource + f":selector:{selector}",
+                    {"operation": op, "matchedCount": count},
+                    outputs={"elements": elements, "count": count},
                 )
             if command == "browser.pressKey":
                 return self._ext_success(
@@ -2308,6 +2373,18 @@ class PlaywrightExecutor(CommandExecutor):
             await asyncio.sleep(min(delay_ms, 60_000) / 1000.0)
 
     def _ext_method_args(self, command: str, inputs: dict[str, Any]) -> dict[str, Any]:
+        """命令参数 → 扩展 page.call 参数（元素对象的 index 在此注入）。
+
+        ADR 0026 S4：element 参数展开时会在 inputs 里放 `_matchIndex`，
+        扩展 domOp 据它取命中集的第 i 项（默认 0 保持既有行为）。这里统一追加，
+        各命令分支不必各自处理。
+        """
+        args = self._ext_method_args_inner(command, inputs)
+        if "_matchIndex" in inputs:
+            args["matchIndex"] = inputs["_matchIndex"]
+        return args
+
+    def _ext_method_args_inner(self, command: str, inputs: dict[str, Any]) -> dict[str, Any]:
         """命令参数 → 扩展 page.call 参数（未支持的字段在扩展侧忽略）。"""
         if command == "browser.click":
             out_click: dict[str, Any] = {

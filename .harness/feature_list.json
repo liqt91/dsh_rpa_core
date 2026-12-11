@@ -776,6 +776,11 @@
       "id": "harness-env-and-ledger-repair",
       "title": "工程修复：.venv 低完整性致 rc=5 的真因 + 7 条陈旧判据与数据（M128 误改、_exprModes、硬编码 30、替身缺 effect）",
       "passes": true
+    },
+    {
+      "id": "adr-0026-similar-element-groups",
+      "title": "ADR 0026 相似元素组 S1–S5：元素对象值模型 + getElements + 循环相似元素节点 + click/getText 的 element 参数（捕获交互留 S6）",
+      "passes": true
     }
   ]
 }

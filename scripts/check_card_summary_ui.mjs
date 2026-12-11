@@ -453,7 +453,17 @@ check('指令库：同一棵树原地展开收起，数量可见且搜索跨分�
   assert(groups.length === 3, `两个指令域 + 流程控制应为 3 组：${groups.length}`)
   assert(nodeById('cmds').querySelectorAll('.commandRow').length === 0, '树默认应全部收起')
   assert(groups[0].dataset.ns === 'control', '流程控制没有放在指令分类最前面')
-  assert(groups[0].querySelector('.nsCount').textContent === '8 条', '流程控制数量没有显示')
+  // ★ 数量从 `CONTROL_NODES` 源码现算，不写死字面量：这条判据曾经钉死「8 条」，
+  // 结果 ADR 0026 加了一个控制节点（循环相似元素）就红——而红的是**判据自己过期**，
+  // 不是产品坏了。写死计数等于每次加节点都要来改门禁，且改的人极易顺手把数字改大
+  // 而不去想「该不该显示数量」。
+  const controlCount = (mainSrc.match(/^\s*\{ id: '[a-zA-Z]+', label: '[^']+', control: true/gm) || []).length
+  // 数不出来（0）时下面那条比较自然就红，不需要再钉一个人为下限。
+  assert(controlCount > 0, `没能从 CONTROL_NODES 源码里数出控制节点数（数到 ${controlCount}）`)
+  assert(
+    groups[0].querySelector('.nsCount').textContent === `${controlCount} 条`,
+    `流程控制数量没有显示（期望 ${controlCount} 条，实得 ${groups[0].querySelector('.nsCount').textContent}）`,
+  )
   assert(browserGroup().querySelector('.nsLabel').textContent === '网页', 'browser 没显示成中文「网页」')
   assert(browserGroup().querySelector('.nsCount').textContent === '1 条', '分类数量没有显示')
   browserGroup().querySelector('.nsEntry').dispatch('click')

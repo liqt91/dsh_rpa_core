@@ -70,6 +70,36 @@
         "minimum": 1,
         "description": "等待元素或读取超时时间（毫秒，默认 30000）",
         "x-editor": "spin"
+      },
+      "element": {
+        "type": "object",
+        "description": "元素对象（来自 getElements/循环项），与 selector 互斥；按 index 定位命中项",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "selector": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "matchedCount": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "sessionId",
+          "selector",
+          "index",
+          "matchedCount"
+        ]
       }
     },
     "additionalProperties": false,

@@ -383,8 +383,9 @@ def test_groups_come_from_manifest_and_auto_group_absorbs_the_rest(editor):
     for field in detail["fields"]:
         grouped.setdefault(field["group"], set()).add(field["key"])
     # auto 组 = 常规：没被「拟人化」认领的字段都在这里，一个不漏
+    # `element` 是 ADR 0026 S4 新增的替代定位入口（与 selector 二选一，同留常规组）。
     assert grouped["常规"] == {
-        "sessionId", "selector", "timeoutMs", "clickType", "button",
+        "sessionId", "selector", "element", "timeoutMs", "clickType", "button",
         "modifiers", "clickPosition", "postDelayMs", "offsetX", "offsetY",
     }
     assert grouped["拟人化"] == {
