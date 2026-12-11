@@ -23,8 +23,9 @@ ppx 用 `window.minimize`），此时宿主的状态栏/面板看不见——浮
 **Esc 取消**：捕获形态下按 25Hz 轮询全局 ``GetAsyncKeyState(VK_ESCAPE)``。浮窗是
 ``WS_EX_NOACTIVATE``，永远拿不到键盘焦点，所以不能等 ``WM_KEYDOWN``；而桌面腿的
 agent 只在 hover 时才 spawn、扩展腿只在页面有焦点时才听得到 —— 三条路都靠不住时
-「按 Esc 没反应」。全局异步键状态不挑焦点，正好补上这个洞。只在捕获形态生效：
-编辑态浮窗已经 hide，提示形态交给自己的关闭按钮/自动收起。
+「按 Esc 没反应」。全局异步键状态不挑焦点，正好补上这个洞。捕获形态 Esc = 取消；
+提示形态 Esc = 关闭（与按钮同一路径，关闭按钮点不到时的兜底出口）；
+编辑态浮窗已经 hide，不生效。躲鼠标同样只在捕获形态：提示形态再躲就点不到关闭。
 
 非 Windows 直接 no-op（引擎层仍可用，只是没有浮窗）。
 """
@@ -321,7 +322,13 @@ class CaptureFloat:
         )
 
     def _avoid_cursor(self, hwnd) -> None:
-        """鼠标靠近就翻到另一角（对齐 Qt 版 40ms 的避让节拍）。"""
+        """鼠标靠近就翻到另一角（对齐 Qt 版 40ms 的避让节拍）。
+
+        只在捕获形态躲：躲鼠标是为了让开**要抓的元素**；提示形态没有捕获目标，
+        再躲就让「关闭」永远点不到（q 实测：提示关不掉、窗还一直跑）。
+        """
+        if self._mode != _MODE_CAPTURE:
+            return
         import win32api
         import win32con
         import win32gui
@@ -347,6 +354,16 @@ class CaptureFloat:
         held = self._esc_held
         self._esc_held = down
         if not (down and not held):
+            return
+        if self._mode == _MODE_NOTICE:
+            # 提示形态也要退得出：原设计假设「关闭按钮点得到」，但浮窗躲鼠标时
+            # 这个假设不成立（auto_hide_ms=0 的被挡提示就成了死局）。Esc = 关闭，
+            # 与按钮同一路径；纯告知（无回调）则直接收起。
+            callback = self._on_cancel
+            if callback is not None:
+                threading.Thread(target=callback, daemon=True, name="notice-esc").start()
+            else:
+                self.hide()
             return
         if self._mode != _MODE_CAPTURE:
             return

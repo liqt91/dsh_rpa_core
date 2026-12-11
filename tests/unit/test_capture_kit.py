@@ -519,23 +519,68 @@ def test_float_esc_cancels_on_rising_edge_only(monkeypatch) -> None:
     assert len(calls) == 2
 
 
-def test_float_esc_ignored_outside_capture(monkeypatch) -> None:
-    """提示形态 / 没接回调时 Esc 不该顺手取消（编辑态浮窗本来就已 hide）。"""
+def test_float_esc_notice_closes_and_capture_without_callback_ignored(monkeypatch) -> None:
+    """提示形态 Esc = 关闭（与按钮同一路径）；捕获形态没接回调时 Esc 不动作。
+
+    原设计「提示形态交给关闭按钮/自动收起」在浮窗躲鼠标时不成立：
+    auto_hide_ms=0 的被挡提示因此关不掉（q 实测）。Esc 是兜底出口。
+    """
     from rpa_core.capture_kit import float_window as fw
 
     calls: list[str] = []
     win = fw.CaptureFloat()
-    win._on_cancel = lambda: calls.append("cancel")
+    win._on_cancel = lambda: calls.append("close")
     monkeypatch.setattr(fw, "_escape_down", lambda: True)
 
     win._mode = fw._MODE_NOTICE
     win._poll_escape()
-    assert calls == []
+    _wait_calls(calls, 1)
+    assert calls == ["close"]
 
     win._mode = fw._MODE_CAPTURE
     win._on_cancel = None
+    win._esc_held = False
     win._poll_escape()
-    assert calls == []
+    assert calls == ["close"]
+
+
+def test_float_notice_esc_without_callback_hides(monkeypatch) -> None:
+    """纯告知提示（无关闭回调）按 Esc 直接收起，不留死局。"""
+    from rpa_core.capture_kit import float_window as fw
+
+    win = fw.CaptureFloat()
+    win._mode = fw._MODE_NOTICE
+    hidden: list[bool] = []
+    monkeypatch.setattr(win, "hide", lambda: hidden.append(True))
+    monkeypatch.setattr(fw, "_escape_down", lambda: True)
+    win._poll_escape()
+    assert hidden == [True]
+
+
+def test_float_notice_does_not_dodge_cursor(monkeypatch) -> None:
+    """提示形态不躲鼠标：躲鼠标是让开捕获目标，提示期再躲就永远点不到关闭。"""
+    pytest.importorskip("win32api")
+    pytest.importorskip("win32gui")
+    from rpa_core.capture_kit import float_window as fw
+
+    win = fw.CaptureFloat()
+    moved: list[bool] = []
+    monkeypatch.setattr(win, "_place", lambda hwnd, bottom_right: moved.append(bottom_right))
+    # ★ 两种形态都把鼠标放在窗内：否则真实 win32 调用异常被 except 吞掉，
+    #   「删掉模式守卫」和「守卫还在」都表现为 _place 没被调 —— 假绿灯。
+    monkeypatch.setattr("win32api.GetCursorPos", lambda: (100, 100))
+    monkeypatch.setattr("win32gui.GetWindowRect", lambda hwnd: (90, 90, 200, 200))
+    monkeypatch.setattr("win32api.GetSystemMetrics", lambda _: 1080)
+
+    win._mode = fw._MODE_NOTICE
+    win._avoid_cursor(0)
+    assert moved == []
+
+    # 捕获形态仍然躲（原有行为不变）：鼠标在窗内就翻边。
+    win._mode = fw._MODE_CAPTURE
+    win._avoid_cursor(0)
+    # 窗在上半屏（top=90 < 540）⇒ 翻到另一角 = 右下角。
+    assert moved == [True]
 
 
 def test_float_timer_drives_escape_poll(monkeypatch) -> None:
