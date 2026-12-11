@@ -5634,7 +5634,7 @@ async function runFlow() {
     setRunTitle(`${res.runId} 启动中`, 'live', 'live')
     // 解释器与 cwd 是「这个运行到底由谁跑、会往哪写」的证据，但塞进状态栏会把按钮挤坏；
     // 放进面板的 tooltip，想看的人鼠标一停就有。
-    el.runBox.title = `解释器：${res.python}\ncwd：${res.cwd}\nartifacts：${res.artifacts}`
+    el.runBox.title = `解释器：${res.python}\ncwd：${res.cwd}\n产物目录：${res.runDir || res.artifacts}`
     setStatus(`${res.runId} 已启动 · pid ${res.pid}`)
     RUN.timer = setTimeout(pollRun, 80)
   } catch (error) {

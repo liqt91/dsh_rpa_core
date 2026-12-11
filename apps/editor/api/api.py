@@ -27,6 +27,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, get_args
 
@@ -3272,8 +3273,8 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
 # 运行（M18 口径 / ADR 0011）：本进程只 spawn + 读文件，执行全在子进程里
 #
 # 三件事必须在这层落地，界面才可能「看见运行」：
-#   1. 早期 run_id —— CLI 启动后立刻打一行 {"run_id": ...}，据此在运行中就能
-#      定位 `artifacts/<uuid>/events.jsonl`（否则只能等进程退出读末尾 RunResult）；
+#   1. run id 由本进程预生成（uuid），经 `--run-id` 传给引擎 ⇒ 产物目录
+#      `runs/<uuid>/` 启动前就可知，运行中即可读 events.jsonl；
 #   2. 增量事件 —— 每次都重读整个文件再按 since 切片，所以界面只追加、不重绘；
 #   3. 收口判据 —— `proc.poll()` 结束 + `result.json` 落地才算完；两者不一致时
 #      （非零退出且没有 result）说明是**启动即失败**，原因只在 stderr 里。
@@ -3281,7 +3282,6 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
 
 RUNS = SANDBOX / "runs"
 _runs: dict[str, dict[str, Any]] = {}
-_RUN_ID_RE = re.compile(r"^run-(\d+)$")
 
 
 def _runner_python() -> Path | None:
@@ -3336,35 +3336,15 @@ def _run_env() -> dict[str, str]:
 
 
 def _pump(stream: Any, sink: list[str], entry: dict[str, Any]) -> None:
-    """持续读一条管道。不读会写满缓冲把子进程堵死（stderr 尤其）。"""
+    """持续读一条管道。不读会写满缓冲把子进程堵死（stderr 尤其）。
+
+    run id 已由 startRun 预生成并经 `--run-id` 传给引擎，不必再扫标记行反查。
+    """
     try:
         for line in stream:
-            text = line.rstrip("\n")
-            sink.append(text)
-            if entry.get("realRunId") is None and '"run_id"' in text:
-                try:
-                    payload = json.loads(text.strip())
-                except json.JSONDecodeError:
-                    payload = None
-                if isinstance(payload, dict) and isinstance(payload.get("run_id"), str):
-                    entry["realRunId"] = payload["run_id"]
+            sink.append(line.rstrip("\n"))
     finally:
         stream.close()
-
-
-def _next_run_id() -> str:
-    """`run-<n>`：进程内自增，跨进程重启靠扫目录续号（不重复用旧目录）。"""
-    highest = 0
-    if RUNS.is_dir():
-        for child in RUNS.iterdir():
-            match = _RUN_ID_RE.match(child.name)
-            if match:
-                highest = max(highest, int(match.group(1)))
-    for entry in _runs.values():
-        match = _RUN_ID_RE.match(entry["runId"])
-        if match:
-            highest = max(highest, int(match.group(1)))
-    return f"run-{highest + 1}"
 
 
 def _events_of(entry: dict[str, Any]) -> list[dict[str, Any]]:
@@ -3585,6 +3565,11 @@ def start_run(
 
     `breakpoints` 是节点 id 列表，原样转成 CLI 的 `--breakpoints a,b`——调试器事实源
     在 runtime/CLI，编辑器只负责把卡片上点的点送过去，不另存一套断点模型。
+
+    run id 由编辑器**预生成**（uuid）并经 `--run-id` 传给引擎：产物目录
+    `_sandbox/runs/<uuid>/` 在启动前就可知，不再有 run-N/artifacts/uuid 三层。
+    运行历史（run_history）只扫直接子目录，拍平后「最近运行」才读得到
+    （旧嵌套结构它一条都列不出来——流程页曾全是「尚未运行」）。
     """
     started = time.perf_counter()
     busy = [entry["runId"] for entry in _runs.values() if entry["proc"].poll() is None]
@@ -3597,11 +3582,9 @@ def start_run(
         }
     target = _flow_path(path)
 
-    run_id = _next_run_id()
+    run_id = str(uuid.uuid4())
     root = RUNS / run_id
-    artifacts = root / "artifacts"
     work = root / "work"
-    artifacts.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
 
     python = _runner_python()
@@ -3610,8 +3593,10 @@ def start_run(
         *_rpa_argv(),
         "run",
         str(target),
+        "--run-id",
+        run_id,
         "--artifacts",
-        str(artifacts),
+        str(RUNS),
         # 工作区根 = 编辑器面板看到的那一个：`board.*` 按它寻址，不传就会落到
         # `~/.rpa-core/workspace`，于是「流程写了、面板里没有」（M117）。
         "--workspace",
@@ -3627,11 +3612,13 @@ def start_run(
         "runId": run_id,
         "path": path,
         "proc": None,
-        "artifacts": artifacts,
+        "root": root,
+        # _events_of/_result_of 按 <artifacts>/<realRunId>/ 拼路径：拍平后就是 RUNS/uuid。
+        "artifacts": RUNS,
         "work": work,
         "stdout": [],
         "stderr": [],
-        "realRunId": None,
+        "realRunId": run_id,
         "cancelled": False,
         # ★ 两个钟不能混用：perf_counter 算时长，time.time 只用于展示。
         #   混用会算出负数（第一版就是这么错的，探针打出来 -1793149862780 ms）。
@@ -3667,7 +3654,8 @@ def start_run(
         "path": path,
         "argv": argv[1:],
         "python": str(python),
-        "artifacts": str(artifacts),
+        "artifacts": str(RUNS),
+        "runDir": str(root),
         # 子进程的 cwd 收在 run 目录下：样例里 `"workspace": ""` 会 resolve 成 cwd，
         # 用仓库根当 cwd 的话点一次运行就在仓库根写出 hello.txt。
         "cwd": str(work),
@@ -3694,6 +3682,7 @@ def run_poll(run_id: str, since: int = 0) -> dict[str, Any]:
         "pid": proc.pid,
         "realRunId": entry.get("realRunId"),
         "artifacts": str(entry["artifacts"]),
+        "runDir": str(entry["root"]),
         "cancelled": bool(entry["cancelled"]),
         "events": events[cursor:],
         "total": len(events),

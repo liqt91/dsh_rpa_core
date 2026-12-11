@@ -768,6 +768,13 @@ def main() -> int:
             sub.add_argument("--inputs", type=str, default=None,
                              help="JSON 字符串，覆盖 workflow 默认输入")
             sub.add_argument(
+                "--run-id", type=str, default=None,
+                help=(
+                    "宿主预分配的 run id（可选）：传入后产物直接落在 "
+                    "<artifacts>/<run-id>/，编辑器据此在启动前就知道产物目录"
+                ),
+            )
+            sub.add_argument(
                 "--breakpoints", type=str, default=None,
                 help="逗号分隔的节点 id：执行到这些节点**之前**暂停（M24 断点）",
             )
@@ -915,6 +922,7 @@ def main() -> int:
                     plan,
                     inputs=inputs,
                     breakpoints=_parse_breakpoints(getattr(args, "breakpoints", None)),
+                    run_id=getattr(args, "run_id", None),
                 )
                 print(json.dumps({"run_id": handle.run_id}), flush=True)
                 run_dir = args.artifacts / handle.run_id

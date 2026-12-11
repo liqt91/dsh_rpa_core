@@ -183,8 +183,9 @@ def test_dispatched_run_poll_writes_snapshot_end_to_end(tmp_path: Path) -> None:
     )
     ctx = make_context(root=tmp_path / "data", workflow=flow)
 
-    artifacts = tmp_path / "data" / "_sandbox" / "runs" / "run-1" / "artifacts"
-    run_dir = artifacts / "uuid-e2e"
+    # 新结构：runs/<uuid>/ 直接就是产物目录（不再 run-N/artifacts/uuid 三层）。
+    runs_root = tmp_path / "data" / "_sandbox" / "runs"
+    run_dir = runs_root / "uuid-e2e"
     run_dir.mkdir(parents=True)
     items = [{"title": "t1", "href": "https://x/1", "text": ""},
              {"title": "t2", "href": "https://x/2", "text": ""}]
@@ -202,7 +203,8 @@ def test_dispatched_run_poll_writes_snapshot_end_to_end(tmp_path: Path) -> None:
     api._runs["run-e2e"] = {
         "path": "workflows/f.json",
         "proc": type("P", (), {"poll": lambda self: 0, "pid": 4242})(),
-        "artifacts": artifacts,
+        "root": run_dir,
+        "artifacts": runs_root,
         "work": tmp_path,
         "stdout": [],
         "stderr": [],

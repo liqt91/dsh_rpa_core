@@ -275,8 +275,11 @@ class Orchestrator:
         inputs: dict[str, Any] | None = None,
         *,
         breakpoints: Iterable[str] = (),
+        run_id: str | None = None,
     ) -> RunHandle:
-        run_id = str(uuid.uuid4())
+        # 宿主（编辑器）可预生成 run_id 传入：这样产物目录在子进程启动前就可知，
+        # 不必再靠扫 stdout 的标记行反查（旧 run-N/artifacts/uuid 三层结构的由来）。
+        run_id = run_id or str(uuid.uuid4())
         cancellation = asyncio.Event()
         control = RunControl(breakpoints)
         task = asyncio.create_task(

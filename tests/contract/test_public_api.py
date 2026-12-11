@@ -15,11 +15,14 @@ def _params(func):
 def test_api_v1_orchestrator_surface_is_frozen():
     # M24 增量（向后兼容）：start 增 breakpoints、resume 增 step，均为
     # keyword-only 且带默认值——既有调用方无需改动（ADR 0006 的 v1 面在此登记）。
+    # 2026-12-11 同款增量：start 增 run_id（keyword-only，默认 None=引擎自分配），
+    # 供编辑器预生成 uuid 把产物目录拍平成 runs/<uuid>，既有调用方行为不变。
     assert _params(Orchestrator.start) == [
         ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
         ("plan", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
         ("inputs", inspect.Parameter.POSITIONAL_OR_KEYWORD, None),
         ("breakpoints", inspect.Parameter.KEYWORD_ONLY, ()),
+        ("run_id", inspect.Parameter.KEYWORD_ONLY, None),
     ]
     assert _params(Orchestrator.run) == [
         ("self", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
