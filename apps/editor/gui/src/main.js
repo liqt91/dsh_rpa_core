@@ -1330,7 +1330,19 @@ function renderCards() {
     if (collapsedFlowNodes.has(card.id)) {
       row.append(mk('span', 'foldCount', `包含 ${flowStepCount(card.id)} 步`))
     }
-    if (missingNodeIds.has(card.id)) row.append(mk('span', 'cap', '⚠ 待补'))
+    if (missingNodeIds.has(card.id)) {
+      // 「待补」必须能点：静态标记只告诉用户「有问题」，不告诉他去哪补——
+      // q 打开指令参数也看不出毛病（引用名看着像有值，其实资产不存在）。
+      // 点击 = 元素面板「补一下」的同一调用，直接起这个元素的捕获。
+      const miss = pickMissing.find((m) => m.nodeId === card.id)
+      const cap = mk('button', 'cap fill', '⚠ 待补')
+      cap.title = `元素「${miss?.name || ''}」还没捕获，点这里直接补（同元素面板的「补一下」）`
+      cap.addEventListener('click', (event) => {
+        event.stopPropagation()
+        startCapture(miss?.name || null)
+      })
+      row.append(cap)
+    }
     // 编译错误挂在**卡片上**，不是只留一段整文本在浮层里：用户要从「哪一行坏了」
     // 直接读出来。文案只写「编译错误」，具体原因进 title 与浮层列表，别挤在 38px 行里。
     const compileError = compileErrors.get(card.id)

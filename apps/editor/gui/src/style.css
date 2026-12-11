@@ -1011,6 +1011,13 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 
 .card.missing { border-color: var(--danger); box-shadow: 0 0 0 2px rgba(207, 34, 46, .14); }
 .card .cap { margin-left: 4px; flex: 0 0 auto; color: var(--danger); font-size: 14px; }
+/* 「待补」是可点按钮（直接起捕获）：清掉全局 button 的 26px 高与边框，
+   视觉仍是一个小标记，但 hover 有下划线告诉用户「点得动」。 */
+.card button.cap.fill {
+  height: auto; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 11.5px; color: var(--danger);
+}
+.card button.cap.fill:hover { text-decoration: underline; }
 /* 编译错误：与「待补元素」同为红系，但用左缘红条区分——「还没做」和「做了但错了」
  * 是两种要采取不同动作的状态，只靠同一个红框会分不清。 */
 .card.invalid {

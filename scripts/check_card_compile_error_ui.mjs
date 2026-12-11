@@ -300,6 +300,27 @@ check('负向：编译通过后错误态必须自己消失', () => {
   assert(!row.querySelector('.cap.bad'), '编译通过了标记还在')
 })
 
+check('接线：卡片「待补」是可点按钮，直接起该元素的捕获且不选中卡片', () => {
+  reset()
+  run('currentPath = "workflows/x/workflow.json"')
+  run('missingNodeIds = new Set(["n1"])')
+  run('pickMissing = [{ nodeId: "n1", name: "baidu_kw" }]')
+  run('renderCards()')
+  const row = nodeById('cards').querySelector('.card')
+  const cap = row.querySelector('.cap.fill')
+  assert(cap, '待补卡片没有标记')
+  assert(cap.tagName === 'BUTTON', '待补还是静态文本：用户不知道去哪补（q 的实测困惑）')
+  assert(cap.title.includes('baidu_kw'), 'title 没说是哪个元素没捕获')
+  const before = calls.length
+  cap.dispatch('click')
+  assert(run('selected === null'), '点待补把卡片选中了（弹浮层会挡住捕获）')
+  const call = calls.slice(before).find((c) => c.name === 'rpa.startCapture')
+  assert(call && call.args.name === 'baidu_kw', '没对该元素起捕获（应与「补一下」同一调用）')
+  run('missingNodeIds = new Set()')
+  run('pickMissing = []')
+  run('currentPath = null')
+})
+
 check('样式层：编译错误与「待补元素」是两种可区分的红', () => {
   const invalid = /\.card\.invalid\s*\{([^}]*)\}/.exec(css)
   const missing = /\.card\.missing\s*\{([^}]*)\}/.exec(css)
