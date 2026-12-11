@@ -28,8 +28,9 @@ CHECK_ALL_REL = ".harness/scripts/check_all.py"
 WIRING_RE = re.compile(
     r'str\(ROOT / "\.harness" / "scripts" / "check_xhs_workbench_tests\.py"\)'
 )
-# 当前应用层用例数（含 test_workflow_contract + test_live_verdict）。设下限而非
-# 精确值：加测试仍绿，删/漏收集则红。
+# 应用层用例数下限（2026-12-11 起不含 test_workflow_contract：流程内容的校验
+# 与项目能力的校验是两个层级，流程结构判据已按 q 的分层原则移出项目门禁）。
+# 设下限而非精确值：加测试仍绿，删/漏收集则红。
 EXPECTED_MIN_TESTS = 50
 # 接线哨兵：这张测试证明真机路径（`run_live`）真的调用了判据函数 `evaluate_run`。
 SENTINEL_TEST = "test_run_live_actually_calls_the_verdict_function"

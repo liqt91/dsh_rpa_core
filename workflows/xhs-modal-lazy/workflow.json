@@ -336,6 +336,10 @@
                       "message": "命中风控：页面显示「该笔记无法查看」，帖子弹层不会渲染，已停止采集",
                       "level": "error"
                     }
+                  },
+                  {
+                    "type": "return",
+                    "id": "stopRisk"
                   }
                 ],
                 "else": []
