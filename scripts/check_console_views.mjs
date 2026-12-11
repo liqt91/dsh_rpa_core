@@ -80,16 +80,21 @@ function makeView(module, factory, ids, { calls, responses = {}, confirms = [], 
     nodes.set(id, node)
   }
   const location = { href: '' }
+  // 定时器改成手动队列：轮询测试要逐拍触发，真等 1s 既慢又会叠请求。
+  const timers = []
+  const fakeSetTimeout = (fn) => { timers.push(fn); return timers.length }
   const sandbox = {
     document: {
       querySelector: (sel) => (sel.startsWith('#') ? nodes.get(sel.slice(1)) || null : null),
       createElement: (tag) => new El(tag),
       defaultView: {
         location,
+        setTimeout: fakeSetTimeout,
         confirm: (text) => { confirms.push(text); return true },
         prompt: (text, def) => { prompts.push(text); return promptReply ?? def },
       },
     },
+    setTimeout: fakeSetTimeout,
     ppx: {
       call: async (name, args) => {
         calls.push({ name, args })
@@ -114,7 +119,7 @@ function makeView(module, factory, ids, { calls, responses = {}, confirms = [], 
     `globalThis.view = ${factory}({ document, ppx, onStatus, confirm })`,
     ctx,
   )
-  return { view: sandbox.view, nodes, location, confirms, prompts, statuses }
+  return { view: sandbox.view, nodes, location, confirms, prompts, statuses, timers }
 }
 
 const FLOWS = {
@@ -153,13 +158,24 @@ check('一档结构：卡片压到 44px、操作收进 ⋯、导航有选中色�
   assert(/\.consoleNavItem\.active::before[\s\S]{0,180}var\(--info\)/.test(css), '导航选中态没有色条')
 })
 
-check('二档结构：搜索/排序控件、空态与末尾落点都有样式', () => {
+check('二档结构：搜索/排序控件与空态都有样式', () => {
   for (const id of ['flowsSearch', 'flowsSort']) {
     assert(consoleHtml.includes(`id="${id}"`), `index.html 缺 #${id}`)
   }
-  for (const needle of ['.flowSearch', '.flowSort', '.flowTail', '.flowEmpty']) {
+  for (const needle of ['.flowSearch', '.flowSort', '.flowEmpty']) {
     assert(css.includes(needle), `style.css 缺 ${needle}`)
   }
+})
+
+check('四档结构：状态独立固定列、末尾落点已移除、运行按钮有样式钩子', () => {
+  assert(/\.flowState\s*\{[\s\S]{0,200}flex:\s*0 0 \d+px/.test(css), '状态没抽成固定宽列（会随标题长短漂移）')
+  assert(!css.includes('.flowTail'), '末尾新建落点的样式还留着')
+  const flowsSrc = fs.readFileSync(path.join(GUI, 'src/console/flows.js'), 'utf8')
+  assert(!flowsSrc.includes('flowTail'), 'flows.js 还在渲染末尾新建落点')
+  assert(flowsSrc.includes("'rpa.startRun'") && flowsSrc.includes("'rpa.runPoll'"), '运行按钮没接 startRun/runPoll')
+  assert(flowsSrc.includes("'rpa.cancelRun'"), '停止按钮没接 cancelRun')
+  assert(flowsSrc.includes('show_float: true'), '列表直接运行该带 show_float（与定时任务同口径）')
+  assert(flowsSrc.includes('默认参数'), '运行按钮没注明「用默认参数」，会让人以为能填 inputs')
 })
 
 check('三档结构：节点数现算、状态显色、删除气泡复用编辑器形态', () => {
@@ -225,7 +241,7 @@ await checkAsync('一档接线：常驻只有打开 + ⋯，菜单互斥展开�
   const menuOf = (row) => barOf(row).children.find((n) => n.className.includes('flowMenu'))
   for (const row of rows) {
     const direct = barOf(row).children.filter((n) => n.tagName === 'BUTTON').map((b) => b.textContent)
-    assert(direct.join(',') === '打开,⋯', `常驻按钮不对：${direct.join(',')}`)
+    assert(direct.join(',') === '运行,打开,⋯', `常驻按钮不对：${direct.join(',')}`)
     assert(!menuOf(row).classList.contains('open'), '菜单默认就该收起')
   }
   buttonByText(rows[0], '⋯').click()
@@ -285,7 +301,7 @@ await checkAsync('二档接线：搜索过滤 + 无命中解释 + 排序按字�
   assert(titles().length === 3, '换排序把流程弄丢了')
 })
 
-await checkAsync('二档接线：空态与列表末尾都有新建入口，真调 createFlow', async () => {
+await checkAsync('二档接线：空态有新建入口；列表末尾不再有新建落点', async () => {
   const calls = []
   const { view, nodes, location, prompts } = makeView('flows.js', 'createFlowsView', flowIds, {
     calls,
@@ -317,12 +333,8 @@ await checkAsync('二档接线：空态与列表末尾都有新建入口，真�
     promptReply: 'from-tail',
   })
   await other.view.refresh()
-  const tail = other.nodes.get('flowsList').children.find((n) => n.className.includes('flowTail'))
-  assert(tail, '列表末尾没有新建落点')
-  tail.click()
-  await new Promise((r) => setImmediate(r))
-  await new Promise((r) => setImmediate(r))
-  assert(calls2.some((c) => c.name === 'rpa.createFlow'), '末尾新建没调 createFlow')
+  assert(!other.nodes.get('flowsList').children.some((n) => n.className.includes('flowTail')),
+    '列表末尾的新建落点还在（顶栏已有新建，末尾那条是重复入口）')
 })
 
 await checkAsync('新建流程：调 createFlow 并直接打开它', async () => {
@@ -404,6 +416,55 @@ await checkAsync('正在编辑器中打开的流程：删除被拦下，不调 d
   await new Promise((r) => setImmediate(r))
   assert(!calls.some((c) => c.name === 'rpa.deleteFlow'), '打开中的流程被删了')
   assert(statuses.some((s) => s.includes('正在编辑器中打开')), '没告诉用户为什么删不了')
+})
+
+await checkAsync('运行/停止：状态独立列 + startRun→runPoll 轮询→结束刷新回连', async () => {
+  const calls = []
+  let polls = 0
+  const { view, nodes, timers, statuses } = makeView('flows.js', 'createFlowsView', flowIds, {
+    calls,
+    responses: {
+      'rpa.listFlows': FLOWS,
+      'rpa.startRun': { ok: true, runId: 'run-1' },
+      'rpa.runPoll': () => {
+        polls += 1
+        return polls === 1
+          ? { ok: true, running: true }
+          : { ok: true, running: false, result: { status: 'succeeded' } }
+      },
+      'rpa.cancelRun': { ok: true, cancelled: true },
+    },
+  })
+  await view.refresh()
+  const rows = () => nodes.get('flowsList').children.filter((n) => n.className.includes('flowRow'))
+  // 状态是 row 的直接子列：混在 flowMain 里时 x 位置随标题长短漂移（q 截图里的「没对齐」）。
+  assert(rows()[0].children.some((n) => n.className.includes('flowState')), '状态没有独立列')
+  const main = rows()[0].children.find((n) => n.className.includes('flowMain'))
+  assert(!walk(main).some((n) => n.className.includes('flowStatus')), '状态还混在标题行里，位置会漂移')
+  assert(textOf(rows()[1]).includes('尚未运行'), '没跑过的流程没显示「尚未运行」')
+
+  buttonByText(rows()[0], '运行').click()
+  await new Promise((r) => setImmediate(r))
+  const start = calls.find((c) => c.name === 'rpa.startRun')
+  assert(start && start.args.path === 'workflows/demo/workflow.json' && start.args.show_float === true,
+    `startRun 参数不对：${JSON.stringify(start)}`)
+  assert(buttonByText(rows()[0], '停止'), '运行中该行没变成「停止」')
+  assert(buttonByText(rows()[1], '运行').disabled, '有运行时其它行的「运行」没禁用')
+  assert(textOf(rows()[0]).includes('运行中'), '运行中状态没显示')
+
+  await timers.shift()() // 第一拍：仍在运行 → 必须再排下一拍
+  assert(polls === 1 && timers.length === 1, 'running 后没排下一拍轮询')
+  await timers.shift()() // 第二拍：结束 → 刷新列表回连 lastRun
+  assert(statuses.some((s) => s.includes('运行结束')), '结束没提示')
+  const runBtn = buttonByText(rows()[0], '运行')
+  assert(runBtn && !runBtn.disabled, '结束后「运行」没恢复')
+  assert(calls.filter((c) => c.name === 'rpa.listFlows').length >= 2, '结束没刷新列表回连 lastRun')
+
+  buttonByText(rows()[0], '运行').click()
+  await new Promise((r) => setImmediate(r))
+  buttonByText(rows()[0], '停止').click()
+  await new Promise((r) => setImmediate(r))
+  assert(calls.some((c) => c.name === 'rpa.cancelRun' && c.args.run_id === 'run-1'), '停止没调 cancelRun')
 })
 
 await checkAsync('运行历史：状态显色、失败原因可见、双击带 runId 进编辑器', async () => {

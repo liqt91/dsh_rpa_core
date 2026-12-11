@@ -1791,12 +1791,20 @@ select {
 }
 .flowMenu.open { display: flex; }
 .flowMenu button { width: 100%; text-align: left; }
-/* 最近运行状态回连到卡片：和「运行历史」同一套显色，别只写英文 status。 */
+/* 最近运行状态回连到卡片：和「运行历史」同一套显色，别只写英文 status。
+   状态独立成固定宽列：混在 flowMain 里时 x 位置随标题长短漂移，扫列表对不齐。 */
+.flowState {
+  flex: 0 0 190px; min-width: 0;
+  font-size: 11.5px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.flowStateLabel, .flowNever { color: var(--faint); }
 .flowStatus { font-weight: 500; }
 .flowStatus.succeeded { color: var(--success); }
 .flowStatus.failed, .flowStatus.abandoned { color: var(--danger); }
 .flowStatus.paused { color: var(--warn); }
 .flowStatus.cancelled, .flowStatus.unknown { color: var(--muted); }
+.flowStatus.running { color: var(--info); }
 .flowWhen { color: var(--faint); }
 /* 复用编辑器删节点的气泡外观，但贴着流程行的操作区就地展开。 */
 .flowConfirmPop {
@@ -1804,16 +1812,13 @@ select {
   width: 300px;
 }
 .flowConfirmPop.hidden { display: none; }
-/* 列表底部永远留一个插入口：末尾没有落点时，用户不知道「新建」会落到哪。
-   无命中/无流程时换成解释性空态，而不是一片白。 */
-.flowTail, .flowEmpty {
+/* 无命中/无流程时给解释性空态，而不是一片白。
+   （末尾「新建流程」落点已按 q 的要求移除：顶栏就有新建，末尾那条没人用。） */
+.flowEmpty {
   margin-top: 6px; padding: 10px 14px; border-radius: 6px;
   color: var(--faint); font-size: 12px;
+  border: 1px solid var(--border); background: var(--surface); line-height: 1.8;
 }
-.flowTail { border: 1px dashed var(--border); background: none; }
-.flowTail { display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--faint); }
-.flowTail:hover { border-color: var(--info); color: var(--info); }
-.flowEmpty { border: 1px solid var(--border); background: var(--surface); line-height: 1.8; }
 .flowEmpty button { margin-left: 8px; }
 
 /* 历史用等宽网格列：状态/流程/时间/耗时/步数/原因，失败原因占最后一列弹性宽。 */

@@ -35,6 +35,9 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
   let query = ''
   let sortBy = 'recent'
   let openMenu = null
+  // 同一时刻只允许一个运行（后端 startRun 也这么拦）。记录 flowId 是为了
+  // 渲染时知道哪一行该显示「停止」、其余行的「运行」该禁用。
+  let activeRun = null
 
   // 同时只开一个 ⋯ 菜单：多个菜单展开时会互相盖住，且不知道点的是哪行的操作。
   function closeMenu() {
@@ -130,19 +133,24 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
       item.boardCount ? `写入 ${item.boardCount} 块信息板` : null,
     ].filter(Boolean)
     main.append(mk('div', 'flowMeta', meta.join(' · ')))
-    if (last) {
-      const run = mk('span', 'flowLastRun')
-      run.append(mk('span', '', '最近运行 '))
-      run.append(mk('span', `flowStatus ${last.status || 'unknown'}`,
-        STATUS_LABEL[last.status] || last.status || '未知'))
-      const when = runTime(last.endedAt || last.startedAt)
-      if (when) run.append(mk('span', 'flowWhen', ` · ${when}`))
-      main.append(run)
-    } else {
-      main.append(mk('span', 'flowMeta', '尚未运行'))
-    }
     if (item.error) main.append(mk('div', 'flowError', item.error))
     row.append(main)
+
+    // 状态是独立固定列，不再塞在 flowMain 的 flex 行里：
+    // 标题/meta 每行长短不一，混排时「尚未运行」的 x 位置随行漂移，扫列表对不齐。
+    const state = mk('div', 'flowState')
+    if (activeRun && activeRun.flowId === item.id) {
+      state.append(mk('span', 'flowStatus running', '运行中…'))
+    } else if (last) {
+      state.append(mk('span', 'flowStateLabel', '最近运行 '))
+      state.append(mk('span', `flowStatus ${last.status || 'unknown'}`,
+        STATUS_LABEL[last.status] || last.status || '未知'))
+      const when = runTime(last.endedAt || last.startedAt)
+      if (when) state.append(mk('span', 'flowWhen', ` · ${when}`))
+    } else {
+      state.append(mk('span', 'flowNever', '尚未运行'))
+    }
+    row.append(state)
 
     const bar = mk('div', 'flowActions')
     const add = (label, cls, handler, titleText, host = bar) => {
@@ -156,6 +164,14 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     }
 
     const menu = mk('div', 'flowMenu')
+    const running = activeRun && activeRun.flowId === item.id
+    if (running) {
+      add('停止', 'flowStop', () => stopRun(), '终止这次运行')
+    } else {
+      // startRun 不收 inputs：这里用流程声明的默认参数直接跑，要填参数请进编辑器。
+      const runBtn = add('运行', 'flowRun', () => startRun(item), '用流程默认参数直接运行（要填参数请打开编辑器）')
+      runBtn.disabled = busy || Boolean(activeRun)
+    }
     add('打开', 'primary', () => { closeMenu(); open(item.path) })
     const more = add('⋯', 'flowMore', () => {
       const wasOpen = openMenu === menu
@@ -209,6 +225,52 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
     })
   }
 
+  // 在列表里直接跑：show_float=true，与「定时任务立即运行」同口径——离开页面也该看得见。
+  // 轮询只问状态（since=0 的事件在列表页没人消费，不取），结束后刷新列表让 lastRun 回连。
+  async function startRun(item) {
+    if (activeRun || busy) return
+    const res = await ppx.call('rpa.startRun', { path: item.path, show_float: true })
+    if (!res || res.ok === false) {
+      onStatus?.(`${res?.code || 'FAILED'}：${res?.error || '启动失败'}`)
+      return
+    }
+    activeRun = { runId: res.runId, flowId: item.id }
+    onStatus?.(`已开始运行「${item.title}」（运行中可停止）`)
+    render()
+    pollRun(res.runId)
+  }
+
+  async function pollRun(runId) {
+    // 用 setTimeout 而不是 setInterval：上一次没回就不再叠请求，慢机器上不会积压。
+    const timer = (fn, ms) => (document.defaultView.setTimeout || setTimeout)(fn, ms)
+    const tick = async () => {
+      if (!activeRun || activeRun.runId !== runId) return
+      const res = await ppx.call('rpa.runPoll', { run_id: runId, since: 0 })
+      if (!res || res.ok === false) {
+        activeRun = null
+        onStatus?.(`${res?.code || 'FAILED'}：${res?.error || '运行状态读取失败'}`)
+        render()
+        return
+      }
+      if (res.running) {
+        timer(tick, 1000)
+        return
+      }
+      const status = res.result?.status || (res.cancelled ? 'cancelled' : 'unknown')
+      activeRun = null
+      onStatus?.(`运行结束：${STATUS_LABEL[status] || status}`)
+      await refresh()
+    }
+    timer(tick, 500)
+  }
+
+  async function stopRun() {
+    if (!activeRun) return
+    const runId = activeRun.runId
+    await ppx.call('rpa.cancelRun', { run_id: runId })
+    // 状态交给轮询收尾：cancelRun 返回时子进程未必已退出，立刻刷新会显示「仍在运行」。
+  }
+
   function render() {
     if (!el.list) return
     closeMenu()
@@ -232,11 +294,6 @@ export function createFlowsView({ document, ppx, onStatus, confirm }) {
       return
     }
     for (const item of shown) el.list.append(rowFor(item))
-    const tail = mk('button', 'flowTail', '＋ 新建流程（放在列表末尾）')
-    tail.type = 'button'
-    tail.disabled = busy
-    tail.addEventListener('click', createFlow)
-    el.list.append(tail)
   }
 
   async function refresh() {
