@@ -299,21 +299,29 @@ class FakeEditDialog:
     def __init__(self) -> None:
         self.shown: dict | None = None
         self.closed = False
+        self.dismissed = False
         self._on_save = None
         self._on_close = None
+        self._on_capture_similar = None
 
     def show(self, *, title, name, selector="", meta="", info="", levels=None,
-             nodes=None, descriptor=None, save_label="保存", on_save=None, on_close=None):
+             nodes=None, descriptor=None, save_label="保存", on_save=None, on_close=None,
+             on_capture_similar=None, group=False):
         self.shown = {
             "title": title, "name": name, "selector": selector,
             "meta": meta, "info": info, "levels": levels,
             "nodes": nodes, "descriptor": descriptor,
+            "group": group,
         }
         self._on_save = on_save
         self._on_close = on_close
+        self._on_capture_similar = on_capture_similar
 
     def close(self) -> None:
         self.closed = True
+
+    def dismiss(self) -> None:
+        self.dismissed = True
 
     def click_save(self, name: str, selector: str = "",
                    edit_state: dict | None = None) -> str | None:
@@ -349,8 +357,9 @@ def test_captured_opens_edit_dialog_instead_of_ready() -> None:
     assert state["state"] == "editing"
     assert dialog.shown == {
         "title": "捕获到元素", "name": "元素1", "selector": "",
-        "meta": "m", "info": "", "levels": None, "nodes": None, "descriptor": doc,
-    }
+            "meta": "m", "info": "", "levels": None, "nodes": None, "descriptor": doc,
+            "group": False,
+        }
 
 
 def test_captured_desktop_passes_nodes_and_descriptor_to_dialog() -> None:

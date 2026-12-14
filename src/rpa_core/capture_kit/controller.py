@@ -49,6 +49,7 @@ class CaptureController:
         edit_model: Callable[[dict[str, Any]], dict[str, str]] | None = None,
         on_commit: Callable[[str, str, dict | None], str | None] | None = None,
         on_discard: Callable[[], None] | None = None,
+        on_capture_similar: Callable[[], None] | None = None,
     ) -> None:
         self._factory = session_factory or build_hybrid_session
         self._on_captured = on_captured
@@ -63,6 +64,7 @@ class CaptureController:
         self._edit_model = edit_model
         self._on_commit = on_commit
         self._on_discard = on_discard
+        self._on_capture_similar = on_capture_similar
         self._edit_dialog: Any = None
         self._editing = False
         self._session: Any = None
@@ -168,6 +170,9 @@ class CaptureController:
             return {"state": "committed", "name": result.get("name")}
         if state == "discarded":
             return {"state": "discarded"}
+        if state == "similar":
+            # 首样本还在会话里：宿主拿这个状态起 group_from 的第二次捕获
+            return {"state": "similar"}
         if result.get("kind") in _READY_KINDS:
             return {"state": "ready", "result": result}
         if result.get("unavailable") or result.get("offline"):
@@ -267,6 +272,8 @@ class CaptureController:
             descriptor=doc if isinstance(doc, dict) else None,
             on_save=self._commit_from_dialog,
             on_close=self._close_edit,
+            on_capture_similar=self._on_capture_similar or self._handoff_similar,
+            group=isinstance(doc, dict) and doc.get("elementKind") == "group",
         )
 
     def _commit_from_dialog(
@@ -298,6 +305,23 @@ class CaptureController:
         with self._lock:
             self._editing = False
             self._result = {"state": "discarded"}
+
+    def _handoff_similar(self) -> None:
+        """点「捕获相似元素」：收编辑框但**保住首样本会话**，状态交回宿主。
+
+        不走 ``_close_edit``：那是用户取消，会丢弃首样本；这里首样本要留给
+        ``startCapture(group_from=...)`` 做二样本成组。
+        """
+        dialog = self._edit_dialog
+        self._edit_dialog = None
+        if dialog is not None:
+            try:
+                dialog.dismiss()
+            except Exception:  # noqa: BLE001 - 框已关也照样交回状态
+                pass
+        with self._lock:
+            self._editing = False
+            self._result = {"state": "similar"}
 
     def _refresh_float(self) -> None:
         """等待期每进一次 poll 就刷新双腿状态（扩展 arm/判死是异步的）。"""

@@ -1234,6 +1234,12 @@ select {
   flex: none; color: var(--info); border: 1px solid var(--border);
   border-radius: 10px; padding: 0 6px; font-size: 11px; line-height: 17px;
 }
+/* 相似元素组徽标（ADR 0026 / S6.3）：与元素分组头 .elemGroupRow 刻意不同——
+ * 那是「资产收进文件夹」，这是「一条 selector 命中多个元素」。 */
+.elemGroupBadge {
+  flex: none; color: var(--info); border: 1px solid var(--info);
+  border-radius: 8px; padding: 0 5px; font-size: 11px; line-height: 16px;
+}
 .imageAssetsPanel {
   flex: 1 1 auto; min-height: 0; display: flex; align-items: flex-start;
   gap: 12px; padding: 10px 12px;

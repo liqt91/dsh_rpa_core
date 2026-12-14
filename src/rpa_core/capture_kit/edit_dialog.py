@@ -117,6 +117,8 @@ _ID_INFO = 206
 _ID_CHECK = 210
 # 按钮右边那行灰字提示（F10 是全局热键，框里不写一句就没人知道）
 _ID_HOTKEY_HINT = 211
+# 相似元素（ADR 0026 / S6）：确认框里的「捕获相似元素」入口。组态框不创建这颗按钮。
+_ID_SIMILAR = 212
 # 全局校验热键 F10。现场是「鼠标悬停在页面上把下拉菜单悬出来」，这时焦点在
 # 浏览器、编辑框被盖住，「校验元素」按钮根本点不到。所以用 watch 线程读
 # GetAsyncKeyState（与捕获 agent 同一套机制：只观察、不拦也不改输入流），
@@ -257,6 +259,9 @@ class ElementEditDialog:
         self._preview_edit = None
         self._on_save: Callable[[str, str, dict | None], str | None] | None = None
         self._on_close: Callable[[bool], None] | None = None
+        # 相似元素（S6）：回调非空且非组态才显示按钮；组态是成组结果，不让再成组
+        self._on_capture_similar: Callable[[], None] | None = None
+        self._group = False
         self._closed = False
         # 探针可观察的最近一次保存错误（界面文案以外的事实源）
         self.last_error: str | None = None
@@ -326,6 +331,8 @@ class ElementEditDialog:
         save_label: str = "保存",
         on_save: Callable[[str, str, dict | None], str | None] | None = None,
         on_close: Callable[[bool], None] | None = None,
+        on_capture_similar: Callable[[], None] | None = None,
+        group: bool = False,
     ) -> None:
         """弹出编辑框。``on_save(name, selector, edit_state)`` 返回 None = 成功关框；
         返回字符串 = 错误回显留框。``edit_state`` 是 ``{"levels": ...}`` 或
@@ -377,6 +384,8 @@ class ElementEditDialog:
         self._save_label = save_label
         self._on_save = on_save
         self._on_close = on_close
+        self._on_capture_similar = on_capture_similar
+        self._group = bool(group)
         self._closed = False
         self._thread = threading.Thread(target=self._run, name="element-edit", daemon=True)
         self._thread.start()
@@ -393,6 +402,15 @@ class ElementEditDialog:
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         except Exception:  # noqa: BLE001 - 窗已销毁也无妨
             pass
+
+    def dismiss(self) -> None:
+        """让出控制权（转「捕获相似元素」）：收框但不按用户取消处理。
+
+        ``close()`` 走 WM_CLOSE → ``on_close(False)`` → 控制器把首样本标 discarded；
+        转组捕获必须**保住首样本会话**，所以先摘掉丢弃回调再关。
+        """
+        self._on_close = None
+        self.close()
 
     # -- 窗口线程 ------------------------------------------------------------
     def _run(self) -> None:
@@ -646,6 +664,8 @@ class ElementEditDialog:
         # 简式只有一行提示位，校验结果与保存错误复用（颜色由 _result_color 决定）
         self._result_static = self._error_static
         self._check_btn = control("BUTTON", "校验元素", 0, 232, 406, 100, 30, _ID_CHECK)
+        if self._on_capture_similar is not None and not self._group:
+            control("BUTTON", "捕获相似元素", 0, 122, 406, 104, 30, _ID_SIMILAR)
         self._hotkey_hint = control(
             "STATIC", _HOTKEY_HINT_TEXT, 0, 16, 412, 200, 20, _ID_HOTKEY_HINT,
         )
@@ -719,6 +739,10 @@ class ElementEditDialog:
         self._check_btn = control(
             "BUTTON", "校验元素", 0, 452, 512 - shift, 120, 30, _ID_CHECK,
         )
+        if self._on_capture_similar is not None and not self._group:
+            control(
+                "BUTTON", "捕获相似元素", 0, 322, 512 - shift, 124, 30, _ID_SIMILAR,
+            )
         self._hotkey_hint = control(
             "STATIC", _HOTKEY_HINT_TEXT, 0, 16, 518 - shift, 420, 20, _ID_HOTKEY_HINT,
         )
@@ -1296,6 +1320,9 @@ class ElementEditDialog:
             if cid == _ID_CHECK and notif == 0:
                 self._start_check(hwnd)
                 return 0
+            if cid == _ID_SIMILAR and notif == 0:
+                self._on_similar()
+                return 0
             if self._nodes:
                 self._on_desktop_control(hwnd, cid, notif)
             else:
@@ -1568,6 +1595,16 @@ class ElementEditDialog:
             self._ensure_shot_view(hwnd, result.shot)
 
     # -- 保存 / 关闭 ------------------------------------------------------------
+    def _on_similar(self) -> None:
+        """「捕获相似元素」：交回控制器起第二样本；起不来由后端浮窗说，别污染编辑框。"""
+        callback = self._on_capture_similar
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _try_save(self) -> None:
         import win32gui
 

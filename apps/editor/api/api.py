@@ -82,6 +82,10 @@ from rpa_core.capture.screen_shot import (  # noqa: E402
     element_shot_payload,
     store_element_shot,
 )
+from rpa_core.capture_kit.group_selector import (  # noqa: E402
+    group_css_from_paths as _group_css_from_paths,
+    group_document as _group_document,
+)
 from rpa_core.capture_kit import (  # noqa: E402
     CaptureController,
     CaptureFloat,
@@ -3855,7 +3859,11 @@ def _commit_from_dialog(
     error = _selector_edit_error(captured, selector)
     if error:
         return error
+    old_css = (captured.get("selector") or {}).get("css")
     _apply_selector_edit(captured, selector, edit_state)
+    error = _recheck_group_selector(captured, old_css)
+    if error:
+        return error
     res = _do_commit(entry, name)
     return None if res["ok"] else str(res["error"])
 
@@ -4674,6 +4682,9 @@ def list_elements(path: str) -> dict[str, Any]:
                     {
                         "name": f.stem,
                         "kind": doc.get("kind"),
+                        # 相似元素组（S6.3）：界面据此加组徽标，不拿 verifyCount 猜——
+                        # 单元素捕获时也会写 verifyCount，两者语义不同。
+                        "elementKind": doc.get("elementKind"),
                         "driver": locator.get("driver") if isinstance(locator, dict) else None,
                         "selector": sel.get("css") or sel.get("locator"),
                         "refCount": counts.get(f.stem, 0),
@@ -4990,18 +5001,93 @@ def _next_capture_id() -> str:
         return f"c{_capture_seq}"
 
 
+def _group_match_count(css: str) -> tuple[int, str | None]:
+    """组 selector 的实测命中数（同一条活体校验通道，不另开浏览器通道）。
+
+    ``error`` 与「命中 0 个」分开回传：校验通道坏不能伪装成「只命中 0 个」——
+    那是两种完全不同的失败，文案和后续处置都不一样。
+    """
+    from rpa_core.capture.verification import verify_element
+
+    try:
+        result = verify_element(
+            {"kind": "browser", "selector": {"css": css}}, mode="flash"
+        )
+    except Exception as exc:  # noqa: BLE001 - 通道异常也要变成明确错误码
+        return 0, f"校验通道出错：{exc}"
+    if result.error:
+        return 0, f"这个组没法实测命中：{result.error}"
+    return result.count, None
+
+
+def _compose_group_capture(
+    entry: dict[str, Any], descriptor: dict[str, Any]
+) -> dict[str, Any]:
+    """二样本 → 一条组描述符；失败返回带 ``error`` 的结果（controller 走 failed）。
+
+    ★ 影刀口径：组资产只留一条 selector，**不存样本 path**。首样本的 path 仅用于
+    成组计算，算完就丢——编辑框若还拿它做层级勾选，会把组静默改回单点选择器。
+    """
+    source_id = entry.get("groupFrom")
+    source = _CAPTURES.get(_capture_key(entry["path"], source_id)) if source_id else None
+    if source is None or not source.get("captured"):
+        return {"error": "第一个元素已经结束，重新抓一次", "code": "GROUP_SOURCE_GONE"}
+    first = source["captured"]
+    if first.get("kind") != "browser" or descriptor.get("kind") != "browser":
+        return {
+            "error": "相似元素只支持网页，请在页面里捕获两个元素",
+            "code": "GROUP_NOT_BROWSER",
+        }
+    path_a = (first.get("selector") or {}).get("path") or []
+    path_b = (descriptor.get("selector") or {}).get("path") or []
+    if not path_a or not path_b:
+        return {"error": "抓到的元素没有完整路径，没法成组", "code": "GROUP_NO_PATH"}
+    css = _group_css_from_paths(path_a, path_b)
+    if not css:
+        return {"error": "这两个不是同一类元素，没成组", "code": "GROUP_NOT_SIMILAR"}
+    count, verify_error = _group_match_count(css)
+    if verify_error:
+        return {"error": verify_error, "code": "GROUP_VERIFY_FAILED"}
+    if count < 2:
+        return {"error": f"这个组只命中 {count} 个，至少要 2 个", "code": "GROUP_TOO_SMALL"}
+    return _group_document(css, count)
+
+
+def _recheck_group_selector(
+    captured: dict[str, Any], old_css: str | None
+) -> str | None:
+    """组 css 被手改过才重测；正常保存不依赖页面还开着。返回错误文案或 None。"""
+    if captured.get("elementKind") != "group":
+        return None
+    new_css = (captured.get("selector") or {}).get("css")
+    if new_css == old_css:
+        return None
+    count, error = _group_match_count(new_css or "")
+    if error:
+        return error
+    if count < 2:
+        return f"改完只命中 {count} 个，至少要 2 个"
+    captured["verifyCount"] = count
+    return None
+
+
 def _hold_captured(entry: dict[str, Any], descriptor: dict[str, Any]) -> dict[str, Any]:
     """捕获成功**只暂存不落盘**：写哪个名字、要不要留，等用户在编辑框里确认。
 
     ``on_captured`` 的返回值会被 ``CaptureController`` 当作结果（带 ``kind`` 才算 ready），
     所以这里把归一化后的描述符原样返回。
     """
-    doc = ElementDescriptor(
-        kind=descriptor["kind"],
-        selector=descriptor["selector"],
-        verify_count=descriptor.get("verifyCount", 0),
-        metadata=descriptor.get("metadata", {}),
-    ).document()
+    if entry.get("groupFrom"):
+        doc = _compose_group_capture(entry, descriptor)
+        if doc.get("error"):
+            return doc  # controller.poll 走 failed，错误在浮窗里说，不写暂存、不入库
+    else:
+        doc = ElementDescriptor(
+            kind=descriptor["kind"],
+            selector=descriptor["selector"],
+            verify_count=descriptor.get("verifyCount", 0),
+            metadata=descriptor.get("metadata", {}),
+        ).document()
     entry["captured"] = doc
     # ★ 缩略图在**这一刻**截（M102 S1），不是入库那一刻：桌面腿的确认框马上就要
     #   盖在目标窗口上，等到 commit 再截，截到的就是自己的对话框。浏览器腿更直接
@@ -5016,6 +5102,8 @@ def _hold_captured(entry: dict[str, Any], descriptor: dict[str, Any]) -> dict[st
         "kind": doc["kind"],
         "selector": _selector_text(doc),
         "matches": doc.get("verifyCount"),
+        "elementKind": doc.get("elementKind"),
+        "groupFrom": entry.get("groupFrom"),
         "nodeId": entry.get("nodeId"),
         "ref": entry.get("name"),
         "overwrite": bool(entry.get("overwrite")),
@@ -5116,6 +5204,7 @@ def start_capture(
     name: str | None = None,
     override: str | None = None,
     image: bool = False,
+    group_from: str | None = None,
 ) -> dict[str, Any]:
     """点一下就抓：**不预填名字、不选网页/桌面、不写选择器**。
 
@@ -5133,6 +5222,17 @@ def start_capture(
     返回 ``captureId``；前端用 ``rpa.capturePoll`` 轮询。被挡住时不 spawn，浮窗里给修法。
     """
     started = time.perf_counter()
+    # 组模式：首样本必须还在会话里且是网页元素；抓第二个时只走网页腿
+    # （桌面腿若先回传，_compose_group_capture 也会 fail-closed 拒绝）。
+    if group_from:
+        source = _CAPTURES.get(_capture_key(path, group_from))
+        if source is None or not source.get("captured"):
+            return _element_error("GROUP_SOURCE_GONE", "第一个元素已经结束，重新抓一次")
+        if source["captured"].get("kind") != "browser":
+            return _element_error(
+                "GROUP_NOT_BROWSER", "相似元素只支持网页，请先捕获一个网页元素"
+            )
+        override = "browser"
     capture_id = _next_capture_id()
     window = _new_float()
     if window is not None:
@@ -5164,6 +5264,7 @@ def start_capture(
         "preview": None,
         "notified": False,
         "startedAt": time.time(),
+        "groupFrom": group_from,
     }
     entry["suggestName"] = entry["name"] or _suggest_name(path)
     key = _capture_key(path, capture_id)
@@ -5259,6 +5360,9 @@ def capture_poll(path: str, capture_id: str) -> dict[str, Any]:
     }
     if state["state"] == "ready":
         payload["preview"] = entry.get("preview")
+    elif state["state"] == "similar":
+        # 用户点了「捕获相似元素」：首样本仍在会话里，前端据此起 group_from 二次捕获。
+        payload["groupFrom"] = capture_id
     elif state["state"] == "committed":
         # win32 确认框已完成入库：带上最终名字，会话读后即焚（同 cancel 语义）。
         payload["name"] = state.get("name")
@@ -5403,7 +5507,11 @@ def commit_element(
         error = _selector_edit_error(captured, selector)
         if error:
             return _element_error("BAD_SELECTOR", error)
+        old_css = (captured.get("selector") or {}).get("css")
         _apply_selector_edit(captured, selector, edit_state)
+        error = _recheck_group_selector(captured, old_css)
+        if error:
+            return _element_error("GROUP_INVALID", error)
     res = _do_commit(entry, name)
     if not res["ok"]:
         return res

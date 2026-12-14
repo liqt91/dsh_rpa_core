@@ -71,3 +71,19 @@ def group_css_from_paths(
         parts.append(str(tag_a or "*"))
     css = " > ".join(part for part in parts if part)
     return css or None
+
+
+def group_document(css: str, matched_count: int) -> dict[str, Any]:
+    """成组描述符骨架（ADR 0026 / S6，影刀口径）。
+
+    只留**一条组 selector**，不存两个样本的 path、也不留样本候选——
+    样本是捕获原料，不是资产。命中数由调用方**实测**后传入，本函数不碰 DOM；
+    ``matched_count < 2`` 的拦截在调用方（要带错误码回前端），这里不做静默兜底。
+    """
+    return {
+        "kind": "browser",
+        "elementKind": "group",
+        "selector": {"css": css, "candidates": []},
+        "verifyCount": int(matched_count),
+        "metadata": {"captureSamples": 2},
+    }

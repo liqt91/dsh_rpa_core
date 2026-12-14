@@ -1203,6 +1203,45 @@ await checkAsync('F10 第三条路：PPX 窗口有焦点时窗口键盘也触发
   state.awaitResolvers.length = 0
 })
 
+// ---------- ADR 0026 / S6.3：相似元素组徽标 ----------
+check('契约层：listElements 回 elementKind，徽标有样式与文案', () => {
+  const apiPy = fs.readFileSync(path.join(ROOT, 'apps/editor/api/api.py'), 'utf8')
+  // ★ 只查 listElements 函数体：capturePoll 的 preview 也有同名字段，整文件 includes
+  // 会在「列表忘回、只有 preview 有」时假绿（S6.3 负向验证抓到的真坑）。
+  const at = apiPy.indexOf('def list_elements(')
+  const end = apiPy.indexOf('@api_method("rpa.elementShot")', at)
+  assert(at > 0 && end > at, 'api.py 定位不到 listElements')
+  assert(apiPy.slice(at, end).includes('"elementKind": doc.get("elementKind")'),
+    'listElements 不回 elementKind')
+  assert(css.includes('.elemGroupBadge {'), 'style.css 缺组徽标样式')
+  for (const needle of ["groupBadge: '相似组'", "groupHint: '相似元素组 · 命中 {count} 个'"]) {
+    assert(mainSrc.includes(needle), `main.js 缺 ${needle}`)
+  }
+  // 面板仍是「只有捕获元素一个按钮」——入口在编辑框，不在元素库面板。
+  const panel = html.slice(html.indexOf('data-panel="elements"'), html.indexOf('data-panel="images"'))
+  assert(!panel.includes('elemCaptureSimilar'), '元素库面板多了一个捕获按钮（入口应在编辑框）')
+})
+
+check('行为层：组资产显示徽标与命中数，单元素没有', () => {
+  const { api } = makeContext()
+  api.setState([], [
+    { name: 'titles', kind: 'browser', elementKind: 'group', verifyCount: 6,
+      selector: 'div.result > span', refCount: 1 },
+    { name: 'keyword', kind: 'browser', elementKind: 'element', verifyCount: 1,
+      selector: '#kw', refCount: 1 },
+  ])
+  const rows = walk(nodeById('elemBody')).filter(
+    (n) => hasClass(n, 'elemRow') && hasClass(n, 'asset'))
+  const groupRow = rows.find((r) => r.dataset.elemName === 'titles')
+  const singleRow = rows.find((r) => r.dataset.elemName === 'keyword')
+  assert(groupRow && singleRow, '两条资产行没渲染出来')
+  const badge = walk(groupRow).find((n) => hasClass(n, 'elemGroupBadge'))
+  assert(badge, '相似组没有徽标')
+  assert(badge.textContent === '相似组', `徽标文案不对：${badge.textContent}`)
+  assert(String(badge.title).includes('6'), '徽标没带实测命中数')
+  assert(!walk(singleRow).some((n) => hasClass(n, 'elemGroupBadge')), '单元素也挂了组徽标')
+})
+
 for (const result of results) {
   console.log(`${result.ok ? 'PASS' : 'FAIL'} ${result.name}${result.ok ? '' : ` — ${result.detail}`}`)
 }

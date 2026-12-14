@@ -130,6 +130,7 @@ const el = {
   dialogPreviewField: document.querySelector('#elemDialogPreviewField'),
   dialogPreview: document.querySelector('#elemDialogPreview'),
   dialogRecapture: document.querySelector('#elemDialogRecapture'),
+  dialogSimilar: document.querySelector('#elemDialogSimilar'),
   dialogValidate: document.querySelector('#elemDialogValidate'),
   hotkeyHint: document.querySelector('#elemHotkeyHint'),
   // 校验：提示条 + 命中截图（与 win32 编辑框同一套语义）
@@ -3436,6 +3437,9 @@ function renderCompile(result) {
 // 动态内容一律用 {name} / {step} / {reason} 占位，避免把拼接藏进源码绕过判据。
 const ELEM_TEXT = {
   capture: '捕获元素',
+  captureSimilar: '捕获相似元素',
+  groupBadge: '相似组',
+  groupHint: '相似元素组 · 命中 {count} 个',
   missingHead: '待补元素',
   fill: '补一下',
   none: '这个流程还没有元素',
@@ -3553,6 +3557,7 @@ let dialogSave = null
 let dialogDiscard = null
 let dialogSaveContinue = null // 保存后不关框，直接起下一次捕获
 let dialogRecapture = null
+let dialogSimilar = null
 let dialogLevels = null // 网页层级编辑的工作副本（勾选/属性改动只动它）
 let dialogNodes = null // 桌面层级/属性编辑的工作副本
 let dialogEditorKind = null // 'web' | 'desktop' | null
@@ -3623,6 +3628,11 @@ function bindElementTools() {
     closeElemDialog()
     if (run) await run()
   })
+  el.dialogSimilar?.addEventListener('click', async () => {
+    const run = dialogSimilar
+    closeElemDialog()
+    if (run) await run()
+  })
   el.dialogCancel?.addEventListener('click', () => cancelElemDialog())
   el.dialogClose?.addEventListener('click', () => cancelElemDialog())
   el.dialogName?.addEventListener('keydown', (event) => {
@@ -3636,7 +3646,7 @@ function bindElementTools() {
 
 /* ---- 捕获：一个按钮 → 浮窗负责全部提示 → 抓完弹编辑框 -------------------- */
 
-async function startCapture(name, image = false) {
+async function startCapture(name, image = false, groupFrom = null) {
   if (!currentPath) return
   let res
   try {
@@ -3644,13 +3654,17 @@ async function startCapture(name, image = false) {
       path: currentPath,
       name: name || null,
       image,
+      group_from: groupFrom || null,
     })
   } catch (error) {
     // 起捕获失败的原因已经写在桌面浮窗里（后端 _show_blocked），这里不再显示提示。
     return
   }
   if (!res.ok) return // 被挡住 / 起不来：同样只在浮窗里说
-  captureSession = { id: res.captureId, name: res.name || null, nodeId: res.nodeId || null }
+  captureSession = {
+    id: res.captureId, name: res.name || null, nodeId: res.nodeId || null,
+    groupFrom: groupFrom || null,
+  }
   capturePhase = 'pending'
   pollCapture()
 }
@@ -3699,6 +3713,14 @@ async function pollCapture() {
       return
     }
     capturePhase = res.state === 'editing' ? 'editing' : 'pending'
+    if (res.state === 'similar') {
+      // 编辑框里的「捕获相似元素」：首样本还在会话里，起第二样本做二样本成组。
+      const groupFrom = session.id
+      await restoreApp()
+      endCapture()
+      await startCapture(null, false, groupFrom)
+      return
+    }
     if (res.state === 'ready') {
       // 非 Windows 兜底：确认框开在页面里（win32 上确认框由 capture_kit 开在桌面，
       // 状态机会走 editing → committed/discarded，这条路不会到）。
@@ -4262,6 +4284,7 @@ function showElemDialog(options) {
   dialogDiscard = options.discard || null
   dialogSaveContinue = options.saveContinue || null
   dialogRecapture = options.recapture || null
+  dialogSimilar = options.similar || null
   dialogCaptureId = options.captureId || null
   if (!el.dialog) return
   el.dialog.hidden = false
@@ -4287,6 +4310,7 @@ function showElemDialog(options) {
   if (el.dialogSave) el.dialogSave.disabled = !dialogSave
   if (el.dialogValidate) el.dialogValidate.disabled = options.mode === 'detail'
   if (el.dialogRecapture) el.dialogRecapture.disabled = !dialogRecapture
+  if (el.dialogSimilar) el.dialogSimilar.disabled = !dialogSimilar
   if (el.dialogSaveContinue) el.dialogSaveContinue.disabled = !dialogSaveContinue
   renderElemEditor(options.model)
   setDialogNote(options.note || '', Boolean(options.error))
@@ -4303,6 +4327,7 @@ function closeElemDialog() {
   dialogDiscard = null
   dialogSaveContinue = null
   dialogRecapture = null
+  dialogSimilar = null
   dialogLevels = null
   dialogNodes = null
   dialogEditorKind = null
@@ -4384,6 +4409,8 @@ async function openCaptureDialog(captureId, preview) {
     }),
     discard: () => ppx.call('rpa.discardCapture', { path: currentPath, capture_id: captureId }),
     recapture: () => recaptureFromDialog(),
+    // 组态没有「再成组」：组 selector 已经是一条最小路径，不能再从样本 path 重组。
+    similar: preview.elementKind === 'group' ? null : () => startCapture(null, false, captureId),
     saveContinue: () => startCapture(null),
   })
 }
@@ -4578,6 +4605,13 @@ function assetRow(e) {
   thumb.addEventListener('dragstart', (event) => beginElemDrag(event, e.name, row))
   row.append(thumb)
   row.append(mk('span', 'elemName', e.name))
+  // 相似组徽标（ADR 0026 / S6.3）：与「元素分组」是两回事——这里是一个资产命中多个
+  // 网页元素，不是元素被收进文件夹。命中数只在 tooltip，不占已经很挤的行宽。
+  if (e.elementKind === 'group') {
+    const badge = mk('span', 'elemGroupBadge', elemText('groupBadge'))
+    badge.title = elemText('groupHint', { count: Number(e.verifyCount) || 0 })
+    row.append(badge)
+  }
   const bits = []
   if (broken) bits.push(elemText('brokenMeta'))
   if (kindLabel(e.kind)) bits.push(kindLabel(e.kind))
