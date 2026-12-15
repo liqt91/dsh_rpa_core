@@ -21,7 +21,7 @@ inputs/outputs 全量定义）、影刀官方帮助中心《循环相似元素(w
 | 影刀机制 | 实证 |
 |---|---|
 | 相似元素组 = **一条 selector**，不是 N 个独立元素资产 | `get_all_elements` / `foreach_element` 的 `selector` 参数类型 `WebElement`，`editor: uitarget, onlySelector:true, selectorType:simple`；定位方式可选"默认（捕获元素）/ CSS选择器 / XPath选择器" |
-| 捕获是**二样本成组**：抓第 1 个 → "捕获相似元素" → 抓第 2 个 → 系统用合并算法产出一条组 selector | 官方 FAQ《如何捕获相似元素组》；逆向报告 `SelectorNode.Merge/SameAs` / `SelectorBridgeSimilarTransformByElementIdsRequest` / `Tools.Spy.SelectorBuilder.BuildSimilarSelectorV2`；JS 侧 `makePathMinimal`（命中集恰等于目标集的最小路径，用于 `buildSimilar`） |
+| 捕获是**二样本成组**：抓第 1 个 → "捕获相似元素" → 抓第 2 个 → 系统用合并算法产出一条组 selector | 官方 FAQ《如何捕获相似元素组》；逆向报告 `SelectorNode.Merge/SameAs` / `SelectorBridgeSimilarTransformByElementIdsRequest` / `Tools.Spy.SelectorBuilder.BuildSimilarSelectorV2`；JS 侧 `makePathMinimal`（真实查询贪心收缩：命中数严格减少且保留全部样本，**不是**要求命中集恰等于样本集） |
 | 运行期把组 selector 展开成 **WebElement 对象列表**，不是文本、不是 selector 字符串 | `get_all_elements` outputs: `element_list : list<xbot._web.element.WebElement>` + `element_count`；`foreach_element` outputs: `loop_item : WebElement` + `loop_index : int` |
 | 循环项可**直接作为点击等操作的目标** | 官方《循环相似元素(web)》："获取元素对象：对象本身，可执行点击、悬停等操作"；`operation` 选项 element/text/value/href/html/attr |
 | 循环输出可按位置切片 | `foreach_element` 高级参数 `loop_start_index`（默认 0）、`loop_end_index`（默认 -1） |
@@ -93,16 +93,25 @@ ElementValue = {
 
 ### 1.3 捕获交互：二样本成组
 
-影刀产 `buildSimilarSelectorV2`；我们用 ADR-0023 已有的 `content.js` 纯函数区（`pathEntryFor` /
-候选生成）加 `groupSelectorFromTwo(aPath, bPath)`：
+影刀产 `buildSimilarSelectorV2`；我们由 `extension/content.js` 纯函数区 `groupBuildSimilar`
+（S8，2026-12-15 对齐影刀 6.4.14 网页 V2 实际代码路径）实现：
 
-1. 取两条祖先链最长公共前缀，公共级类名取交集、剔状态类/哈希（复用 ADR-0023 过滤规则）；
-2. 差异级剥 `:nth-of-type`（它就是"第几个"，不属于组模式）；
-3. 合成一条 css，实测 `matchedCount`，**< 2 不成组**（单点不配占一个组资产）；
-4. 另外支持用户直接给 CSS / XPath 串（影刀三种定位方式全有；XPath 走 ADR-0023 已落地的 `kind="xpath"` 分派）。
+1. **样本校验与 `<a>` 修正**：要求同 tag；不同时把其中的 `<a>` 替换为父节点，去重后数量
+   不变且 tag 一致才继续，否则拒绝（「指定元素与当前元素不属于同类型」）；
+2. **公共祖先**：祖先链跨 shadow host，取最深公共元素；公共祖先就是唯一样本 ⇒ 拒绝；
+3. **从叶到根真实查询贪心收缩**：在真实 DOM 上执行 `selectBySelector`（CSS/XPath/shadow），
+   接受条件是 `isValidPath`：**命中数严格减少且命中集仍覆盖全部样本**（不要求恰好等于样本集）；
+4. **属性规则**：`class` 逐个累加（过滤状态类/哈希后缀）；普通属性先试 `=值`、失败降级为
+   `[attr]` 存在；`useText=false` 排除 `innerText/title/href/aria-label`；文本/链接算子不参与；
+5. **删除冗余节点**：非叶、非语义标签（保护 `table/form/button/tr/td/ul/li/img/a/textarea/select/input`）、
+   未挂已选属性的节点逐个删；命中元素引用与顺序完全不变才永久删；
+6. **shadow 分段**：`shadow:` + `::shadow` 段（与 runtime `domOp` / verify 同款前缀协议）；
+7. **输出与实测**：产出 css 回查覆盖两样本且 ≥2；能力层复核命中数、写 `verifyCount` 与
+   `metadata.diagnostics`（算法、命中数、采取约束、删除节点）；只留一条组 selector，不存样本 path。
 
-交互：捕获第 1 个 → "捕获相似元素" → 捕获第 2 个 → 预览闪烁 N 个命中 → 命名入库。
-新开 capture intent，不塞进单元素 `commit_element` 那条链路。
+条件不具备时（扩展未带回组结果、页面已刷新）能力层退回 `group_selector.py::group_css_from_paths`
+的路径级静态前缀合并（仅保留路径的降级路径，不是主算法）。公共祖先为样本本身/深度结构不同
+且跨 shadow 等无法可靠收缩的情形 fail-closed 返回 `GROUP_NOT_SIMILAR`，不静默退化。
 
 ### 1.4 命令面：两条指令 + 循环项直喂
 
@@ -149,7 +158,7 @@ ElementValue = {
 | 切片 | 内容 | 状态 |
 |---|---|---|
 | S1 值模型 | `model/element_value.py`：`ElementValue` 校验（键集封闭 / index 越界 fail-closed）+ `expand_element_inputs` 唯一展开点 | **已落地**（`tests/unit/test_element_value.py` 26 条 + 三刀负向） |
-| S2 组资产 | `ElementDescriptor.elementKind: group` + 组语义校验（browser-only / `verifyCount ≥ 2`）+ 二样本成组纯函数 `capture_kit/group_selector.py` | **模型与纯函数已落地**；★ **捕获交互未接线**（见 §N1） |
+| S2 组资产 | `ElementDescriptor.elementKind: group` + 组语义校验（browser-only / `verifyCount ≥ 1`，2026-12-15 对标影刀修订，见 ADR 0027 §C）+ 二样本成组纯函数 `capture_kit/group_selector.py` | **模型与纯函数已落地**；★ **捕获交互未接线**（见 §N1） |
 | S3 命令面 | `browser.getElements`（三份 manifest + 用例表 5 变体 + 执行器）+ `ForEachElementNode`（模型/编译/运行/面板） | **已落地**（矩阵 + 契约 + 单元，含 fail-closed 负向） |
 | S4 元素对象直喂 | `click`/`getText` 的 `element` 参数（`selector` 的替代入口）+ 扩展 `matchIndex` 取值 + 跳过唯一化 | **已落地**（编排器层契约 + JS 判据 + 矩阵 269 变体） |
 | S5 编辑器 | 循环相似元素节点（模板/面板/卡片/容器/改名）+ 指令中文名 + 门禁 | **节点已落地**；★ **元素库组展示未做**（见 §N1） |
@@ -182,7 +191,7 @@ ElementValue = {
 
 - **代价**：值模型 + 组资产 + 两条指令 + 循环节点 + 编辑器，跨 5 片；比上一版草案更聚焦（不建样本资产双轨）。
 - **不做桌面**：`win32.element.get_all_elements` 影刀也有，但桌面 elementId/locator 语义不同，另立 ADR。
-- **不做 iframe 跨文档 / shadow 沿用 ADR-0023 边界**；本轮组 selector 只查主文档（除非 ADR-0023 的 `::shadow` 分段已覆盖）。
+- **不做 iframe 跨文档**；shadow DOM 已在 S8 用 `::shadow` 分段覆盖（同文档 shadow root 内样本）。
 - **不做组级活体批量校验**（C4，依赖会话保活）；只做捕获时实测命中数。
 - **不做自动重取**：刷新场景由用户用 `forRange + getElements` 显式搭（影刀同款）。
 
@@ -215,3 +224,23 @@ ElementValue = {
    `loop.index` 是循环内位置（0 基），不是原列表下标。
 
 每片 `FULL GATE PASSED` + 注入→精确红→md5 还原。真机浏览器场景未占机实测，待确认。
+
+## N4. S8：成组算法对齐影刀网页 V2（2026-12-15）
+
+任务单：`.harness/tasks/ADR-0026-S8-yingdao-group-algorithm.md`（旁支，`done`）。
+
+- **算法迁到扩展侧真实查询**：`extension/content.js::groupBuildSimilar` 按
+  `影刀相似元素实现报告.md` §3 实现样本校验（含 `<a>` 父节点修正）、跨 shadow 公共祖先、
+  从叶到根真实查询驱动贪心收缩（`isValidPath`：严格减少且覆盖全部样本）、class 逐个累加、
+  属性 `=值→存在` 降级、`useText=false` 排除文本/标题/href/aria-label、受保护语义标签的
+  冗余节点删除（结果引用与顺序不变才删）、shadow `::shadow` 分段。
+- **旧静态算法降级为兜底**：`group_selector.py::group_css_from_paths` 仅在扩展没带回组结果
+  （或页面刷新丢引用）时使用；其文档已更正 `makePathMinimal` 口径（不再说「恰等于目标集」）。
+- **协议扩展**：`capture_arm` 可携带首样本定位 `group`（同页用 content 缓存引用，刷新按
+  `fullPath` 找回首样本）；`rpa-capture-arm` 广播与 `rpa-capture-state` 查态同步携带；
+  EXT_BUILD 0.15.0 → 0.16.0（background/content/manifest 三方同步）。
+- **捕获期诊断**：组描述符 `verifyCount` 为真实命中数，`metadata.diagnostics` 记录算法、
+  命中数、采取的约束、删除的节点、shadow 标记；`group_document` 保持两参旧形状，仅在
+  调用方有诊断时写入。
+- **门禁**：新增 `scripts/check_similar_group_algorithm.mjs`（轻量 DOM 真跑 8 类用例 + 接线），
+  `check_capture_broadcast.mjs` 增 group 下发/撤防清理断言；负向注入均先确认精确红再逐字节还原。

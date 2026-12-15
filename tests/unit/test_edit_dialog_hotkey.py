@@ -84,7 +84,10 @@ def test_watch_posts_only_on_rising_edge(monkeypatch):
     # 首帧读一次当基线，之后每圈读一次：False → True(按) → True(按住) → True(按住)
     # → False(松) → True(再按) → True(按住)
     states = iter([False, True, True, True, False, True, True])
-    monkeypatch.setattr(dlg, "_f10_down", lambda: next(states))
+    monkeypatch.setattr(
+        dlg, "_key_down",
+        lambda vk: next(states) if vk == edition._VK_F10 else False,
+    )
 
     dlg._watch_hotkey(11, _Stop(6))
 
@@ -95,7 +98,7 @@ def test_watch_posts_only_on_rising_edge(monkeypatch):
 
 def test_destroy_stops_watch_thread(monkeypatch):
     dlg = _dialog()
-    monkeypatch.setattr(dlg, "_f10_down", lambda: False)
+    monkeypatch.setattr(dlg, "_key_down", lambda vk: False)
     dlg._start_hotkey_watch(1)
     stop = dlg._hotkey_stop
     assert stop is not None and not stop.is_set()

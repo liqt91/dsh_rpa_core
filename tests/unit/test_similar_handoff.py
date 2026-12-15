@@ -96,3 +96,11 @@ def test_group_edit_model_falls_back_to_plain_selector():
     assert "levels" not in model
     assert model["selector"] == "html > body > div"
     assert "命中 6 个" in model["info"]
+
+
+def test_group_edit_model_marks_group_and_info():
+    """组编辑模型显式带 group 标记（弹框据此选组专用布局），信息文案注明 ≥2。"""
+    model = build_edit_model(group_document("html > body > div", 6), name="g", matches=6)
+    assert model.get("group") is True
+    assert "相似元素组" in model["info"]
+    assert "至少命中 2 个" in model["info"]

@@ -15,10 +15,11 @@
         "id": "open",
         "command": "browser.navigate",
         "with": {
-          "action": "goto",
-          "url": "https://www.baidu.com",
           "browserType": "msedge",
-          "timeoutMs": 20000
+          "url": "https://www.baidu.com",
+          "action": "goto",
+          "timeoutMs": 20000,
+          "onTimeout": "error"
         },
         "output_aliases": {
           "sessionId": "webpage"
@@ -29,9 +30,10 @@
         "id": "fill",
         "command": "browser.input",
         "with": {
+          "sessionId": "{{webpage}}",
           "text": "{{inputs.query}}",
-          "pressEnter": true,
-          "sessionId": "{{webpage}}"
+          "mode": "fill",
+          "pressEnter": true
         },
         "elementRefs": {
           "selector": "baidu_kw"
@@ -42,9 +44,9 @@
         "id": "wait",
         "command": "browser.waitFor",
         "with": {
+          "sessionId": "{{webpage}}",
           "state": "visible",
-          "timeoutMs": 15000,
-          "sessionId": "{{webpage}}"
+          "timeoutMs": 15000
         },
         "elementRefs": {
           "selector": "baidu_results"

@@ -306,7 +306,8 @@ class FakeEditDialog:
 
     def show(self, *, title, name, selector="", meta="", info="", levels=None,
              nodes=None, descriptor=None, save_label="保存", on_save=None, on_close=None,
-             on_capture_similar=None, group=False):
+             on_capture_similar=None, on_recapture=None, on_save_continue=None,
+             group=False, note=""):
         self.shown = {
             "title": title, "name": name, "selector": selector,
             "meta": meta, "info": info, "levels": levels,
@@ -316,6 +317,8 @@ class FakeEditDialog:
         self._on_save = on_save
         self._on_close = on_close
         self._on_capture_similar = on_capture_similar
+        self._on_recapture = on_recapture
+        self._on_save_continue = on_save_continue
 
     def close(self) -> None:
         self.closed = True

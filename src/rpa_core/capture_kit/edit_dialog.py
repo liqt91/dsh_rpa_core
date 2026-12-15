@@ -28,11 +28,17 @@ import ctypes
 import json
 import sys
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
 from . import _win32, desktop_editing, selector_tree
-from .edit_check import EditCheckResult, check_draft, check_structure
+from .edit_check import (
+    EditCheckResult,
+    check_draft,
+    check_structure,
+    wait_flash_done,
+)
 from .shot_view import ShotView
 from .toast import CheckToast
 
@@ -43,9 +49,11 @@ _WM_APP_FOCUS = 0x8000 + 2
 _WM_APP_CHECK = 0x8000 + 3
 # 热键线程读到 F10 上升沿 → 窗口线程起校验（同样只当信号）
 _WM_APP_HOTKEY = 0x8000 + 4
+# 热键线程读到 F2/F4/F6/F7 上升沿 → wparam 带虚拟键码（同上，只当信号）
+_WM_APP_SHORTCUT = 0x8000 + 5
 
-# 简式形态客户区
-_SIMPLE_W = 560
+# 简式形态客户区（与层级形态同宽：捕获确认/相似组/详情共用同一套编辑窗口与动作栏）
+_SIMPLE_W = 780
 _SIMPLE_H = 452
 # 层级形态客户区（左层级 + 右属性 + 信息行 + 截图预览）
 _TREE_W = 780
@@ -57,6 +65,10 @@ _TREE_H = 850
 _DESKTOP_W = 940
 _DESKTOP_BASE_H = 614
 _DESKTOP_H = 912
+# 相似元素组形态客户区：与单元素编辑窗口**同一套外壳**（同宽、同高、同动作栏、
+# 同快捷键、同校验/截图区）。影刀捕获元素与捕获相似元素复用同一个 SelectorEditorView。
+_GROUP_W = _TREE_W
+_GROUP_BASE_H = _TREE_BASE_H
 
 # 截图预览区（底部一大块）：等比缩放，留白处给提示语。
 # ★ 高度不是常量：小屏（1366×768）上按 280 硬排会把「保存/取消」顶到屏幕外，
@@ -117,16 +129,32 @@ _ID_INFO = 206
 _ID_CHECK = 210
 # 按钮右边那行灰字提示（F10 是全局热键，框里不写一句就没人知道）
 _ID_HOTKEY_HINT = 211
-# 相似元素（ADR 0026 / S6）：确认框里的「捕获相似元素」入口。组态框不创建这颗按钮。
+# 相似元素（ADR 0026 / S6）：确认框里的「捕获相似元素(F6)」入口（组态显示但禁用）。
 _ID_SIMILAR = 212
+# 「重新捕获(F4)」与「保存并继续(F2)」：影刀编辑窗口的标准动作（报告 §3/§7）。
+_ID_RECAPTURE = 213
+_ID_SAVE_CONTINUE = 214
 # 全局校验热键 F10。现场是「鼠标悬停在页面上把下拉菜单悬出来」，这时焦点在
 # 浏览器、编辑框被盖住，「校验元素」按钮根本点不到。所以用 watch 线程读
 # GetAsyncKeyState（与捕获 agent 同一套机制：只观察、不拦也不改输入流），
 # 上升沿 PostMessage 回窗口线程 —— 校验本身仍只在窗口线程里起。
 _VK_F10 = 0x79
+_VK_F2 = 0x71
+_VK_F4 = 0x73
+_VK_F6 = 0x75
+_VK_F7 = 0x76
 _HOTKEY_POLL_S = 0.04
+# F10 沿用独立消息（既有测试/路径都认它）；F2/F4/F6/F7 走同一条上升沿通道，
+# 由 wparam 带虚拟键码，窗口线程按动作分派（影刀：最小化/忙碌时忽略快捷键）。
+_HOTKEY_KEYS = (
+    (_VK_F10, _WM_APP_HOTKEY),
+    (_VK_F2, _WM_APP_SHORTCUT),
+    (_VK_F4, _WM_APP_SHORTCUT),
+    (_VK_F6, _WM_APP_SHORTCUT),
+    (_VK_F7, _WM_APP_SHORTCUT),
+)
 # 提示文案放在按钮右边：不写一句，用户不会知道有全局热键这回事
-_HOTKEY_HINT_TEXT = "悬停到页面上按 F10 也能校验"
+_HOTKEY_HINT_TEXT = "悬停页面按 F10 也能校验"
 # 动态控件 id 起点（网页层级勾选 / 属性行）
 _ID_LEVEL_BASE = 1000
 # 层级行左端的小复选框（与行文字分开：点文字只看属性，点方框才切勾选）
@@ -156,6 +184,12 @@ _SCROLL_THROTTLE = 0.025
 
 _MATCH_MODES = ("精确", "包含")
 _DESKTOP_MODES = ("精确", "包含", "正则")
+# 通用属性（组代表路径里非 id/class/nth 的谓词）：compose 认 "=" / "*=" / "exists"
+_ATTR_OPS = ("=", "*=", "存在")
+_ATTR_OP_FROM_LABEL = {"=": "=", "*=": "*=", "存在": "exists"}
+_ATTR_LABEL_FROM_OP = {
+    "=": "=", "*=": "*=", "*": "*=", "包含": "*=", "exists": "存在", "存在": "存在",
+}
 # 标题栏 + 边框 + 任务栏留出来的余量（估大一点，宁可窄不可挤出屏幕）
 _WINDOW_CHROME = 96
 
@@ -216,6 +250,23 @@ def _content_shift(count: int, desktop: bool) -> int:
     return (rows - _visible_rows(count, desktop)) * 32
 
 
+def _layout_mode(levels: list[Any], nodes: list[Any], group: bool) -> str:
+    """编辑框形态判定（唯一权威）：desktop / tree / group / simple。
+
+    有 ``levels`` 就走层级树——相似元素组带合并代表路径（ADR 0027 §B）后也走
+    这里，与单元素**共用同一套**「层级 + 属性」编辑面（影刀 SelectorEditorView）。
+    只有拿不到 path 的旧组资产 / 跨 shadow 组才退回 ``group`` 简面（一条可编辑
+    css + 固定「相似元素组」节点），不再让组整体绕开层级树。
+    """
+    if nodes:
+        return "desktop"
+    if levels:
+        return "tree"
+    if group:
+        return "group"
+    return "simple"
+
+
 def _base_height_for(count: int, desktop: bool) -> int:
     """按实际层数算出的客户区固定高度（不含截图区）。"""
     base = _DESKTOP_BASE_H if desktop else _TREE_BASE_H
@@ -261,6 +312,10 @@ class ElementEditDialog:
         self._on_close: Callable[[bool], None] | None = None
         # 相似元素（S6）：回调非空且非组态才显示按钮；组态是成组结果，不让再成组
         self._on_capture_similar: Callable[[], None] | None = None
+        # 重新捕获(F4)：交回捕获上下文（当前编辑值由 edited_snapshot 带走）
+        self._on_recapture: Callable[[], None] | None = None
+        # 保存并继续(F2)：影刀 isContinue=true；详情编辑（isEdit）不传
+        self._on_save_continue: Callable[[str, str, dict | None], str | None] | None = None
         self._group = False
         self._closed = False
         # 探针可观察的最近一次保存错误（界面文案以外的事实源）
@@ -332,7 +387,10 @@ class ElementEditDialog:
         on_save: Callable[[str, str, dict | None], str | None] | None = None,
         on_close: Callable[[bool], None] | None = None,
         on_capture_similar: Callable[[], None] | None = None,
+        on_recapture: Callable[[], None] | None = None,
+        on_save_continue: Callable[[str, str, dict | None], str | None] | None = None,
         group: bool = False,
+        note: str = "",
     ) -> None:
         """弹出编辑框。``on_save(name, selector, edit_state)`` 返回 None = 成功关框；
         返回字符串 = 错误回显留框。``edit_state`` 是 ``{"levels": ...}`` 或
@@ -340,9 +398,11 @@ class ElementEditDialog:
         ``levels`` 给出时走网页层级形态（selector 参数忽略，以重组预览为准）；
         ``nodes`` 给出时走桌面层级/属性形态（同样以重组预览为准，保存回写完整
         selector 字典）；否则走简式形态（selector 是可编辑文本）。
+        ``note`` 是初始结果条文案（相似成组失败重开首样本框时回显原因）。
         """
         if not self.available:
             return
+        self._initial_note = note
         self._title = title
         self._name = name
         self._selector = selector
@@ -385,6 +445,8 @@ class ElementEditDialog:
         self._on_save = on_save
         self._on_close = on_close
         self._on_capture_similar = on_capture_similar
+        self._on_recapture = on_recapture
+        self._on_save_continue = on_save_continue
         self._group = bool(group)
         self._closed = False
         self._thread = threading.Thread(target=self._run, name="element-edit", daemon=True)
@@ -417,16 +479,22 @@ class ElementEditDialog:
         import win32con
         import win32gui
 
-        desktop_mode = bool(self._nodes)
-        tree_mode = bool(self._levels) and not desktop_mode
-        client_w = _DESKTOP_W if desktop_mode else (_TREE_W if tree_mode else _SIMPLE_W)
+        mode = _layout_mode(self._levels, self._nodes, self._group)
+        desktop_mode = mode == "desktop"
+        tree_mode = mode == "tree"
+        group_mode = mode == "group"
+        client_w = (
+            _DESKTOP_W if desktop_mode
+            else (_GROUP_W if group_mode else (_TREE_W if tree_mode else _SIMPLE_W))
+        )
         # A 档：窗口按**实际层数**收缩（4 层不再为不存在的 6 层留白）；截图区默认
         # 折叠，等校验真拿到截图才展开。展开走 _ensure_shot_view，不改校验逻辑。
         count = len(self._nodes) if desktop_mode else len(self._levels)
         layered = desktop_mode or tree_mode
         self._shift = _content_shift(count, desktop_mode) if layered else 0
         base_h = (
-            _base_height_for(count, desktop_mode) if layered else _SIMPLE_H
+            _base_height_for(count, desktop_mode) if layered
+            else (_GROUP_BASE_H if group_mode else _SIMPLE_H)
         )
         if desktop_mode:
             self._shot_y = base_h
@@ -436,6 +504,11 @@ class ElementEditDialog:
             self._shot_y = base_h
             self._shot_x = _SHOT_MARGIN
             self._shot_w = _TREE_W - 2 * _SHOT_MARGIN
+        elif group_mode:
+            # 组与层级形态同款：校验真拿到图才展开预览区。
+            self._shot_y = base_h
+            self._shot_x = _SHOT_MARGIN
+            self._shot_w = _GROUP_W - 2 * _SHOT_MARGIN
         else:
             self._shot_y = base_h
             self._shot_x = self._shot_w = 0
@@ -481,10 +554,14 @@ class ElementEditDialog:
             self._build_desktop_children(hwnd)
         elif tree_mode:
             self._build_tree_children(hwnd)
+        elif group_mode:
+            self._build_group_children(hwnd)
         else:
             self._build_simple_children(hwnd)
         self._place(hwnd, client_w, client_h)
         win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+        # 初始结果条（相似成组失败回显）：窗口一开就能看到原因，不必靠浮窗一闪而过。
+        self._apply_initial_note()
         try:
             win32gui.SetForegroundWindow(hwnd)
         except Exception:  # noqa: BLE001 - 抢前台是锦上添花，绝不能把窗口线程打死
@@ -501,15 +578,18 @@ class ElementEditDialog:
         self._stop_hotkey_watch()
         self._hwnd = None
 
-    # -- F10 全局校验热键 ----------------------------------------------------
-    def _f10_down(self) -> bool:
+    # -- 全局快捷键（F10 校验 + F2/F4/F6/F7：影刀报告 §7） ----------------------
+    def _key_down(self, vk: int) -> bool:
         """只读按键状态：不改输入流，也不影响别人收键。"""
         try:
             import win32api
 
-            return bool(win32api.GetAsyncKeyState(_VK_F10) & 0x8000)
+            return bool(win32api.GetAsyncKeyState(vk) & 0x8000)
         except Exception:  # noqa: BLE001 - 读不到就当没按，绝不能把窗口线程打死
             return False
+
+    def _f10_down(self) -> bool:
+        return self._key_down(_VK_F10)
 
     def _start_hotkey_watch(self, hwnd: int) -> None:
         stop = threading.Event()
@@ -528,22 +608,23 @@ class ElementEditDialog:
             stop.set()
 
     def _watch_hotkey(self, hwnd: int, stop: threading.Event) -> None:
-        """等 F10 上升沿（按住不放只算一次），然后把活交给窗口线程。
+        """等 F10/F2/F4/F6/F7 上升沿（按住不放只算一次），把活交给窗口线程。
 
         ★ 必须是上升沿：用户悬停页面时手指多半会多按几下，按住持续的按
-        ``GetAsyncKeyState`` 会一直报按下，不判边沿就会连开好几轮校验。
+        ``GetAsyncKeyState`` 会一直报按下，不判边沿就会连开好几轮校验/重捕。
         """
-        was = self._f10_down()
+        was = {vk: self._key_down(vk) for vk, _ in _HOTKEY_KEYS}
         while not stop.wait(_HOTKEY_POLL_S):
-            down = self._f10_down()
-            if down and not was:
-                try:
-                    import win32gui
+            for vk, msg in _HOTKEY_KEYS:
+                down = self._key_down(vk)
+                if down and not was[vk]:
+                    try:
+                        import win32gui
 
-                    win32gui.PostMessage(hwnd, _WM_APP_HOTKEY, 0, 0)
-                except Exception:  # noqa: BLE001 - 框已销毁就收工
-                    return
-            was = down
+                        win32gui.PostMessage(hwnd, msg, vk, 0)
+                    except Exception:  # noqa: BLE001 - 框已销毁就收工
+                        return
+                was[vk] = down
 
     def _make_font(self) -> int:
         import win32con
@@ -630,6 +711,107 @@ class ElementEditDialog:
             0, ctypes.byref(info),
         )
 
+    # -- 共用动作栏（影刀编辑窗口底部动作，捕获元素与捕获相似元素复用同一套） ------
+    def _build_action_bar(self, hwnd, y: int) -> None:
+        """重新捕获(F4) / 捕获相似元素(F6) / 校验元素(F7) / 保存并继续(F2) / 保存 / 取消。
+
+        四种形态（层级/桌面/简式/相似组）共用这一条：影刀捕获元素与捕获相似元素
+        是同一个 ``SelectorEditorView``，按钮集合与快捷键不跟着形态漂移。回调为空
+        的按钮不创建（详情编辑没有重捕/继续捕获），组态保留「捕获相似元素」但禁用。
+        """
+        import win32con
+        import win32gui
+
+        control = lambda *a: self._control(hwnd, *a)  # noqa: E731
+        gap = 6
+        cancel_w, save_w, cont_w = 76, 76, 104
+        x = self._client_w - 16 - cancel_w
+        control("BUTTON", "取消", 0, x, y, cancel_w, 30, win32con.IDCANCEL)
+        x -= gap + save_w
+        control(
+            "BUTTON", self._save_label, win32con.BS_DEFPUSHBUTTON,
+            x, y, save_w, 30, win32con.IDOK,
+        )
+        right_edge = x
+        if self._on_save_continue is not None:
+            x -= gap + cont_w
+            control("BUTTON", "保存并继续(F2)", 0, x, y, cont_w, 30, _ID_SAVE_CONTINUE)
+            right_edge = x
+        left = 16
+        if self._on_recapture is not None:
+            recapture_w = 92
+            control("BUTTON", "重新捕获(F4)", 0, left, y, recapture_w, 30, _ID_RECAPTURE)
+            left += recapture_w + gap
+        if self._on_capture_similar is not None:
+            similar_w = 118
+            btn = control(
+                "BUTTON", "捕获相似元素(F6)", 0, left, y, similar_w, 30, _ID_SIMILAR,
+            )
+            if self._group:
+                win32gui.EnableWindow(btn, False)
+            left += similar_w + gap
+        self._check_btn = control("BUTTON", "校验元素(F7)", 0, left, y, 88, 30, _ID_CHECK)
+        left += 88 + gap
+        hint_w = max(60, right_edge - gap - left)
+        self._hotkey_hint = control(
+            "STATIC", _HOTKEY_HINT_TEXT, 0, left, y + 6, hint_w, 20, _ID_HOTKEY_HINT,
+        )
+
+    # -- 相似元素组形态（一条组 css + 命中数校验 + 截图预览；与单元素同一外壳） ----
+    def _build_group_children(self, hwnd) -> None:
+        """相似元素组：与单元素树形态**同一套窗口外壳与动作栏**。
+
+        组没有逐层 path（ADR 0026 只留一条 selector），左侧树区显示一个固定的
+        「相似元素组」节点，右侧直接编辑组定位选择器；窗口尺寸、组合预览、结果条、
+        截图区与动作栏（重新捕获 / 捕获相似元素 / 校验 / 保存并继续 / 保存 / 取消）
+        与单元素完全一致——影刀捕获元素与捕获相似元素复用同一个 SelectorEditorView。
+        """
+        import win32con
+        import win32gui
+
+        self._make_font()
+        control = lambda *a: self._control(hwnd, *a)  # noqa: E731
+        control("STATIC", "资产名称", 0, 16, 12, 74, 24, 200)
+        self._name_edit = control(
+            "EDIT", self._name,
+            win32con.ES_AUTOHSCROLL | win32con.WS_BORDER,
+            96, 10, 668, 26, _ID_NAME,
+        )
+        control("STATIC", "元素节点", 0, 16, 46, 240, 20, 207)
+        control("STATIC", "定位选择器（命中一组相似元素）", 0, 312, 46, 360, 20, 208)
+        box = control(
+            "BUTTON", "", win32con.BS_AUTOCHECKBOX | win32con.WS_DISABLED,
+            16, 70, 20, 26, _ID_LEVEL_CHECK_BASE,
+        )
+        win32gui.SendMessage(box, win32con.BM_SETCHECK, 1, 0)
+        row = control(
+            "BUTTON", "相似元素组", win32con.BS_LEFT | win32con.BS_FLAT,
+            44, 70, _LEVEL_ROW_W, 26, _ID_LEVEL_BASE,
+        )
+        self._attach_tooltip(row, "相似元素组：一条定位选择器命中一组同类元素")
+        self._selector_edit = control(
+            "EDIT", self._selector,
+            win32con.ES_MULTILINE | win32con.ES_AUTOVSCROLL | win32con.WS_VSCROLL
+            | win32con.WS_BORDER,
+            312, 70, 452, 316, _ID_SELECTOR,
+        )
+        control("STATIC", "组合选择器", 0, 16, 402, 200, 20, 209)
+        self._preview_edit = control(
+            "EDIT", self._selector,
+            win32con.ES_AUTOHSCROLL | win32con.ES_READONLY | win32con.WS_BORDER,
+            16, 424, 748, 28, _ID_PREVIEW,
+        )
+        self._result_static = control(
+            "STATIC", self._info, 0, 16 + _STATUS_INSET, 460,
+            748 - _STATUS_INSET, 18, _ID_INFO,
+        )
+        self._error_static = control(
+            "STATIC", "", 0, 16 + _STATUS_INSET, 484,
+            748 - _STATUS_INSET, 18, _ID_ERROR,
+        )
+        self._build_action_bar(hwnd, 512)
+        win32gui.SendMessage(self._name_edit, win32con.EM_SETSEL, 0, -1)
+
     # -- 简式形态（desktop / 无 path 旧资产） ------------------------------------
     def _build_simple_children(self, hwnd) -> None:
         import win32con
@@ -641,39 +823,29 @@ class ElementEditDialog:
         self._name_edit = control(
             "EDIT", self._name,
             win32con.ES_AUTOHSCROLL | win32con.WS_BORDER,
-            96, 10, 448, 26, _ID_NAME,
+            96, 10, 668, 26, _ID_NAME,
         )
         control("STATIC", "定位选择器", 0, 16, 46, 200, 20, 207)
         self._selector_edit = control(
             "EDIT", self._selector,
             win32con.ES_MULTILINE | win32con.ES_AUTOVSCROLL | win32con.WS_VSCROLL
             | win32con.WS_BORDER,
-            16, 68, 528, 148, _ID_SELECTOR,
+            16, 68, 748, 148, _ID_SELECTOR,
         )
         control("STATIC", "元素信息（只读）", 0, 16, 226, 200, 20, 208)
         control(
             "EDIT", self._meta,
             win32con.ES_MULTILINE | win32con.ES_READONLY | win32con.WS_VSCROLL
             | win32con.WS_BORDER,
-            16, 248, 528, 122, _ID_META,
+            16, 248, 748, 122, _ID_META,
         )
         self._error_static = control(
             "STATIC", "", 0, 16 + _STATUS_INSET, 378,
-            528 - _STATUS_INSET, 20, _ID_ERROR,
+            748 - _STATUS_INSET, 20, _ID_ERROR,
         )
         # 简式只有一行提示位，校验结果与保存错误复用（颜色由 _result_color 决定）
         self._result_static = self._error_static
-        self._check_btn = control("BUTTON", "校验元素", 0, 232, 406, 100, 30, _ID_CHECK)
-        if self._on_capture_similar is not None and not self._group:
-            control("BUTTON", "捕获相似元素", 0, 122, 406, 104, 30, _ID_SIMILAR)
-        self._hotkey_hint = control(
-            "STATIC", _HOTKEY_HINT_TEXT, 0, 16, 412, 200, 20, _ID_HOTKEY_HINT,
-        )
-        control(
-            "BUTTON", self._save_label, win32con.BS_DEFPUSHBUTTON,
-            368, 406, 84, 30, win32con.IDOK,
-        )
-        control("BUTTON", "取消", 0, 460, 406, 84, 30, win32con.IDCANCEL)
+        self._build_action_bar(hwnd, 406)
         win32gui.SendMessage(self._name_edit, win32con.EM_SETSEL, 0, -1)
 
     # -- 层级形态（browser，影刀式） ---------------------------------------------
@@ -736,21 +908,7 @@ class ElementEditDialog:
             "STATIC", "", 0, 16 + _STATUS_INSET, 484 - shift,
             748 - _STATUS_INSET, 18, _ID_ERROR,
         )
-        self._check_btn = control(
-            "BUTTON", "校验元素", 0, 452, 512 - shift, 120, 30, _ID_CHECK,
-        )
-        if self._on_capture_similar is not None and not self._group:
-            control(
-                "BUTTON", "捕获相似元素", 0, 322, 512 - shift, 124, 30, _ID_SIMILAR,
-            )
-        self._hotkey_hint = control(
-            "STATIC", _HOTKEY_HINT_TEXT, 0, 16, 518 - shift, 420, 20, _ID_HOTKEY_HINT,
-        )
-        control(
-            "BUTTON", self._save_label, win32con.BS_DEFPUSHBUTTON,
-            580, 512 - shift, 88, 30, win32con.IDOK,
-        )
-        control("BUTTON", "取消", 0, 676, 512 - shift, 88, 30, win32con.IDCANCEL)
+        self._build_action_bar(hwnd, 512 - shift)
         # 截图区默认折叠：校验拿到图后由 _ensure_shot_view 展开（A 档）
         win32gui.SendMessage(self._name_edit, win32con.EM_SETSEL, 0, -1)
         self._refresh_preview()
@@ -985,6 +1143,11 @@ class ElementEditDialog:
             ("class", "class", True, cls) for cls in level["classes"]
         ]
         rows.append(("index", "index", False, level["nth"]))
+        # 组代表路径带出来的通用属性（data-testid / role / src …）与 id/class 同栏位
+        rows += [
+            ("attr", str(attr.get("name") or "属性"), True, attr)
+            for attr in (level.get("attrs") or [])
+        ]
         y = 70
         for row_index, (kind, label, has_mode, state) in enumerate(rows):
             base = _ID_ATTR_BASE + row_index * 4
@@ -994,26 +1157,33 @@ class ElementEditDialog:
             )
             win32gui.SendMessage(box, win32con.BM_SETCHECK, 1 if state["on"] else 0, 0)
             win32gui.EnableWindow(box, level_on)
-            label_hwnd = self._control(hwnd, "STATIC", label, 0, 338, y + 3, 52, 20, base + 1)
+            label_hwnd = self._control(hwnd, "STATIC", label, 0, 336, y + 3, 104, 20, base + 1)
             self._attr_controls.append(label_hwnd)
             if has_mode:
+                modes = _ATTR_OPS if kind == "attr" else _MATCH_MODES
                 combo = self._control(
                     hwnd, "COMBOBOX", "",
                     win32con.CBS_DROPDOWNLIST | win32con.WS_VSCROLL,
-                    396, y, 76, 120, base + 2,
+                    444, y, 72, 120, base + 2,
                 )
-                for mode in _MATCH_MODES:
+                for mode in modes:
                     win32gui.SendMessage(combo, win32con.CB_ADDSTRING, 0, mode)
-                win32gui.SendMessage(
-                    combo, win32con.CB_SETCURSEL,
-                    _MATCH_MODES.index(state["mode"])
-                    if state.get("mode") in _MATCH_MODES else 0, 0,
-                )
+                if kind == "attr":
+                    current = _ATTR_LABEL_FROM_OP.get(
+                        str(state.get("op") or "="), "=",
+                    )
+                    index = modes.index(current) if current in modes else 0
+                else:
+                    index = (
+                        modes.index(state["mode"])
+                        if state.get("mode") in modes else 0
+                    )
+                win32gui.SendMessage(combo, win32con.CB_SETCURSEL, index, 0)
                 self._control_map[base + 2] = ("mode", kind, state)
                 self._attr_controls.append(combo)
                 win32gui.EnableWindow(combo, level_on)
             # 两栏统一列：有没有模式下拉，值框都从同一 x 起（参差是「土」的主因）
-            value_x = 480
+            value_x = 520
             value_w = 764 - value_x
             edit = self._control(
                 hwnd, "EDIT", state["value"],
@@ -1029,7 +1199,7 @@ class ElementEditDialog:
     def _refresh_preview(self) -> None:
         import win32gui
 
-        if self._preview_edit:
+        if self._preview_edit and self._levels:
             win32gui.SetWindowText(self._preview_edit, selector_tree.compose(self._levels))
         self._invalidate_check()
 
@@ -1099,17 +1269,7 @@ class ElementEditDialog:
             "STATIC", "", 0, 16 + _STATUS_INSET, 548 - shift,
             908 - _STATUS_INSET, 18, _ID_ERROR,
         )
-        self._check_btn = control(
-            "BUTTON", "校验元素", 0, 620, 574 - shift, 120, 30, _ID_CHECK,
-        )
-        self._hotkey_hint = control(
-            "STATIC", _HOTKEY_HINT_TEXT, 0, 16, 580 - shift, 580, 20, _ID_HOTKEY_HINT,
-        )
-        control(
-            "BUTTON", self._save_label, win32con.BS_DEFPUSHBUTTON,
-            748, 574 - shift, 84, 30, win32con.IDOK,
-        )
-        control("BUTTON", "取消", 0, 840, 574 - shift, 84, 30, win32con.IDCANCEL)
+        self._build_action_bar(hwnd, 574 - shift)
         # 截图区默认折叠：校验拿到图后由 _ensure_shot_view 展开（A 档）
         win32gui.SendMessage(self._name_edit, win32con.EM_SETSEL, 0, -1)
         self._refresh_desktop_preview()
@@ -1323,6 +1483,12 @@ class ElementEditDialog:
             if cid == _ID_SIMILAR and notif == 0:
                 self._on_similar()
                 return 0
+            if cid == _ID_RECAPTURE and notif == 0:
+                self._on_recapture_action()
+                return 0
+            if cid == _ID_SAVE_CONTINUE and notif == 0:
+                self._try_save(continue_capture=True)
+                return 0
             if self._nodes:
                 self._on_desktop_control(hwnd, cid, notif)
             else:
@@ -1347,6 +1513,9 @@ class ElementEditDialog:
             # 已经在校验就不再起（连按 F10 不该把这一轮顶掉，取消仍走按钮）
             if not self._checking:
                 self._start_check(hwnd)
+            return 0
+        if msg == _WM_APP_SHORTCUT:
+            self._on_shortcut(hwnd, int(wparam))
             return 0
         if msg == win32con.WM_CTLCOLORSTATIC:
             import win32api
@@ -1391,6 +1560,14 @@ class ElementEditDialog:
         import win32con
         import win32gui
 
+        if cid == _ID_SELECTOR and notif == win32con.EN_CHANGE:
+            # 简式/组形态的定位文本改了：同步组合预览，上一轮校验结论也过期了。
+            if self._preview_edit:
+                win32gui.SetWindowText(
+                    self._preview_edit, win32gui.GetWindowText(self._selector_edit)
+                )
+            self._invalidate_check()
+            return
         meta = self._control_map.get(cid)
         if meta is None:
             return
@@ -1428,9 +1605,16 @@ class ElementEditDialog:
             return
         if role == "mode" and notif == win32con.CBN_SELCHANGE:
             combo = win32gui.GetDlgItem(hwnd, cid)
-            meta[2]["mode"] = _MATCH_MODES[
-                win32gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
-            ]
+            label = None
+            kind = meta[1] if len(meta) > 1 else ""
+            modes = _ATTR_OPS if kind == "attr" else _MATCH_MODES
+            index = win32gui.SendMessage(combo, win32con.CB_GETCURSEL, 0, 0)
+            if 0 <= index < len(modes):
+                label = modes[index]
+            if kind == "attr":
+                meta[2]["op"] = _ATTR_OP_FROM_LABEL.get(label or "=", "=")
+            else:
+                meta[2]["mode"] = label or modes[0]
             self._refresh_preview()
 
     # -- 校验（影刀 §5 主动校验） ------------------------------------------------
@@ -1456,6 +1640,11 @@ class ElementEditDialog:
         if self._result_static:
             win32gui.SetWindowText(self._result_static, "●  " + text)
             win32gui.InvalidateRect(self._result_static, None, True)
+
+    def _apply_initial_note(self) -> None:
+        """把 show(note=...) 的原因写进结果条，与 F7 校验同一控件、同一错误色。"""
+        if self._initial_note:
+            self._set_result(self._initial_note, _COLOR_ERROR)
 
     def _restore_ui(self, hwnd) -> None:
         """收起 toast、按钮复位、把编辑框放回来（取消与完成共用）。"""
@@ -1527,9 +1716,10 @@ class ElementEditDialog:
 
     def _check_worker(self, selector: Any, seq: int) -> None:
         """后台定位：活体查询是阻塞的（桌面 UIA 几十~几百毫秒），绝不进消息循环。"""
+        started = time.monotonic()
         try:
             result = check_draft(
-                self._descriptor or {}, selector, kind=self._kind
+                self._descriptor or {}, selector, kind=self._kind, group=self._group
             )
         except Exception as exc:  # noqa: BLE001 - 线程里抛出去没人接，只能自己兜
             result = EditCheckResult(
@@ -1537,6 +1727,9 @@ class ElementEditDialog:
                 error_code="verify-exception",
                 message=f"校验出错：{type(exc).__name__}",
             )
+        # 命中框还在闪（~2.3s）：编辑框先别回来，否则正好盖住刚闪的命中框。
+        # 在 worker 里等，窗口线程照旧泵消息、取消失效逻辑不受影响。
+        wait_flash_done(started, result, kind=self._kind)
         self._pending_result = (seq, result)
         hwnd = self._hwnd
         if not hwnd:
@@ -1594,7 +1787,73 @@ class ElementEditDialog:
         if result.shot:
             self._ensure_shot_view(hwnd, result.shot)
 
-    # -- 保存 / 关闭 ------------------------------------------------------------
+    # -- 快捷键动作 / 编辑快照 / 保存 -------------------------------------------
+    def _on_shortcut(self, hwnd, vk: int) -> None:
+        """F2 保存并继续 / F4 重新捕获 / F6 捕获相似元素 / F7 校验（报告 §7）。
+
+        校验进行中（SpySession 忙碌）一律忽略：不能借用热键把正在跑的那轮顶掉。
+        窗口最小化时也忽略（报告 §7）：用户切走后残留按键不该触发弹窗动作。
+        详情编辑（isEdit）没有 ``on_save_continue`` → F2 分支天然跳过（报告同口径）。
+        """
+        if self._checking:
+            return
+        try:
+            import win32gui
+
+            if win32gui.IsIconic(hwnd):
+                return
+        except Exception:  # noqa: BLE001 - 查不到最小化态就按未最小化处理
+            pass
+        if vk == _VK_F2:
+            if self._on_save_continue is not None:
+                self._try_save(continue_capture=True)
+            return
+        if vk == _VK_F4:
+            self._on_recapture_action()
+            return
+        if vk == _VK_F6:
+            if self._on_capture_similar is not None and not self._group:
+                self._on_similar()
+            return
+        if vk == _VK_F7:
+            self._start_check(hwnd)
+
+    def _on_recapture_action(self) -> None:
+        """「重新捕获(F4)」：把当前编辑值交回控制器（先拍快照，再收框）。"""
+        callback = self._on_recapture
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:  # noqa: BLE001 - 交回失败由后端浮窗说，不弄死窗口线程
+            pass
+
+    def edited_snapshot(self) -> dict[str, Any]:
+        """当前编辑态快照（名字/定位/勾选）：交回捕获上下文，重捕不丢已编辑内容。
+
+        对应影刀 ``SpyContext.EditedSelector`` 的本地形态（报告 §5.3）。
+        """
+        import win32gui
+
+        name = self._name
+        if self._name_edit:
+            try:
+                name = win32gui.GetWindowText(self._name_edit).strip()
+            except Exception:  # noqa: BLE001 - 控件没了就退回初值
+                pass
+        try:
+            selector = self._current_selector()
+        except Exception:  # noqa: BLE001 - 组合不出来就退回原文本，别丢名字
+            selector = self._selector
+        if not isinstance(selector, str):
+            selector = json.dumps(selector, ensure_ascii=False)
+        edit_state: dict[str, Any] | None = None
+        if self._nodes:
+            edit_state = {"nodes": self._nodes}
+        elif self._levels:
+            edit_state = {"levels": self._levels}
+        return {"name": name, "selector": selector, "editState": edit_state}
+
     def _on_similar(self) -> None:
         """「捕获相似元素」：交回控制器起第二样本；起不来由后端浮窗说，别污染编辑框。"""
         callback = self._on_capture_similar
@@ -1605,7 +1864,7 @@ class ElementEditDialog:
         except Exception:  # noqa: BLE001
             pass
 
-    def _try_save(self) -> None:
+    def _try_save(self, continue_capture: bool = False) -> None:
         import win32gui
 
         name = win32gui.GetWindowText(self._name_edit).strip()
@@ -1633,8 +1892,11 @@ class ElementEditDialog:
             edit_state = {"nodes": self._nodes}
         elif self._levels:
             edit_state = {"levels": self._levels}
-        if self._on_save is not None:
-            error = self._on_save(name, selector, edit_state)
+        callback = self._on_save_continue if continue_capture else self._on_save
+        if continue_capture and callback is None:
+            return
+        if callback is not None:
+            error = callback(name, selector, edit_state)
         else:
             error = None
         if error:

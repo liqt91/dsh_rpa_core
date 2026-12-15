@@ -39,9 +39,13 @@ check('win32 确认框有独立按钮 id 与让出控制权的方法', () => {
   has(win, 'self._on_close = None', 'edit_dialog.py')
 })
 
-check('win32 简式与树式两种形态都放按钮', () => {
-  countIs(win, '"BUTTON", "捕获相似元素"', 2, 'edit_dialog.py')
-  countIs(win, 'if self._on_capture_similar is not None and not self._group:', 2, 'edit_dialog.py')
+check('win32 四种形态共用同一条动作栏放「捕获相似元素(F6)」', () => {
+  // 影刀捕获元素与捕获相似元素复用一套编辑窗口：按钮只在共用动作栏里建一次。
+  countIs(win, '"BUTTON", "捕获相似元素(F6)"', 1, 'edit_dialog.py')
+  countIs(win, 'self._build_action_bar(hwnd', 4, 'edit_dialog.py')
+  has(win, 'if self._on_capture_similar is not None:', 'edit_dialog.py')
+  has(win, 'if self._group:', 'edit_dialog.py')
+  has(win, 'win32gui.EnableWindow(btn, False)', 'edit_dialog.py')
 })
 
 check('控制器交回状态而不是丢弃首样本', () => {
@@ -66,12 +70,15 @@ check('RPC 接住 similar 状态与 group_from 入参', () => {
   has(api, '"groupFrom": group_from', 'api.py')
 })
 
-check('组资产只留一条 selector，不带样本 path', () => {
+check('组资产留一条 selector + 合并代表 path（ADR 0027 §B）', () => {
   const at = group.indexOf('def group_document(')
   if (at < 0) throw new Error('group_selector.py 缺少 group_document')
-  if (group.slice(at).includes('"path"')) throw new Error('组 doc 又带上了样本 path')
+  const tail = group.slice(at)
   has(group, '"elementKind": "group"', 'group_selector.py')
   has(group, '"captureSamples": 2', 'group_selector.py')
+  has(tail, 'path: list[dict[str, Any]] | None = None', 'group_selector.py')
+  has(tail, 'selector["path"] = [dict(entry) for entry in path]', 'group_selector.py')
+  has(group, 'def group_path_from_paths(', 'group_selector.py')
 })
 
 check('非 Windows 兜底弹窗有同形态按钮', () => {
@@ -80,7 +87,7 @@ check('非 Windows 兜底弹窗有同形态按钮', () => {
   has(main, 'dialogSimilar = options.similar || null', 'main.js')
   has(main, "res.state === 'similar'", 'main.js')
   has(main, 'group_from: groupFrom || null', 'main.js')
-  has(main, "preview.elementKind === 'group' ? null : () => startCapture", 'main.js')
+  has(main, "preview.elementKind === 'group' ? null : (carry) => startCapture", 'main.js')
 })
 
 check('兜底按钮的 id 在 HTML 与 JS 两端相等', () => {

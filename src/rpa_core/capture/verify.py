@@ -157,7 +157,7 @@ class ElementVerifier:
 
     同一条通道三个 mode（M48）：
 
-    - ``verify``（``mode="flash"``）：黄框闪 1.6s——「点一下看看现在命中几个」；
+    - ``verify``（``mode="flash"``）：黄框停留 2.3s、前 2s 闪 4 下——「点一下看看现在命中几个」；
     - ``preview``（``mode="preview"``）：黄框**驻留**——编辑器里改 css 时即时高亮，
       每次预览先清上一轮；
     - ``clear_preview``（``mode="clear"``）：只清场——编辑器关掉时收走黄框。

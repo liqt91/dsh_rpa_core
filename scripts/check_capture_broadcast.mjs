@@ -53,7 +53,7 @@ if (!extBuild) {
   console.error("FAIL: 未找到 EXT_BUILD 常量（构建标识必须存在，host 靠它判扩展过期）");
   process.exit(1);
 }
-const slice = `let captureSessionId = null;\nconst EXT_BUILD = ${JSON.stringify(extBuild)};\n${source.slice(start, end)}`;
+const slice = `let captureSessionId = null;\nlet captureGroup = null;\nconst EXT_BUILD = ${JSON.stringify(extBuild)};\n${source.slice(start, end)}`;
 
 // ---- chrome 替身 -----------------------------------------------------------
 // 送达模型贴近真机：`sendMessage` 只在页面里**有可用脚本**时才成功
@@ -90,7 +90,8 @@ const build = (chrome, hooks) => new Function(
   "chrome", "post", "setCaptureArmed", "isCaptureArmed", "log_fake",
   `${slice}
    return { armTab, ensureContentScript, broadcast, disarmCapture, sendCapture,
-            getSessionId: () => captureSessionId, setSessionId: (v) => { captureSessionId = v; } };`,
+            getSessionId: () => captureSessionId, setSessionId: (v) => { captureSessionId = v; },
+            getGroup: () => captureGroup, setGroup: (v) => { captureGroup = v; } };`,
 )(
   chrome,
   (payload) => { hooks.posted.push(payload); return true; },
@@ -274,6 +275,38 @@ check("C2 ack 立即回（不等广播完成）",
 const declared = (manifest.content_scripts || []).flatMap((cs) => cs.js || []);
 check("P1 补注入的文件名与 manifest 声明一致", declared, ["content.js"]);
 check("P1 补注入确实用了它", /files:\s*\["content\.js"\]/.test(source), true);
+
+// ---------------------------------------------------------------- 场景 13：相似元素组首样本随 arm 下发
+// 第二样本捕获必须把首样本定位信息带到页面 content script（真实查询成组要用）；
+// 普通 arm 消息不多出 group 字段，撤防即清。
+{
+  const hooks = { posted: [], armedWrites: [] };
+  const { chrome, log } = makeChrome({
+    tabs: [{ id: 1, url: "https://a.test/", hasScript: true }],
+  });
+  const api = build(chrome, hooks);
+  const sample = { css: "#list > li > a", fullPath: "html > body > #list > li > a" };
+  api.setGroup(sample);
+  await api.broadcast(true);
+  check("S13 组模式 arm 广播带首样本定位信息", log.sent[0].msg.group, sample);
+  api.disarmCapture();
+  await settle();
+  check("S13 撤防清空首样本信息", api.getGroup(), null);
+  check("S13 撤防广播不带 group 字段（旧页面无感）",
+    log.sent.slice(1).every((s) => !("group" in s.msg)), true);
+}
+
+// 普通广播（无组信息）消息形状保持 {type,armed}：背景脚本/旧门禁逐字依赖。
+{
+  const hooks = { posted: [], armedWrites: [] };
+  const { chrome, log } = makeChrome({
+    tabs: [{ id: 1, url: "https://a.test/", hasScript: true }],
+  });
+  const api = build(chrome, hooks);
+  await api.broadcast(true);
+  check("S13b 普通 arm 消息不多出 group 字段",
+    log.sent[0].msg, { type: "rpa-capture-arm", armed: true });
+}
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

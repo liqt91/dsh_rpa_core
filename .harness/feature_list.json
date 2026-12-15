@@ -791,6 +791,41 @@
       "id": "adr-0026-s7-element-ops-parity",
       "title": "ADR 0026 S7 影刀操作面补齐：data.itemAt 下标取项 + hover/setValue/setAttribute 吃 element + getElements 关联父元素 + 循环起止索引",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s8-yingdao-group-algorithm",
+      "title": "ADR 0026 S8 相似元素成组对齐影刀网页 V2：真实查询贪心收缩/class累加/属性回滚/<a>修正/删冗余节点/shadow 分段 + 首样本身份随 arm 下发",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-element-editor-parity",
+      "title": "ADR 0027 元素编辑器对齐影刀：捕获元素与相似元素复用同一窗口 + F2/F4/F6/F7 快捷键 + 编辑快照随重捕/成组/继续捕获保留 + 校验至少命中 1 个",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s2-group-path-layer-editor",
+      "title": "ADR 0027 §B 组代表路径对齐影刀 Selector.Path：成组回传并落盘 selector.path，组编辑/详情与单元素共用层级+通用属性面（classModes/attrs/compound 无损 compose）",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s3-group-match-count-parity",
+      "title": "ADR 0027 §C 相似元素组命中数量对标影刀：校验/保存 isSuccess=elementCount>0（命中 1 个放行），捕获复核文案改诊断指向",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s4-verify-flash-blink",
+      "title": "ADR 0027 §D 校验命中视觉反馈：黄框/桌面红框停留 2.3s 并前 2s 闪烁 4 下（preview/截图保持静态），扩展 0.17.2",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s5-hide-editor-until-flash-done",
+      "title": "ADR 0027 §E 校验命中闪烁期间保持编辑窗隐藏：win32 worker 与 Web 编辑层等到 2.3s 展示期结束再回来（flashed / wait_flash_done）",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s6-group-failure-reopen-editor",
+      "title": "ADR 0027 §F 相似成组失败回编辑框提示：重开首样本框、原因写 F7 同款结果条/框内提示条，浮窗仅兜底",
+      "passes": true
     }
   ]
 }

@@ -172,3 +172,65 @@ def test_preferred_candidates_puts_checked_attrs_first() -> None:
     assert [c["selector"] for c in preferred_candidates(candidates, levels)] == [
         "div.layout > #kw", "span#kw", 'span[name="kw"]', "div.layout > span.target",
     ]
+
+
+GROUP_PATH = [
+    {"tag": "html", "id": None, "classes": [], "usedClasses": [],
+     "nthOfType": None, "fragment": "html", "inCss": True},
+    {"tag": "body", "id": None, "classes": ["cos-pc"], "usedClasses": ["cos-pc"],
+     "nthOfType": None, "fragment": "body.cos-pc", "inCss": True},
+    {"tag": "div", "id": "wrapper", "classes": [], "usedClasses": [],
+     "nthOfType": None, "fragment": "#wrapper", "inCss": True},
+    {"tag": "div", "id": None, "classes": ["item"], "usedClasses": ["item"],
+     "classModes": {"item": "包含"}, "nthOfType": None,
+     "fragment": 'div[class*="item"]', "inCss": True, "compound": True,
+     "attrs": [
+         {"name": "data-testid", "value": "row", "op": "="},
+         {"name": "role", "value": "", "op": "exists"},
+     ]},
+]
+
+
+def test_group_path_roundtrips_compound_level_with_attrs() -> None:
+    """组代表路径（ADR 0027 §B）：复合层级 + 包含 class + 通用属性都能无损重组。"""
+    levels = levels_from_path(GROUP_PATH)
+    assert len(levels) == 4
+    assert levels[1]["classes"] == [
+        {"on": True, "value": "cos-pc", "mode": "精确"},
+    ]
+    leaf = levels[3]
+    assert leaf["compound"] is True
+    assert leaf["classes"] == [
+        {"on": True, "value": "item", "mode": "包含"},
+    ]
+    assert leaf["attrs"] == [
+        {"name": "data-testid", "on": True, "value": "row", "op": "="},
+        {"name": "role", "on": True, "value": "", "op": "exists"},
+    ]
+    assert compose(levels) == (
+        'html > body.cos-pc > #wrapper > '
+        'div[class*="item"][data-testid="row"][role]'
+    )
+    # 取消通用属性：不进选择器（层级仍是唯一参与门禁）
+    leaf["attrs"][0]["on"] = False
+    assert compose(levels).endswith('div[class*="item"][role]')
+
+
+def test_compound_level_keeps_tag_and_id_together() -> None:
+    path = [{
+        "tag": "a", "id": "kw", "classes": ["title"], "usedClasses": ["title"],
+        "classModes": {"title": "精确"}, "nthOfType": None,
+        "fragment": "a.title#kw", "inCss": True, "compound": True,
+        "attrs": [{"name": "type", "value": "submit", "op": "="}],
+    }]
+    levels = levels_from_path(path)
+    assert compose(levels) == "a#kw.title[type=\"submit\"]"
+
+
+def test_used_classes_present_but_empty_does_not_fallback_to_first_class() -> None:
+    """捕获侧明确给了 usedClasses=[]（状态类不进片段）时，别按旧资产回退勾首类。"""
+    path = [{"tag": "div", "id": None, "classes": ["active"], "usedClasses": [],
+             "nthOfType": None, "fragment": "div", "inCss": True}]
+    levels = levels_from_path(path)
+    assert levels[0]["classes"] == [{"on": False, "value": "active", "mode": "精确"}]
+    assert compose(levels) == "div"

@@ -44,6 +44,13 @@ def levels_from_path(path: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ``path`` 是**目标 → 页面根**的完整祖先链（M69 起），每层带 ``inCss`` 标记
     它是否参与主 css——初始勾选只开 ``inCss`` 的层（id 祖先往下的短链），
     上面的层展示但默认不参与。旧资产没有 ``inCss`` 时按「全参与」兼容。
+
+    ★ 相似元素组的代表路径（ADR 0027 §B）在单元素形状上加了可选扩展：
+    - ``classModes``：类名 → ``精确``/``包含``（组 V2 的 ``[class*="base"]``）；
+    - ``attrs``：``[{name, value, op, on}]``，除 id/class/nth 外被真实查询采用的属性；
+    - ``compound``：该层片段是「标签 + id + class + 序号 + 属性」复合形态，compose
+      不得像单元素的 ``#id`` 那样把别的字段截掉。
+    单元素路径没有这些键，行为与升级前逐字一致。
     """
     levels: list[dict[str, Any]] = []
     for entry in path:
@@ -52,19 +59,49 @@ def levels_from_path(path: list[dict[str, Any]]) -> list[dict[str, Any]]:
         nth = entry.get("nthOfType")
         # M105：捕获侧按「最能消歧的 class」累加，不再固定首类。usedClasses 是进
         # fragment 的类名，初始勾选必须与它一致；旧资产缺这个键时回退首类（硬切不迁移）。
-        used = set(entry.get("usedClasses") or (classes[:1] if classes else []))
-        levels.append(
-            {
-                "tag": str(entry.get("tag") or "*"),
-                "included": bool(entry.get("inCss", True)),
-                "id": {"on": bool(ident), "value": str(ident or "")},
-                "classes": [
-                    {"on": cls in used, "value": cls, "mode": "精确"}
-                    for cls in classes
-                ],
-                "nth": {"on": nth is not None, "value": str(nth or "")},
-            }
-        )
+        # ★ 键存在就按它来（哪怕是空列表：该层一个 class 都没进片段，别误勾状态类）。
+        if "usedClasses" in entry:
+            used_list = [str(name) for name in (entry.get("usedClasses") or [])]
+        else:
+            used_list = classes[:1] if classes else []
+        used = set(used_list)
+        modes = entry.get("classModes") if isinstance(entry.get("classModes"), dict) else {}
+        # 勾上的类排在前面（顺序跟着捕获片段追加顺序），其余保留原始顺序供展示
+        ordered: list[str] = []
+        for name in [*used_list, *classes]:
+            if name not in ordered:
+                ordered.append(name)
+        level: dict[str, Any] = {
+            "tag": str(entry.get("tag") or "*"),
+            "included": bool(entry.get("inCss", True)),
+            "id": {"on": bool(ident), "value": str(ident or "")},
+            "classes": [
+                {
+                    "on": name in used,
+                    "value": name,
+                    "mode": str(modes.get(name) or "精确"),
+                }
+                for name in ordered
+            ],
+            "nth": {"on": nth is not None, "value": str(nth or "")},
+        }
+        if entry.get("compound"):
+            level["compound"] = True
+        raw_attrs = entry.get("attrs")
+        if isinstance(raw_attrs, list):
+            attrs = [
+                {
+                    "name": str(item.get("name") or ""),
+                    "on": bool(item.get("on", True)),
+                    "value": str(item.get("value") or ""),
+                    "op": str(item.get("op") or "="),
+                }
+                for item in raw_attrs
+                if isinstance(item, dict) and str(item.get("name") or "").strip()
+            ]
+            if attrs:
+                level["attrs"] = attrs
+        levels.append(level)
     return levels
 
 
@@ -77,21 +114,60 @@ def level_included_after_toggle(count: int, index: int, wanted: bool) -> bool:
     return True if count > 0 and index == count - 1 else bool(wanted)
 
 
+def _class_piece(cls: dict[str, Any]) -> str:
+    if cls.get("mode") == "包含":
+        return f'[class*="{attr_escape(cls["value"])}"]'
+    return "." + css_escape(cls["value"])
+
+
+def _attr_piece(attr: dict[str, Any]) -> str:
+    """通用属性谓词：``[name="v"]`` / ``[name*="v"]`` / 存在 ``[name]``。"""
+    name = str(attr.get("name") or "")
+    if not name:
+        return ""
+    op = str(attr.get("op") or "=")
+    if op in ("exists", "存在"):
+        return f"[{name}]"
+    value = str(attr.get("value") or "")
+    if not value:
+        return f"[{name}]"
+    if op in ("*=", "包含"):
+        return f'[{name}*="{attr_escape(value)}"]'
+    return f'[{name}="{attr_escape(value)}"]'
+
+
 def _fragment_for(level: dict[str, Any]) -> str:
     ident = level["id"]
+    attrs = level.get("attrs") or []
+    if level.get("compound"):
+        # 组代表路径的层级：标签、id、class、序号、通用属性全在同一个复合片段里，
+        # 谁勾上谁进；不能像单元素 #id 那样把其余字段整个截掉。
+        fragment = level["tag"] or "*"
+        if ident["on"] and ident["value"]:
+            fragment += "#" + css_escape(ident["value"])
+        for cls in level["classes"]:
+            if cls["on"] and cls["value"]:
+                fragment += _class_piece(cls)
+        nth = level["nth"]
+        if nth["on"] and nth["value"]:
+            fragment += f":nth-of-type({nth['value']})"
+        for attr in attrs:
+            if attr.get("on"):
+                fragment += _attr_piece(attr)
+        return fragment
     if ident["on"] and ident["value"]:
         return "#" + css_escape(ident["value"])
     fragment = level["tag"] or "*"
     for cls in level["classes"]:
         if not cls["on"] or not cls["value"]:
             continue
-        if cls["mode"] == "包含":
-            fragment += f'[class*="{attr_escape(cls["value"])}"]'
-        else:
-            fragment += "." + css_escape(cls["value"])
+        fragment += _class_piece(cls)
     nth = level["nth"]
     if nth["on"] and nth["value"]:
         fragment += f":nth-of-type({nth['value']})"
+    for attr in attrs:
+        if attr.get("on"):
+            fragment += _attr_piece(attr)
     return fragment
 
 
@@ -137,6 +213,12 @@ def preferred_tokens(levels: list[dict[str, Any]]) -> list[str]:
         nth = level.get("nth") or {}
         if isinstance(nth, dict) and nth.get("on") and nth.get("value"):
             tokens.append(f':nth-of-type({nth["value"]})')
+        for attr in level.get("attrs") or []:
+            if not isinstance(attr, dict) or not attr.get("on"):
+                continue
+            piece = _attr_piece(attr)
+            if piece:
+                tokens.append(piece)
     return tokens
 
 
@@ -172,4 +254,13 @@ def summary(level: dict[str, Any]) -> str:
         bits.append(f'class="{classes}"')
     if level["nth"]["value"]:
         bits.append(f'index="{level["nth"]["value"]}"')
+    for attr in level.get("attrs") or []:
+        name = str(attr.get("name") or "")
+        if not name:
+            continue
+        value = str(attr.get("value") or "")
+        if value and str(attr.get("op") or "=") not in ("exists", "存在"):
+            bits.append(f'{name}="{value}"')
+        else:
+            bits.append(name)
     return "<" + " ".join(bits) + ">"

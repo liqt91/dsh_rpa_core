@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.15.0";
+  const EXT_BUILD = "0.17.2";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -50,6 +50,11 @@
   let hint = null;
   let current = null;
   let lastCaptureAt = 0;   // 同一次手势的事件去重（见 capture）
+  // 相似元素组第二样本（ADR 0026）：首样本缓存 + arm 下发的首样本定位信息。
+  // 捕获手势发生前由 background 随 rpa-capture-arm 带来；首样本仍在同一页
+  // content 实例里时直接用引用，页面被刷新/补注入后按 fullPath 找回。
+  let pendingGroup = null;
+  let lastCapturedEl = null;
   let live = true;         // 本实例是否仍连着当前扩展（见 isAlive）
   const bound = [];        // 可回收监听器 [target, type, handler, options]，teardown 用
 
@@ -710,12 +715,55 @@
   // 该闪几个 / 该驻留几个」。校验**不依赖 armed 态**——捕获完成后页面已撤防，
   // 而校验只需要 content script 可达。mode：flash（默认）/ preview / clear。
   const VERIFY_FLASH_LIMIT = 20;
+  // 校验黄框的「看得见」参数：命中后停留 2.3s，前 2.0s 闪 4 下（亮/淡交替），
+  // 让用户一眼确认「刚才点校验命中的是这些」。截图（keepFlash）与预览（persist）不闪。
+  const VERIFY_FLASH_MS = 2300;
+  const VERIFY_BLINK_MS = 500;
+  const VERIFY_BLINK_ITERATIONS = 4;
+  const VERIFY_BLINK_KEYFRAMES = [
+    { opacity: 1 },
+    { opacity: 0.15, offset: 0.5 },
+    { opacity: 1 },
+  ];
   const VERIFY_MODES = ["flash", "preview", "clear"];
   const normalizeVerifyMode = (mode) =>
     VERIFY_MODES.includes(mode) ? mode : "flash";
+  // 与 background.domOp 同款的前缀分派：xpath: / shadow: / 普通 CSS。
+  // M105 起运行期 domOp 已按前缀查询；活体校验此前只走 querySelectorAll，导致
+  // 「相似元素组跨 shadow 产出的 `shadow:...` 选择器」在校验/预览里被当非法 CSS。
+  const selectBySelector = (doc, selector) => {
+    const raw = String(selector || "");
+    if (raw.startsWith("xpath:")) {
+      if (typeof doc.evaluate !== "function") throw new Error("xpath-unavailable");
+      const snapshot = doc.evaluate(raw.slice(6), doc, null, 5, null);
+      const out = [];
+      for (let i = 0; i < snapshot.snapshotLength; i += 1) out.push(snapshot.snapshotItem(i));
+      return out;
+    }
+    if (raw.startsWith("shadow:")) {
+      const parts = raw.slice(7).split("::shadow").map((part) => part.trim()).filter(Boolean);
+      let roots = [doc];
+      let found = [];
+      for (let i = 0; i < parts.length; i += 1) {
+        found = [];
+        for (const scope of roots) {
+          if (!scope || typeof scope.querySelectorAll !== "function") continue;
+          for (const node of scope.querySelectorAll(parts[i])) {
+            // 最后一段取目标本身；前面各段只负责穿透到下一层 shadowRoot。
+            if (i === parts.length - 1) found.push(node);
+            else if (node.shadowRoot) found.push(node.shadowRoot);
+          }
+        }
+        roots = found;
+        if (!roots.length) return [];
+      }
+      return found;
+    }
+    return Array.from(doc.querySelectorAll(raw));
+  };
   const matchCountFor = (doc, css) => {
     try {
-      return { count: doc.querySelectorAll(css).length };
+      return { count: selectBySelector(doc, css).length };
     } catch {
       return { error: "invalid-selector" };
     }
@@ -728,7 +776,7 @@
   const firstHitRect = (doc, css) => {
     let el = null;
     try {
-      el = doc.querySelector(css);
+      el = selectBySelector(doc, css)[0] || null;
     } catch {
       return null;
     }
@@ -770,6 +818,475 @@
     return { ...result, flash: Math.min(result.count, VERIFY_FLASH_LIMIT) };
   };
   // [verify-helpers:end]
+  // ---- 相似元素成组（ADR 0026 对齐影刀网页 V2：真实 DOM 查询驱动） -----------
+  // 影刀 buildSimilar：样本校验（同 tag，可把 <a> 换成父节点）→ 公共祖先 →
+  // 相对路径 → 从叶到根用真实查询贪心收缩（isValidPath：命中数严格减少且仍覆盖
+  // 全部样本）→ class 逐个累加 / 普通属性 =值→存在降级 / 文本与链接算子关闭 →
+  // handleSkipNodes 删除不影响命中集与顺序的冗余节点 → shadow 分段。
+  //
+  // ★ 与旧静态前缀实现的区别：不是「两条 path 取共同前缀」，每一步都真查 DOM
+  // （selectBySelector，支持 xpath:/shadow:/CSS）。不在本次仅支持 path 的兜底里
+  // 猜结果——算不出来就如实返回 ok:false，由调用方决定报错或降级。
+  const GROUP_EXCLUDED_ATTRS = new Set(["innerText", "title", "href", "aria-label"]);
+  const GROUP_SKIP_TAGS = new Set([
+    "table", "form", "button", "tr", "td", "ul", "li", "img", "a", "textarea",
+    "select", "input",
+  ]);
+
+  // 绝对祖先链：根 → 目标；`boundaryBefore` 标记该级是 shadow 段的第一级
+  // （写入 shadow 选择器的 ::shadow 分段边界）。跨 shadow host 上溯，不丢段。
+  const groupAbsoluteLevels = (el) => {
+    const levels = [];
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const parent = node.parentElement;
+      let boundaryBefore = false;
+      if (!parent) {
+        const root = typeof node.getRootNode === "function" ? node.getRootNode() : null;
+        boundaryBefore = Boolean(root && root.host);
+      }
+      levels.unshift({ node, boundaryBefore });
+      if (parent) node = parent;
+      else {
+        const root = typeof node.getRootNode === "function" ? node.getRootNode() : null;
+        node = root && root.host ? root.host : null;
+      }
+    }
+    return levels;
+  };
+
+  // levels: {fragment, relation?, boundaryBefore?}；segments 之间用 ::shadow 连接，
+  // 整体前缀 shadow:（与 background.domOp / selectBySelector 同款协议）。
+  const groupRenderSelector = (levels) => {
+    const segments = [];
+    let current = [];
+    let prev = null;
+    for (const level of levels) {
+      if (level.boundaryBefore && current.length) {
+        segments.push(current.join(""));
+        current = [];
+        prev = null;
+      }
+      if (prev === null) current.push(level.fragment);
+      else current.push((level.relation === " " ? " " : " > ") + level.fragment);
+      prev = level;
+    }
+    if (current.length) segments.push(current.join(""));
+    if (!segments.length) return "";
+    return segments.length > 1 ? "shadow:" + segments.join(" ::shadow ") : segments[0];
+  };
+
+  const groupQuery = (selector) => {
+    try {
+      return selectBySelector(document, selector);
+    } catch {
+      return [];
+    }
+  };
+
+  // ---- 组代表路径（ADR 0027 §B） ----------------------------------------------
+  // 成组结果同时产出影刀 Selector.Path 口径的 path：编辑器才能像单元素一样画
+  // 「层级 + 属性」。它是**合并后的一条代表链**（根→目标，含未参与的祖先层），
+  // 不是任一原始样本 path；inCss 标出真正进组 css 的层，attrs/classModes/compound
+  // 记录复合片段（tag + id + class + 属性）如何由属性栏重新拼出同一条 css。
+  const groupClassPieces = (node) => {
+    const out = [];
+    for (const cls of stableClassesOf(node)) {
+      const piece = cls.trimmed
+        ? `[class*="${attrValue(cls.value)}"]`
+        : "." + CSS.escape(cls.value);
+      out.push({ value: cls.value, mode: cls.trimmed ? "包含" : "精确", piece });
+    }
+    return out;
+  };
+
+  const groupEntryForNode = (node, fragment, inCss, applied, compound) => {
+    const tag = node.tagName.toLowerCase();
+    const members = Array.isArray(applied) ? applied : null;
+    let id = null;
+    let classes = [];
+    const classModes = {};
+    const usedClasses = [];
+    const attrs = [];
+    let nthOfType = null;
+    if (members) {
+      for (const item of members) {
+        if (!item) continue;
+        if (item.kind === "id") id = item.value;
+        else if (item.kind === "class") {
+          classModes[item.value] = item.mode || "精确";
+          if (!usedClasses.includes(item.value)) usedClasses.push(item.value);
+        } else if (item.kind === "attr") {
+          attrs.push({ name: item.name, value: item.value || "", op: item.op || "=" });
+        }
+      }
+      classes = [...usedClasses];
+      const seen = new Set(classes);
+      for (const cls of classListOf(node)) {
+        if (!seen.has(cls)) { seen.add(cls); classes.push(cls); }
+      }
+    } else {
+      // 前缀/未参与层沿用单元素 pathEntryFor 的字段；「包含」类用 base 名承载，
+      // 与 selector_tree.compose 对 [class*="base"] 的重组口径一致。
+      const pieces = groupClassPieces(node);
+      classes = [...new Set(pieces.map((piece) => piece.value))];
+      for (const piece of pieces) {
+        if (!fragment.includes(piece.piece)) continue;
+        usedClasses.push(piece.value);
+        classModes[piece.value] = piece.mode;
+      }
+      const stableId = stableIdOf(node);
+      if (stableId && fragment === "#" + CSS.escape(stableId)) id = stableId;
+      const nthMatch = fragment.match(/:nth-of-type\((\d+)\)/);
+      if (nthMatch) nthOfType = Number(nthMatch[1]);
+    }
+    const entry = {
+      tag, id, classes, usedClasses, classModes, nthOfType, fragment, inCss,
+    };
+    if (attrs.length) entry.attrs = attrs;
+    if (compound) entry.compound = true;
+    return entry;
+  };
+
+  const groupEntryCss = (entry) => {
+    if (!entry.compound) return entry.fragment;
+    let out = entry.tag;
+    if (entry.id) out += "#" + CSS.escape(entry.id);
+    const modes = entry.classModes || {};
+    for (const name of entry.usedClasses || []) {
+      out += modes[name] === "包含"
+        ? `[class*="${attrValue(name)}"]`
+        : "." + CSS.escape(name);
+    }
+    if (entry.nthOfType != null) out += `:nth-of-type(${entry.nthOfType})`;
+    for (const attr of entry.attrs || []) {
+      if (attr.op === "exists") out += `[${attr.name}]`;
+      else if (attr.op === "*=" || attr.op === "*") {
+        out += `[${attr.name}*="${attrValue(attr.value)}"]`;
+      } else out += `[${attr.name}="${attrValue(attr.value)}"]`;
+    }
+    return out;
+  };
+
+  // 与 capture_kit.selector_tree.compose 同口径：只收 inCss 层，目标级必选；
+  // 相邻层用 " > "，隔了被勾掉的层用后代空格。
+  const groupComposePath = (entries) => {
+    const picked = [];
+    entries.forEach((entry, index) => { if (entry.inCss) picked.push(index); });
+    const last = entries.length - 1;
+    if (!picked.length || picked[picked.length - 1] !== last) picked.push(last);
+    let out = "";
+    let prev = null;
+    for (const index of picked) {
+      if (prev !== null) out += index === prev + 1 ? " > " : " ";
+      out += groupEntryCss(entries[index]);
+      prev = index;
+    }
+    return out;
+  };
+
+  // 全链（根→目标）上标出 kept/inCss，产出代表路径；跨 shadow 不产 path
+  // （层级模型不表达 ::shadow 分段，留回可编辑文本框）。
+  const groupPathFor = (targetB, kept, conciseChain) => {
+    const chain = groupAbsoluteLevels(targetB);
+    if (chain.some((level) => level.boundaryBefore)) return null;
+    return chain.map((level) => {
+      const item = kept.get(level.node);
+      if (!item) {
+        const fragment = pathEntryFor(level.node).fragment;
+        return groupEntryForNode(level.node, fragment, false, null, false);
+      }
+      if (item.kind === "rel") {
+        return groupEntryForNode(
+          level.node, item.fragment, true, item.applied || [], true,
+        );
+      }
+      const included = !conciseChain || conciseChain.has(level.node);
+      const fragment = pathEntryFor(level.node).fragment;
+      return groupEntryForNode(level.node, fragment, included, null, false);
+    });
+  };
+
+  // 样本校验与 <a> 父节点修正（影刀 validateSimilarElementAndFix）：
+  // 标签不同时把其中的 <a> 换成 parentElement，去重后数量不变且标签一致才继续。
+  const groupFixSamples = (elA, elB) => {
+    if (!elA || !elB || elA.nodeType !== 1 || elB.nodeType !== 1) return null;
+    if (elA === elB) return null;
+    let samples = [elA, elB];
+    if (samples[0].tagName !== samples[1].tagName) {
+      const fixed = samples.map((el) => (el.tagName === "A" ? el.parentElement : el));
+      if (fixed.some((el) => !el || el.nodeType !== 1)) return null;
+      const uniq = fixed.filter((el, index) => fixed.indexOf(el) === index);
+      if (uniq.length !== samples.length) return null;
+      if (uniq[0].tagName !== uniq[1].tagName) return null;
+      samples = uniq;
+    }
+    return samples;
+  };
+
+  const groupCovers = (hits, targets) => targets.every((target) => hits.includes(target));
+  const groupSameList = (a, b) =>
+    a.length === b.length && a.every((item, index) => item === b[index]);
+
+  const groupNamesFor = (node) => {
+    const names = [...attributeOrderFor(node)];
+    for (const attr of extractAttributes(node)) {
+      if (!names.includes(attr.name)) names.push(attr.name);
+    }
+    return names;
+  };
+
+  // 真实查询驱动的成组：返回 {ok, css, matchedCount, diagnostics} 或
+  // {ok:false, reason:"same-element"|"not-similar"|"no-common-ancestor"|"nested-sample"|"single-sample"}。
+  const groupBuildSimilar = (elA, elB) => {
+    if (elA === elB) return { ok: false, reason: "same-element" };
+    const samples = groupFixSamples(elA, elB);
+    if (!samples) return { ok: false, reason: "not-similar" };
+    const [targetA, targetB] = samples;
+    const targets = [targetA, targetB];
+    const absA = groupAbsoluteLevels(targetA);
+    const absB = groupAbsoluteLevels(targetB);
+    let commonIdx = -1;
+    const limit = Math.min(absA.length, absB.length);
+    for (let i = 0; i < limit; i += 1) {
+      if (absA[i].node === absB[i].node) commonIdx = i;
+      else break;
+    }
+    if (commonIdx < 0) return { ok: false, reason: "no-common-ancestor" };
+    const common = absA[commonIdx].node;
+    if (common === targetA || common === targetB) {
+      return { ok: false, reason: "nested-sample" };
+    }
+    const relA = absA.slice(commonIdx + 1);
+    const relB = absB.slice(commonIdx + 1);
+    if (!relA.length || !relB.length) return { ok: false, reason: "single-sample" };
+
+    const prefix = absA.slice(0, commonIdx + 1).map((level) => ({
+      node: level.node,
+      boundaryBefore: level.boundaryBefore,
+      fragment: pathEntryFor(level.node).fragment,
+      relation: " > ",
+    }));
+
+    const sameShape = relA.length === relB.length && relA.every((level, index) =>
+      level.node.tagName === relB[index].node.tagName
+      && level.boundaryBefore === relB[index].boundaryBefore);
+    let relLevels;
+    if (sameShape) {
+      relLevels = relB.map((level) => ({
+        node: level.node,
+        boundaryBefore: level.boundaryBefore,
+        relation: " > ",
+        fragment: level.node.tagName.toLowerCase(),
+        selected: false,
+        applied: [],
+      }));
+    } else {
+      // 深度/结构不同的样本：仅当不跨 shadow 时用「公共祖先下的后代 + 叶标签」起手，
+      // 后续属性试探仍由真实查询校验是否覆盖两个样本（否则宁可不向下降级到错误）。
+      if (relA.some((level) => level.boundaryBefore)
+        || relB.some((level) => level.boundaryBefore)) {
+        return { ok: false, reason: "not-similar" };
+      }
+      const leaf = relB[relB.length - 1].node;
+      relLevels = [{
+        node: leaf,
+        boundaryBefore: false,
+        relation: " ",
+        fragment: leaf.tagName.toLowerCase(),
+        selected: false,
+        applied: [],
+      }];
+    }
+
+    let baseHits = groupQuery(groupRenderSelector([...prefix, ...relLevels]));
+    if (!groupCovers(baseHits, targets)) {
+      if (!sameShape) return { ok: false, reason: "not-similar" };
+      // 同形假设失败时仍给一次后代叶标签机会（真实查询说了算）。
+      if (relB.some((level) => level.boundaryBefore)) {
+        return { ok: false, reason: "not-similar" };
+      }
+      const leaf = relB[relB.length - 1].node;
+      relLevels = [{
+        node: leaf,
+        boundaryBefore: false,
+        relation: " ",
+        fragment: leaf.tagName.toLowerCase(),
+        selected: false,
+        applied: [],
+      }];
+      baseHits = groupQuery(groupRenderSelector([...prefix, ...relLevels]));
+      if (!groupCovers(baseHits, targets)) {
+        return { ok: false, reason: "not-similar" };
+      }
+    }
+
+    let previousHits = baseHits;
+    const constraints = [];
+    const tryFragment = (index, suffix, applied) => {
+      const trial = relLevels.map((level, idx) => (idx === index
+        ? {
+          ...level,
+          fragment: level.fragment + suffix,
+          selected: true,
+          applied: [...(level.applied || []), applied],
+        }
+        : level));
+      const hits = groupQuery(groupRenderSelector([...prefix, ...trial]));
+      if (hits.length >= previousHits.length) return false;
+      if (!groupCovers(hits, targets)) return false;
+      relLevels = trial;
+      previousHits = hits;
+      constraints.push(relLevels[index].node.tagName.toLowerCase() + suffix);
+      return true;
+    };
+
+    // 影刀 makePathMinimal：从叶到根逐个节点试候选属性；isValidPath 要求
+    // 「命中数严格减少 + 仍覆盖全部样本」，不满足就保持原状去试下一个。
+    for (let i = relLevels.length - 1; i >= 0; i -= 1) {
+      const node = relLevels[i].node;
+      const attrs = extractAttributes(node);
+      for (const name of groupNamesFor(node)) {
+        if (GROUP_EXCLUDED_ATTRS.has(name)) continue;  // useText=false：不拿样本差异当共同特征
+        if (name === "class") {
+          for (const cls of stableClassesOf(node)) {
+            const suffix = cls.trimmed
+              ? `[class*="${attrValue(cls.value)}"]`
+              : "." + CSS.escape(cls.value);
+            if (!relLevels[i].fragment.endsWith(suffix)) {
+              tryFragment(i, suffix, {
+                kind: "class",
+                value: cls.value,
+                mode: cls.trimmed ? "包含" : "精确",
+              });
+            }
+          }
+          continue;
+        }
+        if (name === "id") {
+          const stable = stableIdOf(node);
+          if (stable) {
+            tryFragment(i, "#" + CSS.escape(stable), {
+              kind: "id", value: stable,
+            });
+          }
+          continue;
+        }
+        if (name === "index-of-type") continue;
+        if (name === "src") {
+          const raw = node.getAttribute("src");
+          if (!raw) continue;
+          const path = String(raw).split(/[?#]/)[0];
+          if (!path) continue;
+          if (!tryFragment(i, `[src*="${attrValue(path)}"]`, {
+            kind: "attr", name: "src", value: path, op: "*=",
+          })) {
+            tryFragment(i, "[src]", { kind: "attr", name: "src", value: "", op: "exists" });
+          }
+          continue;
+        }
+        const attr = attrs.find((entry) => entry.name === name);
+        if (!attr || attr.value == null) continue;
+        if (!tryFragment(i, `[${name}="${attrValue(attr.value)}"]`, {
+          kind: "attr", name, value: attr.value, op: "=",
+        })) {
+          tryFragment(i, `[${name}]`, { kind: "attr", name, value: "", op: "exists" });
+        }
+      }
+    }
+
+    // 影刀 handleSkipNodes：非叶、非语义标签、未挂已选属性的节点逐个删；
+    // 只有命中元素引用与顺序完全不变才永久删，否则恢复。
+    const removed = [];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = relLevels.length - 2; i >= 0; i -= 1) {
+        const level = relLevels[i];
+        if (level.boundaryBefore || level.selected) continue;
+        if (i + 1 < relLevels.length && relLevels[i + 1].boundaryBefore) continue;
+        const tag = level.node.tagName.toLowerCase();
+        if (GROUP_SKIP_TAGS.has(tag)) continue;
+        const trial = relLevels.map((entry) => ({ ...entry }));
+        trial.splice(i, 1);
+        if (i < trial.length && !trial[i].boundaryBefore) trial[i].relation = " ";
+        const hits = groupQuery(groupRenderSelector([...prefix, ...trial]));
+        if (groupSameList(hits, previousHits)) {
+          relLevels = trial;
+          removed.push(tag);
+          changed = true;
+          break;
+        }
+      }
+    }
+
+    const hasShadow = [...prefix, ...relLevels].some((level) => level.boundaryBefore);
+    let finalCss = groupRenderSelector([...prefix, ...relLevels]);
+    let finalHits = groupQuery(finalCss);
+    let conciseChain = null;
+    if (!hasShadow) {
+      // 输出用短前缀（与单元素捕获 cssSelectorFor 同口径）而不是整条 html 链；
+      // 只有真查命中集与收缩结果等量且仍覆盖样本时才采用，否则退回完整前缀。
+      const connector = relLevels[0].relation === " " ? " " : " > ";
+      const rest = relLevels.slice(1)
+        .map((level) => (level.relation === " " ? " " : " > ") + level.fragment)
+        .join("");
+      const concise = cssSelectorFor(common) + connector + relLevels[0].fragment + rest;
+      const conciseHits = groupQuery(concise);
+      if (conciseHits.length === previousHits.length && groupCovers(conciseHits, targets)) {
+        finalCss = concise;
+        finalHits = conciseHits;
+        const shortCount = cssChainFor(common).length;
+        conciseChain = new Set(
+          groupAbsoluteLevels(common).slice(-shortCount).map((level) => level.node),
+        );
+      }
+    }
+    // 组代表路径：非 shadow 才构建；以 path 按 compose 口径重组的 canonical css 为准
+    // （回查仍覆盖样本且 ≥2 才采用，否则退回无 path 的旧 css，不拿错路径充数）。
+    let groupPath = null;
+    if (!hasShadow) {
+      const kept = new Map();
+      for (const level of prefix) {
+        kept.set(level.node, { kind: "prefix", fragment: level.fragment });
+      }
+      for (const level of relLevels) {
+        kept.set(level.node, {
+          kind: "rel", fragment: level.fragment, applied: level.applied || [],
+        });
+      }
+      const entries = groupPathFor(targetB, kept, conciseChain);
+      if (entries && entries.length) {
+        const canonical = groupComposePath(entries);
+        const canonicalHits = groupQuery(canonical);
+        if (canonical && groupCovers(canonicalHits, targets) && canonicalHits.length >= 2) {
+          groupPath = entries;
+          finalCss = canonical;
+          finalHits = canonicalHits;
+        }
+      }
+    }
+    if (!groupCovers(finalHits, targets) || finalHits.length < 2) {
+      return { ok: false, reason: "not-similar" };
+    }
+    return {
+      ok: true,
+      css: finalCss,
+      matchedCount: finalHits.length,
+      path: groupPath,
+      diagnostics: {
+        algorithm: "yingdao-v2",
+        sampleTags: [targetA.tagName.toLowerCase(), targetB.tagName.toLowerCase()],
+        commonAncestor: common.tagName.toLowerCase(),
+        sameShape,
+        baseMatched: baseHits.length,
+        matchedCount: finalHits.length,
+        constraints,
+        removed,
+        shadow: hasShadow,
+      },
+    };
+  };
   // ---- 纯函数区结束 ----
 
   const ensureHint = () => {
@@ -953,6 +1470,17 @@
     }
   });
 
+  const resolveGroupFirst = (sample) => {
+    if (lastCapturedEl && lastCapturedEl.isConnected !== false) return lastCapturedEl;
+    if (!sample) return null;
+    for (const selector of [sample.fullPath, sample.css]) {
+      if (typeof selector !== "string" || !selector) continue;
+      const hits = groupQuery(selector);
+      if (hits.length) return hits[0];
+    }
+    return null;
+  };
+
   // 真正落地一次捕获：buildDescriptor → 视口截图 → 经 background 回传。
   const capture = async (e) => {
     if (!armed) return;
@@ -976,7 +1504,35 @@
       setHint("扩展已重载 · 请刷新本页（⌘/Ctrl+R）后重新捕获");
       return;
     }
-    const descriptor = buildDescriptor(el);
+    const baseDescriptor = buildDescriptor(el);
+    let descriptor = baseDescriptor;
+    if (pendingGroup) {
+      const first = resolveGroupFirst(pendingGroup);
+      const groupResult = first
+        ? groupBuildSimilar(first, el)
+        : { ok: false, reason: "first-sample-not-found" };
+      if (groupResult.ok) {
+        const groupSelector = { css: groupResult.css, candidates: [] };
+        if (Array.isArray(groupResult.path) && groupResult.path.length) {
+          groupSelector.path = groupResult.path;
+        }
+        descriptor = {
+          ...baseDescriptor,
+          elementKind: "group",
+          selector: groupSelector,
+          verifyCount: groupResult.matchedCount,
+          metadata: {
+            ...baseDescriptor.metadata,
+            captureSamples: 2,
+            group: groupResult.diagnostics,
+          },
+        };
+      } else {
+        // 成组失败也把第二样本原样回传（带原因）：能力层可退回路径合并或给出
+        // 结构化错误，不让一次有效点选变成静默无回包。
+        descriptor = { ...baseDescriptor, groupFailure: groupResult.reason };
+      }
+    }
     // ★ 先**收掉覆盖层再截图**：视口图会被裁成元素缩略图，顶着红框/hint 条拍进去
     //   等于把「选中态」存进资产。rect 已在上一步取好，overlay 是 fixed 定位，
     //   移除它不改任何布局。
@@ -998,6 +1554,7 @@
       return;
     }
     lastCaptureAt = now;
+    if (!pendingGroup) lastCapturedEl = el;   // 仅供下一次「捕获相似元素」找回首样本
     clearCaptureCursor();   // 已捕获：不再处于「就绪待点」状态
   };
 
@@ -1050,11 +1607,16 @@
   // 独立于捕获覆盖层（自己的元素数组 + 自己的清除），超时自动消失。
   let verifyBoxes = [];
   let verifyFlashTimer = null;
+  let verifyAnims = [];
   const clearVerifyFlash = () => {
     if (verifyFlashTimer) {
       clearTimeout(verifyFlashTimer);
       verifyFlashTimer = null;
     }
+    for (const anim of verifyAnims) {
+      try { anim.cancel(); } catch { /* 动画已结束 / 不支持 */ }
+    }
+    verifyAnims = [];
     for (const node of verifyBoxes) {
       try { node.remove(); } catch { /* 页面已卸载 */ }
     }
@@ -1079,7 +1641,19 @@
       document.documentElement.appendChild(node);
       verifyBoxes.push(node);
     }
-    if (!persist) verifyFlashTimer = setTimeout(clearVerifyFlash, 1600);
+    if (!persist) {
+      // flash 校验：黄框停留并闪烁（WAAPI 不受页面 CSP 的 inline-style 限制）。
+      // 截图与预览（persist=true）保持静态，避免截图拍到半透明的淡框。
+      for (const node of verifyBoxes) {
+        if (typeof node.animate !== "function") continue;
+        verifyAnims.push(node.animate(VERIFY_BLINK_KEYFRAMES, {
+          duration: VERIFY_BLINK_MS,
+          iterations: VERIFY_BLINK_ITERATIONS,
+          easing: "ease-in-out",
+        }));
+      }
+      verifyFlashTimer = setTimeout(clearVerifyFlash, VERIFY_FLASH_MS);
+    }
   };
   // 截图用的一次性高亮：画好 → 等 background 拍完（≈200ms）→ 自己收走。
   // 不能复用 persist=true 就走人：那样框会一直留到下一次预览，用户关掉编辑器才消失。
@@ -1135,6 +1709,7 @@
     }
     if (msg && msg.type === "rpa-capture-arm") {
       armed = msg.armed === true;
+      pendingGroup = armed && msg.group && typeof msg.group === "object" ? msg.group : null;
       if (armed) {
         // 进捕获态先清掉遗留的预览黄框：捕获红框下面压着上一轮的黄框，
         // 用户分不清哪些框是「这次框选的」哪些是「刚才预览剩的」。
@@ -1164,7 +1739,12 @@
   // 跟上「此刻是否在捕获态」，不必等下一次 arm。
   try {
     chrome.runtime.sendMessage({ type: "rpa-capture-state" })
-      .then((reply) => { if (reply && reply.armed) armed = true; })
+      .then((reply) => {
+        if (reply && reply.armed) {
+          armed = true;
+          pendingGroup = reply.group && typeof reply.group === "object" ? reply.group : null;
+        }
+      })
       .catch(() => { /* SW 重启中：等后续 arm 广播 */ });
   } catch { /* 极端：runtime 不可用 */ }
 })();

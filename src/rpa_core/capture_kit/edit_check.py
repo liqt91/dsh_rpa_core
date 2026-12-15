@@ -25,11 +25,19 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, replace
 from typing import Any
 
 # 与影刀 ``validateType`` 同构；多一个值就多一条路径，别偷偷加。
 VALIDATE_TYPES = ("structure", "selector", "semantic")
+
+# 命中后高亮框的展示期（秒）：与扩展 ``content.js`` 的 ``VERIFY_FLASH_MS = 2300``、
+# 桌面 ``desktop_highlight._FLASH_SECONDS = 2.3`` 同口径（改一处必须三处一起改）。
+# 校验回包往往在框还在闪的时候就到了，编辑器若立刻弹回来会正好盖住刚闪的命中框
+# ——所以**有框可闪时**要等展示期走完再把编辑窗拿出来（win32 框在 worker 里等，
+# Web 编辑层在前端按 ``rpa.verifyDraft`` 返回的 ``flashed`` 等）。
+FLASH_HOLD_SECONDS = 2.3
 
 # 属性选择器缺值：``[title=]`` / ``[title=""]`` 之外的空值形态
 _EMPTY_ATTR = re.compile(r"\[\s*[\w-]+\s*=\s*\]")
@@ -41,8 +49,9 @@ _TRAILING_COMBINATOR = (">", "+", "~", ",")
 class EditCheckResult:
     """编辑期校验结果（字段对齐影刀 ``ValidateResult``，§5.2）。
 
-    ``success`` 的口径是**恰好命中 1 个**——0 个和多个都不算通过。但这只是
-    提示口径：编辑框**不拿它拦保存**（弹窗类元素编辑时本来就不在屏幕上）。
+    ``success`` 的口径对齐影刀 ``ValidateResult.IsSuccess``：**至少命中 1 个**
+    （`elementCount > 0`），不是「必须唯一命中」。多命中仍是提示（用户可再收窄），
+    编辑框**不拿它拦保存**（弹窗类元素编辑时本来就不在屏幕上）。
     """
 
     success: bool
@@ -160,8 +169,14 @@ def check_structure(kind: Any, selector: Any) -> str | None:
     return f"不认识的元素类型：{kind or '(空)'}"
 
 
-def _message_for(result: EditCheckResult) -> str:
-    """把结果翻成编辑框里的那一行字（对齐影刀 UI 文案的口气）。"""
+def _message_for(result: EditCheckResult, *, group: bool = False) -> str:
+    """把结果翻成编辑框里的那一行字（对齐影刀 UI 文案的口气）。
+
+    ``group=True`` 是相似元素组（一条 css 命中一组）：沿用影刀
+    ``ValidateResult.IsSuccess = elementCount > 0``——命中 1 个也算过，相似元素组
+    没有「≥2 个」的硬门槛（影刀校验/保存都不查数量下限）；文案同样「已找到 N 个元素」，
+    不能套单元素「必须唯一」那套去报「不唯一，再收窄」。
+    """
     if result.cancelled:
         return "校验已取消"
     if result.error_code == "syntax":
@@ -172,11 +187,50 @@ def _message_for(result: EditCheckResult) -> str:
         return "未找到元素：目标窗口的无障碍树还没建起来，先点一下该窗口再校验"
     if result.error_code:
         return f"无法校验：{result.error_code}"
-    if result.count == 1:
-        return "找到 1 个元素"
-    if result.count > 1:
-        return f"找到 {result.count} 个元素，不唯一，可以再勾一层属性收窄"
+    # 影刀 ValidateResult：isSuccess = elementCount > 0，文案「已找到{0}个元素」。
+    # 相似元素组同口径：命中 1 个也放行（见《影刀相似元素实现报告》isValidPath）。
+    if result.count >= 1:
+        return f"已找到 {result.count} 个元素"
+    if group:
+        return "未找到相似元素，请确认页面已打开"
     return "未找到元素，请确认窗口已激活"
+
+
+def flashed(result: EditCheckResult, *, kind: str | None = None) -> bool:
+    """这次校验结果有没有让用户看到命中框（有才值得把编辑器多藏一会儿等它闪完）。
+
+    - 网页（browser）：命中 ≥1 就画黄框闪烁（扩展 ``flashElements``）；
+    - 桌面/图像：只有拿到命中矩形才画红框——``DesktopElementVerifier._flash``
+      仅在 ``rect`` 非空时调；图像腿不画高亮框（只置前）。
+    """
+    if not result.success or result.cancelled or result.error_code:
+        return False
+    if result.count < 1:
+        return False
+    if kind == "browser":
+        return True
+    return result.rect is not None
+
+
+def wait_flash_done(
+    started: float,
+    result: EditCheckResult,
+    *,
+    kind: str | None = None,
+    sleep: Any = None,
+) -> None:
+    """有框在闪时，等展示期走完（从 ``started`` 的单调时钟起算）再放编辑器回来。
+
+    桌面腿的高亮是同步阻塞的（``flash_rect`` 跑完整段展示期才返回），到这里
+    剩余通常 ≈ 0；网页腿扩展的闪烁是异步动画、回包很快，就把没走完的等完。
+    无框可闪（0 命中 / 报错 / 桌面无 rect）立即返回，不白等。
+    """
+    if not flashed(result, kind=kind):
+        return
+    remaining = FLASH_HOLD_SECONDS - (time.monotonic() - started)
+    if remaining <= 0:
+        return
+    (sleep or time.sleep)(remaining)
 
 
 def check_draft(
@@ -187,6 +241,7 @@ def check_draft(
     validate_type: str = "selector",
     verifier: Any = None,
     want_shot: bool = True,
+    group: bool = False,
 ) -> EditCheckResult:
     """对「当前编辑态」跑一次校验（不落盘、不改描述符）。
 
@@ -208,6 +263,10 @@ def check_draft(
         )
 
     resolved_kind = kind or descriptor.get("kind")
+    is_group = bool(
+        group
+        or (isinstance(descriptor, dict) and descriptor.get("elementKind") == "group")
+    )
 
     if validate_type == "semantic":
         return EditCheckResult(
@@ -266,17 +325,23 @@ def check_draft(
         window_handle=payload.get("windowHandle"),
         shot=shot if isinstance(shot, dict) else None,
     )
-    # 恰好 1 个才算过（影刀 ``IsSuccess`` 口径，§5.2）。
+    # 单元素与相似元素组统一：至少命中 1 个即算过（影刀 ``ValidateResult.IsSuccess``
+    # = elementCount > 0，见《影刀元素编辑方式报告》§6.2——不是「必须唯一命中」；
+    # 相似元素组也没有「≥2」门槛，见《影刀相似元素实现报告》）。
+    enough = checked.count >= 1
     return replace(
         checked,
-        success=checked.count == 1 and not checked.error_code,
-        message=_message_for(checked),
+        success=enough and not checked.error_code,
+        message=_message_for(checked, group=is_group),
     )
 
 
 __all__ = [
+    "FLASH_HOLD_SECONDS",
     "VALIDATE_TYPES",
     "EditCheckResult",
     "check_draft",
     "check_structure",
+    "flashed",
+    "wait_flash_done",
 ]

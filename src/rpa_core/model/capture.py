@@ -58,6 +58,9 @@ class ElementDescriptor(BaseModel):
       画层级树，``inCss`` 标记哪些层组成了主 css（编辑器初始勾选）；用户勾选层级后
       按 ``fragment`` 重组主 css。它与 ``css`` 出自**同一个**片段生成处
       （``content.js::pathEntryFor``），所以树上的路径与真正下发执行的选择器必然是同一条。
+      相似元素组（``elementKind=group``）同样可带 ``path``：一条**合并后的代表链**
+      （影刀 ``Selector.Path`` 口径，ADR 0027 §B；不是两份样本的原始 path），供编辑器
+      复用同一套层级/属性面。
     - desktop: ``{"locator": <DesktopLocator 文档>}``
 
     browser 的 ``metadata`` 另可携带语义特征（``role`` / ``accessibleName`` /
@@ -183,22 +186,23 @@ def _path_errors(element: ElementDescriptor) -> list[dict]:
 def _group_errors(element: ElementDescriptor) -> list[dict]:
     """相似元素组（ADR 0026 S2）的语义校验。
 
-    组 = 一条命中 N≥2 个的 selector；必须：
+    组 = 一条命中 N≥1 个的 selector；必须：
     - kind=browser（桌面另立方案，见 ADR §3）；
-    - verifyCount≥2（单点不成组——"捕获相似元素"若只命中 1 个，不该占一个组资产）；
-    - 有 path（成组原料；用户可据它再编辑组 selector）。
+    - verifyCount≥1（影刀 ``ValidateResult``：``isSuccess = elementCount > 0``，相似元素
+      组命中 1 个也合法；校验/保存都不查「至少 2 个」下限）。
+
+    ★ ``selector.path`` 可选：存在时是合并后的代表路径（ADR 0027 §B，供编辑器画
+    层级/属性），由 ``_path_errors`` 校验；旧组资产 / shadow 组没有 path 仍合法。
     """
     if element.element_kind != "group":
         return []
     errors: list[dict] = []
     if element.kind != "browser":
         errors.append({"path": "elementKind", "message": "相似元素组只支持 browser 元素"})
-    if element.verify_count < 2:
+    if element.verify_count < 1:
         errors.append(
-            {"path": "verifyCount", "message": "相似元素组需要 verifyCount≥2（单点不成组）"}
+            {"path": "verifyCount", "message": "相似元素组需要 verifyCount≥1（至少命中一个元素）"}
         )
-    if not isinstance(element.selector.get("path"), list) or not element.selector["path"]:
-        errors.append({"path": "selector.path", "message": "相似元素组需要 path 作为成组原料"})
     return errors
 
 

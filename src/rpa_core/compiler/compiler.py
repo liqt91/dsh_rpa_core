@@ -508,7 +508,15 @@ class WorkflowCompiler:
                 if not parts or parts[0] not in workflow.inputs:
                     raise WorkflowCompileError(f"Unknown workflow input reference: {reference}")
             elif root == "steps":
-                if len(parts) < 2 or parts[0] not in step_ids:
+                # 运行期 scopes["steps"][id] = {value, outputs, effects, diagnostics}，
+                # 用户输出一律在 outputs 一层下；简写 steps.<id>.<键> 编译放行会到运行期
+                # 才炸 INVALID_REFERENCE，所以形状在这里收严。
+                if len(parts) < 3 or parts[1] != "outputs":
+                    raise WorkflowCompileError(
+                        "Step references must use steps.<id>.outputs.<key>: "
+                        f"{reference}"
+                    )
+                if parts[0] not in step_ids:
                     raise WorkflowCompileError(f"Unknown or forward step reference: {reference}")
             elif root == "loop":
                 if not parts or (

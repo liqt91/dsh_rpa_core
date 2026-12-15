@@ -273,7 +273,8 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
       if (sel === '.dockFold') return []
       return []
     },
-    addEventListener() {},
+    _handlers: {},
+    addEventListener(type, fn) { (this._handlers[type] ||= []).push(fn) },
     activeElement: null,
   }
   const defaults = {
@@ -298,7 +299,8 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
     // 默认按「桌面编辑框不可用」处理：详情走页面兜底——这样既有详情用例覆盖的是
     // 非 Windows 路径；win32 路径由 sequences 显式给 editing 响应的用例覆盖。
     'rpa.editElement': { ok: false, code: 'EDIT_DIALOG_UNAVAILABLE' },
-    'window.restore': { ok: true },
+    'rpa.restoreWindow': { ok: true, restored: false },
+    'rpa.recaptureElement': { ok: true, captureId: 'c-next', name: '元素1', nodeId: null },
   }
   const sandbox = {
     document: doc,
@@ -327,6 +329,7 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
     `globalThis.__api = {
        startCapture, pollCapture, confirmElemDialog, cancelElemDialog,
        openAssetDetail, renderElementsPanel, deleteAsset,
+       setSession: (s) => { captureSession = s; capturePhase = 'pending' },
        session: () => captureSession,
        setState: (missing, elements) => { pickMissing = missing; pickElements = elements; renderElementsPanel() },
      }
@@ -337,7 +340,10 @@ function makeContext({ responses = {}, sequences = {} } = {}) {
   // editor.html 里 #elemDialog 起始就是 hidden（编辑框只在需要时才打开），
   // shim 要如实反映，否则「没弹框」的断言会撞在 El 的默认 hidden=false 上。
   nodeById('elemDialog').hidden = true
-  return { ctx, timers, calls, api: vm.runInContext('globalThis.__api', ctx) }
+  return {
+    ctx, timers, calls, api: vm.runInContext('globalThis.__api', ctx),
+    keydown: doc._handlers.keydown || [],
+  }
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -353,6 +359,7 @@ async function startOnce(options = {}) {
   return run
 }
 
+const callsOf = (run) => run.calls
 const dialogNode = () => nodeById('elemDialog')
 const nameNode = () => nodeById('elemDialogName')
 const saveNode = () => nodeById('elemDialogSave')
@@ -372,7 +379,9 @@ await checkAsync('渲染层：点唯一的按钮就起捕获，不预填名字�
 await checkAsync('渲染层：抓完弹编辑框，名字预填、可保存', async () => {
   const { calls } = await startOnce()
   assert(calls.some((c) => c.name === 'rpa.capturePoll'), '没轮询捕获结果')
-  assert(calls.some((c) => c.name === 'window.restore'), '抓完没把主窗拉回来')
+  assert(calls.some((c) => c.name === 'rpa.restoreWindow'), '抓完没让后端兜底还原主窗')
+  assert(!calls.some((c) => c.name === 'window.restore'),
+    '又直接调了 ppx window.restore（会把最大化的主窗缩回普通大小）')
   assert(dialogNode().hidden === false, '抓完没弹编辑框')
   assert(nameNode().value === '元素1', `名字没预填：${nameNode().value}`)
   assert(saveNode().disabled === false, '保存按钮是禁用的')
@@ -427,6 +436,12 @@ await check('契约层：校验先收起编辑层再跑活体，回来才放开'
   assert(hideAt < liveAt, '先跑活体才藏层——红框会画在弹层背后')
   assert(liveAt < showAt, '活体还没跑完就把编辑层放回来了')
   assert(toastAt < showAt, '提示条没覆盖整个校验过程')
+  // 命中框还要闪约 2.3s：结果回来但框还在闪时先继续藏着，闪完才回框。
+  const flashedAt = block.indexOf('res.flashed')
+  const waitAt = block.indexOf('setTimeout(resolve, remaining)')
+  assert(flashedAt > liveAt, '没按后端返回的 flashed 判断要不要等闪烁')
+  assert(waitAt > flashedAt, '闪烁等待没排在拿到活体结果之后')
+  assert(waitAt < showAt, '闪烁等待必须在编辑层放回来（finally）之前')
 })
 
 await check('契约层：改勾选就作废旧校验结论（两个重组分支都要）', () => {
@@ -465,6 +480,30 @@ await checkAsync('渲染层：校验成功显示「找到 1 个」并带出截�
   assert(!hasClass(dialogNode(), 'checking'), '校验完没把编辑层放回来')
   assert(nodeById('elemToast').hidden === true, '提示条没收')
   assert(calls.some((c) => c.name === 'rpa.verifyDraft'), '没走活体校验')
+})
+
+await checkAsync('渲染层：命中后闪烁期保持编辑层隐藏，闪完才回框并显示结果', async () => {
+  const run = await startOnce({
+    responses: {
+      'rpa.elementValidate': { ok: true, valid: true },
+      'rpa.verifyDraft': {
+        ok: true, success: true, count: 2, message: '已找到 2 个元素',
+        errorCode: null, flashed: true, shot: null,
+      },
+    },
+  })
+  const pending = nodeById('elemDialogValidate').click()
+  await flush()
+  assert(hasClass(dialogNode(), 'checking'), '闪烁期间编辑层已经弹回来（会盖住命中框）')
+  assert(nodeById('elemToast').hidden === false, '闪烁期间提示条先收了')
+  const wait = run.timers.find((t) => t.ms >= 2000 && t.ms <= 2300)
+  assert(wait, `闪烁等待没排出来：${run.timers.map((t) => t.ms)}`)
+  await wait.fn()
+  await pending
+  await flush()
+  assert(!hasClass(dialogNode(), 'checking'), '闪完没把编辑层放回来')
+  assert(nodeById('elemToast').hidden === true, '闪完提示条没收')
+  assert(hasClass(nodeById('elemDialogNote'), 'ok'), '闪完没显示校验结果')
 })
 
 await checkAsync('渲染层：未命中只给警告态，不当成错误也不拦保存', async () => {
@@ -537,6 +576,9 @@ await checkAsync('渲染层：详情优先弹桌面编辑框，页面框只是�
   await tick.fn()
   await flush()
   assert(run.calls.some((c) => c.name === 'rpa.listElements'), '改名完成后没刷新列表')
+  // 详情框关闭只走「仅最小化时还原」的兜底 RPC，绝不直接 window.restore 取消最大化。
+  assert(!run.calls.some((c) => c.name === 'window.restore'),
+    '详情关闭直接调了 window.restore，最大化的编辑器会被缩掉')
 })
 
 await checkAsync('渲染层：入库失败把原因写在框里，不关框也不刷新', async () => {
@@ -603,6 +645,65 @@ check('渲染层：面板里没有状态条/提示节点（说明走可关闭的
     assert(!nodes.some((n) => hasClass(n, banned)), `面板里还有提示节点：${banned}`)
   }
   assert(!run.calls.some((c) => c.name === 'rpa.pickPlan'), '还在探测能力并播报状态')
+})
+
+// ---------- 4c. 影刀元素编辑器快捷键（报告 §7） -------------------------------
+function pressKey(run, key) {
+  let prevented = 0
+  for (const handler of run.keydown) {
+    handler({ key, preventDefault: () => { prevented += 1 } })
+  }
+  return prevented
+}
+
+await checkAsync('快捷键 F7：校验当前编排（不藏层也走 RPC）', async () => {
+  const run = await startOnce({
+    responses: { 'rpa.verifyDraft': { ok: true, success: true, count: 2, message: '已找到 2 个元素' } },
+  })
+  const prevented = pressKey(run, 'F7')
+  await flush()
+  await flush()
+  assert(callsOf(run).some((c) => c.name === 'rpa.verifyDraft'), 'F7 没触发校验')
+  assert(prevented === 1, `F7 应 preventDefault 一次，实际 ${prevented}`)
+})
+
+await checkAsync('快捷键 F2：保存并继续（入库后接着起下一次捕获）', async () => {
+  const run = await startOnce()
+  const before = callsOf(run).filter((c) => c.name === 'rpa.startCapture').length
+  pressKey(run, 'F2')
+  await flush()
+  await flush()
+  assert(callsOf(run).some((c) => c.name === 'rpa.commitElement'), 'F2 没保存当前元素')
+  assert(dialogNode().hidden === true, 'F2 保存后编辑框没关')
+  const after = callsOf(run).filter((c) => c.name === 'rpa.startCapture').length
+  assert(after === before + 1, `保存并继续没接着起捕获：${before} → ${after}`)
+})
+
+await checkAsync('快捷键 F4：重新捕获带上当前编辑快照（不丢已编辑名字/定位）', async () => {
+  const run = await startOnce()
+  nameNode().value = '改过的名字'
+  pressKey(run, 'F4')
+  await flush()
+  await flush()
+  const call = callsOf(run).find((c) => c.name === 'rpa.recaptureElement')
+  assert(call, 'F4 没走重新捕获')
+  assert(call.args.capture_id === 'c1', `重捕丢了会话：${JSON.stringify(call.args)}`)
+  assert(call.args.carry && call.args.carry.name === '改过的名字', `重捕没带编辑快照：${JSON.stringify(call.args)}`)
+  assert(call.args.carry.selector === '#q', `重捕快照丢了定位：${JSON.stringify(call.args)}`)
+})
+
+await checkAsync('快捷键 F6：捕获相似元素带着快照起第二样本', async () => {
+  const run = await startOnce()
+  nameNode().value = '标题'
+  const before = callsOf(run).filter((c) => c.name === 'rpa.startCapture').length
+  pressKey(run, 'F6')
+  await flush()
+  await flush()
+  const starts = callsOf(run).filter((c) => c.name === 'rpa.startCapture')
+  assert(starts.length === before + 1, `F6 没起第二样本捕获：${starts.length}`)
+  const second = starts[starts.length - 1]
+  assert(second.args.group_from === 'c1', `F6 没带 group_from：${JSON.stringify(second.args)}`)
+  assert(second.args.carry && second.args.carry.name === '标题', `F6 没带编辑快照：${JSON.stringify(second.args)}`)
 })
 
 // ---------- 5. 契约层（前后端同一条链） ----------
@@ -988,6 +1089,44 @@ await checkAsync('渲染层：未勾层的属性区只读，勾属性不回勾�
   assert(final && final.args.levels[0].included === false, '取消层后重组请求还带着这层')
 })
 
+await checkAsync('渲染层：组代表路径的通用属性行可勾选/换运算符/改值并触发重组', async () => {
+  const levels = [{
+    tag: 'a', included: true, id: { on: false, value: '' },
+    classes: [{ on: true, value: 'title', mode: '精确' }],
+    nth: { on: false, value: '' }, compound: true,
+    attrs: [{ name: 'data-testid', on: true, value: 'row', op: '=' }],
+  }]
+  const { calls } = await startOnce({
+    responses: {
+      'rpa.elementEditModel': { ok: true, name: '组元素', kind: 'browser', selector: 'a.title[data-testid="row"]', levels },
+      'rpa.elementCompose': { ok: true, selector: 'a.title[data-testid="row"]' },
+    },
+  })
+  const pane = nodeById('elemDialogAttrs')
+  const boxes = walk(pane).filter((n) => n.type === 'checkbox')
+  const selects = walk(pane).filter((n) => n.tagName === 'SELECT')
+  const inputs = walk(pane).filter((n) => n.tagName === 'INPUT' && n.type !== 'checkbox')
+  assert(boxes.length === 4, `属性行数不对（id/class/序号/通用属性）：${boxes.length}`)
+  const attrSelect = selects.at(-1)
+  const options = walk(attrSelect).filter((n) => n.tagName === 'OPTION').map((n) => n.value)
+  assert(options.join(',') === '=,*=,exists', `运算符选项不对：${options}`)
+  assert(attrSelect.value === '=', `默认运算符不对：${attrSelect.value}`)
+  assert(walk(pane).some((n) => n.tagName === 'SPAN' && n.textContent === 'data-testid'),
+    '属性名没显示出来')
+  assert(inputs.at(-1).value === 'row', '属性值没填到输入框')
+  attrSelect.value = '*='
+  await attrSelect.handlers.change[0]({ type: 'change' })
+  await flush()
+  let last = calls.filter((c) => c.name === 'rpa.elementCompose').at(-1)
+  assert(last && last.args.levels[0].attrs[0].op === '*=', '换运算符没进重组请求')
+  const attrBox = boxes.at(-1)
+  attrBox.checked = false
+  await attrBox.handlers.change[0]({ type: 'change' })
+  await flush()
+  last = calls.filter((c) => c.name === 'rpa.elementCompose').at(-1)
+  assert(last && last.args.levels[0].attrs[0].on === false, '取消勾选属性没进重组请求')
+})
+
 check('契约层：桌面编辑也走内核模型与重组，前端不拼 locator', () => {
   for (const needle of [
     'dialogEditorKind = \'desktop\'',
@@ -1063,6 +1202,50 @@ await checkAsync('渲染层：桌面模型渲染成层级树与属性表，勾�
   assert(Array.isArray(compose.args.nodes), '重组没把桌面 nodes 交给后端')
   assert(compose.args.capture_id === 'c1', `没带 capture_id：${JSON.stringify(compose.args)}`)
   assert(nodeById('elemDialogPreview').value.includes('"新"'), '桌面组合定位预览没更新')
+})
+
+await checkAsync('渲染层：相似成组失败（原生框已重开）切回首样本会话，不收尾', async () => {
+  const run = makeContext({
+    sequences: {
+      'rpa.capturePoll': [
+        { ok: true, state: 'failed', reason: '不像同一类', groupReopened: true },
+      ],
+    },
+  })
+  run.api.setSession({ id: 'c2', name: '标题', nodeId: null, groupFrom: 'c1' })
+  await run.api.pollCapture()
+  await run.timers.find((t) => t.ms === 800).fn()
+  await flush()
+  const session = run.api.session()
+  assert(session && session.id === 'c1' && session.groupFrom === null,
+    `没切回首样本会话：${JSON.stringify(session)}`)
+  assert(run.timers.some((t) => t.ms === 800), '没接着轮询重开的首样本框')
+  assert(!hasClass(dialogNode(), 'checking'), '失败后编辑层还收着')
+})
+
+await checkAsync('渲染层：相似成组失败（Web 兜底）重开页面框并框内显示原因', async () => {
+  const run = makeContext({
+    responses: {
+      'rpa.capturePoll': {
+        ok: true, state: 'failed', reason: '父子关系',
+        groupReopen: {
+          captureId: 'c1',
+          preview: { name: '首个', kind: 'browser', selector: 'div.a' },
+          reason: '父子关系',
+        },
+      },
+    },
+  })
+  run.api.setSession({ id: 'c2', name: '标题', nodeId: null, groupFrom: 'c1' })
+  await run.api.pollCapture()
+  await run.timers.find((t) => t.ms === 800).fn()
+  await flush()
+  assert(dialogNode().hidden === false, 'Web 兜底没重开页面编辑框')
+  assert(nodeById('elemDialogName').value === '首个', '重开的不是首样本')
+  assert(nodeById('elemDialogNote').textContent.includes('父子关系'),
+    `框内没显示失败原因：${nodeById('elemDialogNote').textContent}`)
+  assert(hasClass(nodeById('elemDialogNote'), 'error'), '失败原因没用错误态')
+  assert(run.api.session() === null, 'Web 兜底没清掉失败的捕获会话')
 })
 
 const failed = results.filter((r) => !r.ok)

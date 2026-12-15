@@ -1,0 +1,534 @@
+// 相似元素成组算法（ADR 0026 对齐影刀网页 V2，content.js::groupBuildSimilar）真跑判据。
+//
+// 为什么不能只查源码：这组语义（真实查询驱动贪心收缩 / 属性导致丢样本必须回滚 /
+// 冗余节点删掉后命中集与顺序不变 / <a> 父节点修正 / shadow 分段）只有在 DOM 上
+// 真执行查询才成立。桩 DOM 按 CSS 选择器语义逐节点匹配，断言同时看：
+//   ① 返回的 css（字符串形态与运行时协议一致：CSS / shadow:…::shadow…）
+//   ② 用该 css 回查页面真的覆盖两个样本且命中数≥2（不是「函数返回了 ok:true」）
+//   ③ diagnostics 记录命中数与采取的约束 / 删掉的节点（捕获期抽样诊断）。
+// 用法：node scripts/check_similar_group_algorithm.mjs   （退出码非 0 = 有失败）
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(here, "..", "extension", "content.js"), "utf8");
+
+try {
+  new Function(source);
+} catch (err) {
+  console.error(`FAIL: content.js 语法错误 → ${err.message}`);
+  process.exit(1);
+}
+
+const start = source.indexOf("const ROLE_NAMES");
+const end = source.indexOf("const ensureHint = (");
+if (start < 0 || end <= start) {
+  console.error("FAIL: 未能从 content.js 定位纯函数区");
+  process.exit(1);
+}
+const slice = source.slice(start, end);
+
+// ---- 轻量 DOM / CSS 选择器替身 ---------------------------------------------
+const CSS = {
+  escape: (value) => String(value).replace(/[^A-Za-z0-9_-]/g, (ch) => `\\${ch}`),
+};
+const unescapeCss = (value) => String(value).replace(/\\(.)/g, "$1");
+
+const documentStub = {
+  documentElement: null,
+  querySelectorAll(selector) {
+    const pool = collectElements([this.documentElement]);
+    return pool.filter((node) => matchesCss(node, selector));
+  },
+  evaluate() {
+    throw new Error("桩 DOM 不支持 XPath 查询（本判据只覆盖 CSS/shadow 成组）");
+  },
+};
+
+const makeEl = (tag, spec = {}) => {
+  const attrs = { ...(spec.attrs || {}) };
+  if (spec.className && !("class" in attrs)) attrs.class = spec.className;
+  if (spec.id && !("id" in attrs)) attrs.id = spec.id;
+  const node = {
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    id: attrs.id || "",
+    className: attrs.class || "",
+    attributes: attrs,
+    textContent: spec.text || "",
+    innerText: spec.text || "",
+    shadowRoot: null,
+    parentElement: null,
+    children: [],
+    getAttribute(name) {
+      return name in this.attributes ? this.attributes[name] : null;
+    },
+    getAttributeNames() {
+      return Object.keys(this.attributes);
+    },
+    getRootNode() {
+      return this._root || documentStub;
+    },
+  };
+  for (const child of spec.children || []) appendChild(node, child);
+  if (spec.shadow) attachShadow(node, spec.shadow);
+  return node;
+};
+
+const setRoots = (node, root) => {
+  node._root = root;
+  for (const child of node.children) setRoots(child, root);
+};
+
+const appendChild = (parent, child) => {
+  parent.children.push(child);
+  child.parentElement = parent;
+  if (parent._root) setRoots(child, parent._root);
+  return child;
+};
+
+const attachShadow = (host, children) => {
+  const root = {
+    host,
+    _children: [],
+    querySelectorAll(selector) {
+      const pool = collectElements(this._children);
+      return pool.filter((node) => matchesCss(node, selector));
+    },
+  };
+  host.shadowRoot = root;
+  for (const child of children) {
+    root._children.push(child);
+    child.parentElement = null;
+    setRoots(child, root);
+  }
+  return root;
+};
+
+const collectElements = (nodes) => {
+  const out = [];
+  const walk = (node) => {
+    out.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  for (const node of nodes) {
+    if (node) walk(node);
+  }
+  return out;
+};
+
+const classListOfNode = (node) => String(node.className || "").trim().split(/\s+/).filter(Boolean);
+
+const matchesCompound = (node, compound) => {
+  if (!node || node.nodeType !== 1) return false;
+  let rest = String(compound);
+  const tagMatch = rest.match(/^([a-zA-Z][a-zA-Z0-9-]*|\*)/);
+  let tag = "*";
+  if (tagMatch) {
+    tag = tagMatch[1].toLowerCase();
+    rest = rest.slice(tagMatch[0].length);
+  }
+  if (tag !== "*" && node.tagName.toLowerCase() !== tag) return false;
+  while (rest.length) {
+    if (rest[0] === ".") {
+      const match = rest.match(/^\.((?:\\.|[^.#[\]:\s])+)/);
+      const wanted = unescapeCss(match[1]);
+      if (!classListOfNode(node).includes(wanted)) return false;
+      rest = rest.slice(match[0].length);
+      continue;
+    }
+    if (rest[0] === "#") {
+      const match = rest.match(/^#((?:\\.|[^.#[\]:\s])+)/);
+      if (String(node.id || "") !== unescapeCss(match[1])) return false;
+      rest = rest.slice(match[0].length);
+      continue;
+    }
+    if (rest[0] === "[") {
+      const close = rest.indexOf("]");
+      if (close < 0) throw new Error(`非法替身选择器：${compound}`);
+      const body = rest.slice(1, close);
+      rest = rest.slice(close + 1);
+      const match = body.match(/^([A-Za-z_][\w-]*)(?:(\*?=)["']([\s\S]*)["'])?$/);
+      if (!match) throw new Error(`替身属性谓词不支持：${body}`);
+      const actual = node.getAttribute(match[1]);
+      if (actual == null) return false;
+      if (match[2]) {
+        const wanted = unescapeCss(match[3]);
+        if (match[2] === "=" && String(actual) !== wanted) return false;
+        if (match[2] === "*=" && !String(actual).includes(wanted)) return false;
+      }
+      continue;
+    }
+    if (rest.startsWith(":nth-of-type(")) {
+      const match = rest.match(/^:nth-of-type\((\d+)\)/);
+      rest = rest.slice(match[0].length);
+      const parent = node.parentElement;
+      if (!parent) return false;
+      const same = parent.children.filter((child) => child.tagName === node.tagName);
+      if (same.indexOf(node) + 1 !== Number(match[1])) return false;
+      continue;
+    }
+    throw new Error(`替身不支持的选择器片段：${rest}（来自 ${compound}）`);
+  }
+  return true;
+};
+
+const parseSteps = (selector) => {
+  // 仅服务本算法生成的协议：选择器内空白/「>」是连接符，属性值不含空白。
+  const tokens = selector.trim().split(/\s+/).filter(Boolean);
+  const steps = [];
+  let combinator = " ";
+  for (const token of tokens) {
+    if (token === ">") {
+      combinator = ">";
+      continue;
+    }
+    steps.push({ compound: token, combinator });
+    combinator = " ";
+  }
+  return steps;
+};
+
+const matchesCss = (node, selector) => {
+  const steps = parseSteps(selector);
+  if (!steps.length) return false;
+  const walk = (current, index) => {
+    if (!current || !matchesCompound(current, steps[index].compound)) return false;
+    if (index === 0) return true;
+    if (steps[index].combinator === ">") {
+      return Boolean(current.parentElement) && walk(current.parentElement, index - 1);
+    }
+    let ancestor = current.parentElement;
+    while (ancestor) {
+      if (walk(ancestor, index - 1)) return true;
+      ancestor = ancestor.parentElement;
+    }
+    return false;
+  };
+  return walk(node, steps.length - 1);
+};
+
+const selectBySelectorStub = (doc, selector) => {
+  const raw = String(selector || "");
+  if (raw.startsWith("shadow:")) {
+    const parts = raw.slice(7).split("::shadow").map((part) => part.trim()).filter(Boolean);
+    let roots = [doc];
+    let found = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      found = [];
+      for (const scope of roots) {
+        if (!scope || typeof scope.querySelectorAll !== "function") continue;
+        for (const node of scope.querySelectorAll(parts[i])) {
+          if (i === parts.length - 1) found.push(node);
+          else if (node.shadowRoot) found.push(node.shadowRoot);
+        }
+      }
+      roots = found;
+      if (!roots.length) return [];
+    }
+    return found;
+  }
+  return doc.querySelectorAll(raw);
+};
+
+const helpers = new Function(
+  "document", "CSS",
+  `${slice}\nreturn { groupBuildSimilar, selectBySelector, cssSelectorFor };`,
+)(documentStub, CSS);
+
+let failed = 0;
+const check = (label, actual, expected) => {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failed += 1;
+  console.log(
+    `${ok ? "PASS" : "FAIL"} | ${label}${ok ? "" : ` → got ${JSON.stringify(actual)} want ${JSON.stringify(expected)}`}`,
+  );
+};
+const installDocument = (html) => {
+  documentStub.documentElement = html;
+  setRoots(html, documentStub);
+  return html;
+};
+
+// ---------------------------------------------------------------- 用例 1：同类列表项
+// 文本不同、class 相同；组内命中数 > 样本数；class 累加真的把无关项排除。
+{
+  const links = [1, 2, 3].map((n) => makeEl("a", {
+    className: "title", text: `标题 ${n}`, attrs: { href: `/article/${n}` },
+  }));
+  const hot = makeEl("a", { className: "hot", text: "广告", attrs: { href: "/ad" } });
+  const list = makeEl("ul", {
+    className: "result-list",
+    children: [
+      ...links.map((link) => makeEl("li", { className: "item", children: [link] })),
+      makeEl("li", { className: "ad", children: [hot] }),
+    ],
+  });
+  const html = installDocument(makeEl("html", {
+    children: [
+      makeEl("head", { children: [makeEl("title", { text: "百度搜索" })] }),
+      makeEl("body", { children: [makeEl("div", { id: "app", children: [list] })] }),
+    ],
+  }));
+  const result = helpers.groupBuildSimilar(links[0], links[1]);
+  check("1 同类列表项成组成功", result.ok, true);
+  check("1 组 css 收敛到列表项标题（class 累加 + 短前缀）",
+    result.css, "#app > ul.result-list > li > a.title");
+  check("1 命中数是真实查询结果（3 个标题，排除广告项）", result.matchedCount, 3);
+  check("1 回查 css 覆盖两个样本",
+    helpers.groupBuildSimilar(links[0], links[1]).ok
+      && selectBySelectorStub(documentStub, result.css).includes(links[0])
+      && selectBySelectorStub(documentStub, result.css).includes(links[1]), true);
+  check("1 捕获期诊断记录算法与命中数",
+    [result.diagnostics.algorithm, result.diagnostics.matchedCount, result.diagnostics.sameShape],
+    ["yingdao-v2", 3, true]);
+  // ADR 0027 §B：组同时产出影刀 Selector.Path 口径的合并代表链（编辑器画层级/属性）
+  check("1 组代表路径是完整祖先链，inCss 层重组出同一条 css",
+    result.path.filter((entry) => entry.inCss).map((entry) => entry.tag),
+    ["div", "ul", "li", "a"]);
+  check("1 组代表路径末级保留 class 精确模式",
+    [result.path[result.path.length - 1].compound,
+      result.path[result.path.length - 1].usedClasses,
+      result.path[result.path.length - 1].classModes],
+    [true, ["title"], { title: "精确" }]);
+  check("1 组代表路径截短后重排仍是同一条 css",
+    result.path.filter((entry) => entry.inCss).length > 0
+      && result.css === (() => {
+        const picked = [];
+        result.path.forEach((entry, index) => { if (entry.inCss) picked.push(index); });
+        const last = result.path.length - 1;
+        if (!picked.length || picked[picked.length - 1] !== last) picked.push(last);
+        let out = "";
+        let prev = null;
+        for (const index of picked) {
+          if (prev !== null) out += index === prev + 1 ? " > " : " ";
+          const entry = result.path[index];
+          if (!entry.compound) { out += entry.fragment; } else {
+            out += entry.tag;
+            if (entry.id) out += "#" + CSS.escape(entry.id);
+            for (const name of entry.usedClasses || []) {
+              out += (entry.classModes || {})[name] === "包含"
+                ? `[class*="${name}"]` : "." + CSS.escape(name);
+            }
+          }
+          prev = index;
+        }
+        return out;
+      })(), true);
+  // 文本不同不被当共同特征（useText=false）
+  check("1 选择器不含文本谓词", /标题/.test(result.css), false);
+  void html;
+}
+
+// ---------------------------------------------------------------- 用例 2：属性导致丢样本必须回滚
+// 样本 B 有 data-id=2、样本 A 有 data-id=1：=2 丢 A、存在 [data-id] 也丢 A ⇒ 都不能被采用。
+{
+  const a = makeEl("a", { className: "title", attrs: { "data-id": "1" }, text: "A" });
+  const b = makeEl("a", { className: "title", attrs: { "data-id": "2" }, text: "B" });
+  const c = makeEl("a", { className: "title", attrs: { "data-id": "3" }, text: "C" });
+  const extra = makeEl("a", { className: "hot", text: "hot" });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("ul", {
+        children: [
+          makeEl("li", { children: [a] }),
+          makeEl("li", { children: [b] }),
+          makeEl("li", { children: [c, extra] }),
+        ],
+      })],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(a, b);
+  check("2 丢样本属性回滚：成组仍成功且仅用共同 class", result.ok && result.css.endsWith("a.title"), true);
+  check("2 选择器不含会导致丢样本的 data-id", /data-id/.test(result.css), false);
+  check("2 命中 3 个同类链接", result.matchedCount, 3);
+  check("2 诊断里没有记录被回滚的约束", result.diagnostics.constraints, ["a.title"]);
+}
+
+// ---------------------------------------------------------------- 用例 3：<a> 父节点修正
+// 一个样本是 <a>、另一个是同类父卡片 <div>：标签不同 ⇒ <a> 换成父节点后同为 div。
+{
+  const linkA = makeEl("a", { text: "卡片一" });
+  const cardA = makeEl("div", { className: "card", children: [linkA] });
+  const cardB = makeEl("div", { className: "card", text: "卡片二" });
+  const cardC = makeEl("div", { className: "card", text: "卡片三" });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("ul", {
+        className: "cards",
+        children: [
+          makeEl("li", { children: [cardA] }),
+          makeEl("li", { children: [cardB] }),
+          makeEl("li", { children: [cardC] }),
+        ],
+      })],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(linkA, cardB);
+  check("3 <a> 父节点修正后成组", result.ok, true);
+  const hits = result.ok ? selectBySelectorStub(documentStub, result.css) : [];
+  check("3 修正后的目标是两个卡片 div（命中 3 个）",
+    hits.length === 3 && hits.includes(cardA) && hits.includes(cardB), true);
+  check("3 选择器落在卡片级而不是 a 级",
+    !/(^| > )a(?=[.#[\]: ]|$)/.test(result.css), true);
+}
+
+// ---------------------------------------------------------------- 用例 4：不同标签且修正无效
+{
+  const a = makeEl("a", { className: "title", text: "链接" });
+  const span = makeEl("span", { className: "title", text: "文本" });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [
+        makeEl("div", { className: "row", children: [a] }),
+        makeEl("div", { className: "row", children: [span] }),
+      ],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(a, span);
+  check("4 不同标签且非 <a> 修正可解 ⇒ 拒绝成组",
+    [result.ok, result.reason], [false, "not-similar"]);
+  check("4 同一个样本不与自己成组",
+    helpers.groupBuildSimilar(a, a).reason, "same-element");
+}
+
+// ---------------------------------------------------------------- 用例 5：样本深度不同
+// 一个 a 直接在容器下、另一个在 wrapper 下：按公共祖先的后代 + 叶标签起手，真实查询仍覆盖两者。
+{
+  const direct = makeEl("a", { className: "link", text: "1" });
+  const nested = makeEl("a", { className: "link", text: "2" });
+  const other = makeEl("a", { className: "other", text: "3" });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", {
+        id: "container",
+        children: [direct, makeEl("div", { className: "wrap", children: [nested] }), other],
+      })],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(direct, nested);
+  check("5 深度不同仍成组（后代模式）", result.ok && result.diagnostics.sameShape === false, true);
+  check("5 选择器只保留共同叶特征", result.css, "#container a.link");
+  check("5 命中 2 个共同链接（排除 other）", result.matchedCount, 2);
+  // 深度不同的后代关系必须靠「中间层不参与」表达，否则 compose 会拼成 >
+  check("5 组代表路径用不参与层表达后代关系",
+    result.path.filter((entry) => entry.inCss).map((entry) => entry.tag),
+    ["div", "a"]);
+  check("5 中间祖先层保留在 path 里但不参与",
+    result.path.some((entry) => entry.tag === "div" && !entry.inCss), true);
+}
+
+// ---------------------------------------------------------------- 用例 6：Shadow DOM 分段
+{
+  const shadowLinks = [1, 2, 3].map((n) => makeEl("a", {
+    className: "item", text: `影子 ${n}`, attrs: { href: `/s/${n}` },
+  }));
+  const shadowExtra = makeEl("a", { className: "other", text: "影子广告" });
+  const shadowUl = makeEl("ul", {
+    className: "list",
+    children: [
+      ...shadowLinks.map((link) => makeEl("li", { children: [link] })),
+      makeEl("li", { children: [shadowExtra] }),
+    ],
+  });
+  const host = makeEl("div", { id: "host", shadow: [shadowUl] });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", { children: [host] })],
+  }));
+  const result = helpers.groupBuildSimilar(shadowLinks[0], shadowLinks[1]);
+  check("6 跨 shadow 成组成功且产出 shadow: 分段选择器",
+    result.ok && result.css.startsWith("shadow:") && result.css.includes("::shadow"), true);
+  check("6 shadow 命中数 3（跨 host 真查）", result.matchedCount, 3);
+  check("6 shadow 选择器回查真的覆盖两个样本",
+    result.ok
+      && selectBySelectorStub(documentStub, result.css).includes(shadowLinks[0])
+      && selectBySelectorStub(documentStub, result.css).includes(shadowLinks[1]), true);
+  check("6 诊断标记 shadow", result.diagnostics.shadow, true);
+  check("6 shadow 组不产代表路径（层级模型不表达 ::shadow，留在可编辑文本框）",
+    result.path, null);
+}
+
+// ---------------------------------------------------------------- 用例 7：删除冗余节点（保留语义标签）
+// 两个样本分属 root 下两个 pad 分支（公共祖先 root）；pad 是非语义中间层，
+// 删掉后命中集与顺序不变 ⇒ 删；ul/li/a 是受保护语义标签 ⇒ 留。
+{
+  const linkA = makeEl("a", { className: "t", text: "条目 1" });
+  const linkB = makeEl("a", { className: "t", text: "条目 2" });
+  const extra = makeEl("a", { className: "hot", text: "广告" });
+  const pad = (link) => makeEl("div", {
+    className: "pad",
+    children: [makeEl("ul", {
+      className: "items",
+      children: [makeEl("li", { children: [link] })],
+    })],
+  });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", {
+        id: "root",
+        children: [pad(linkA), pad(linkB), pad(extra)],
+      })],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(linkA, linkB);
+  check("7 非语义冗余节点被删除（pad 不进选择器）",
+    result.ok && !/pad/.test(result.css), true);
+  check("7 受保护语义标签 ul/li/a 保留", result.css, "#root ul > li > a.t");
+  check("7 诊断记录删除的节点", result.diagnostics.removed.includes("div"), true);
+  check("7 删除后命中集仍为 2 个", result.matchedCount, 2);
+}
+
+// ---------------------------------------------------------------- 用例 8：公共祖先即样本本身
+{
+  const parent = makeEl("div", { id: "p", children: [makeEl("a", { className: "x", text: "1" })] });
+  const child = parent.children[0];
+  installDocument(makeEl("html", { children: [makeEl("body", { children: [parent] })] }));
+  const result = helpers.groupBuildSimilar(parent, child);
+  check("8 公共祖先就是样本之一 ⇒ 拒绝（不能退化成单点）",
+    [result.ok, result.reason], [false, "not-similar"]);
+}
+
+// ---------------------------------------------------------------- 用例 9：content.js 捕获接线
+// 纯函数正确不等于用户路径接上：arm 必须接住 msg.group、第二样本点击必须调用
+// groupBuildSimilar、成功时回传 elementKind=group 且 selector 只留 css。
+{
+  const checks = [
+    ["arm 读 msg.group", /pendingGroup = armed && msg\.group && typeof msg\.group === "object"/],
+    ["启动查态读 reply.group", /pendingGroup = reply\.group && typeof reply\.group === "object"/],
+    ["第二样本调用真实查询成组", /groupBuildSimilar\(first, el\)/],
+    ["组描述符 elementKind=group", /elementKind: "group"/],
+    ["组描述符 selector 带 css/candidates 与可选 path",
+      /const groupSelector = \{ css: groupResult\.css, candidates: \[\] \}[\s\S]*groupSelector\.path = groupResult\.path/],
+    ["首样本引用缓存", /if \(!pendingGroup\) lastCapturedEl = el/],
+  ];
+  for (const [label, pattern] of checks) {
+    check(`9 接线：${label}`, pattern.test(source), true);
+  }
+}
+
+// ---------------------------------------------------------------- 用例 10：通用属性进组 path
+// 同类兄弟里混入一个没有 data-testid 的同 class 元素：普通属性 =值 收窄命中集后被采用，
+// 代表路径必须在 attrs 里保留它，重排 css 仍带 [data-testid="row"]。
+{
+  const items = [1, 2, 3].map((n) => makeEl("a", {
+    className: "title", attrs: { "data-testid": "row" }, text: `条 ${n}`,
+  }));
+  const decoy = makeEl("a", { className: "title", text: "干扰" });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", { children: [makeEl("ul", {
+      className: "list",
+      children: [...items, decoy].map((link) => makeEl("li", { children: [link] })),
+    })] })],
+  }));
+  const result = helpers.groupBuildSimilar(items[0], items[1]);
+  check("10 普通属性进入组选择器",
+    result.ok && result.css.includes('a[data-testid="row"]'), true);
+  const leaf = result.path && result.path[result.path.length - 1];
+  check("10 代表路径末级保留通用属性",
+    leaf && leaf.attrs, [{ name: "data-testid", value: "row", op: "=" }]);
+  check("10 命中数排除无属性干扰项", result.matchedCount, 3);
+}
+
+console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
+process.exit(failed ? 1 : 0);

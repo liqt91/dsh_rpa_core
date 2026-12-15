@@ -14,7 +14,7 @@ from rpa_core.capture_kit import edit_dialog as edition
 @pytest.mark.parametrize("work", [768, 900, 1080, 1440, 2160])
 def test_window_always_fits_work_area(monkeypatch, work):
     monkeypatch.setattr(edition, "_work_area_height", lambda: work)
-    for base in (edition._TREE_BASE_H, edition._DESKTOP_BASE_H):
+    for base in (edition._TREE_BASE_H, edition._DESKTOP_BASE_H, edition._GROUP_BASE_H):
         shot = edition._fit_shot_height(base)
         total = base + (shot + edition._SHOT_GAP if shot else 0)
         assert total + edition._WINDOW_CHROME <= work, (base, shot, total, work)
@@ -94,3 +94,27 @@ def test_scrollbar_width_is_added_back_to_frame():
         780, 552, style | win32con.WS_VSCROLL, 0
     )
     assert scrolled - plain == win32api.GetSystemMetrics(win32con.SM_CXVSCROLL)
+
+
+def test_group_reuses_same_editor_window_as_single_element():
+    """影刀捕获元素与捕获相似元素复用同一套编辑窗口：同尺寸、同动作栏、同校验/截图。"""
+    from pathlib import Path
+
+    assert edition._layout_mode([], [], False) == "simple"
+    assert edition._layout_mode([{"tag": "div"}], [], False) == "tree"
+    assert edition._layout_mode([], [{"type": "Pane"}], False) == "desktop"
+    # 旧组 / shadow 组没有代表 path：保留一条可编辑 css 的 group 简面
+    assert edition._layout_mode([], [], True) == "group"
+    # ADR 0027 §B：带合并代表路径的组与单元素共用同一套层级/属性面（影刀 SelectorEditorView）
+    assert edition._layout_mode([{"tag": "div"}], [], True) == "tree"
+    # 同一套外壳：宽/高一致，而不是另起一个简式小框
+    assert edition._GROUP_W == edition._TREE_W == edition._SIMPLE_W == 780
+    assert edition._GROUP_BASE_H == edition._TREE_BASE_H
+    source = Path(edition.__file__).read_text(encoding="utf-8")
+    # 四种形态共用同一条动作栏（重新捕获(F4)/捕获相似元素(F6)/校验元素(F7)/
+    # 保存并继续(F2)/保存/取消），少一处就会出现「组态像个简式框」的漂移。
+    assert source.count("self._build_action_bar(hwnd") == 4
+    for label in ("重新捕获(F4)", "捕获相似元素(F6)", "校验元素(F7)", "保存并继续(F2)"):
+        assert label in source
+    # 层级面右栏同时支持通用属性行（组 path 的 data-testid / role 等）
+    assert '"attrs"' in source and "通用属性" in source

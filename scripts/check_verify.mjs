@@ -34,13 +34,18 @@ if (pureStart < 0 || pureEnd <= pureStart) {
 }
 const pureSlice = content.slice(pureStart, pureEnd);
 const helpers = new Function(
-  `${pureSlice}\nreturn { VERIFY_FLASH_LIMIT, matchCountFor, verifyReplyFor, normalizeVerifyMode, firstHitRect };`,
+  `${pureSlice}\nreturn { VERIFY_FLASH_LIMIT, matchCountFor, verifyReplyFor, normalizeVerifyMode, firstHitRect, VERIFY_FLASH_MS, VERIFY_BLINK_MS, VERIFY_BLINK_ITERATIONS, VERIFY_BLINK_KEYFRAMES };`,
 )();const makeDoc = (matches, invalid = false) => ({
   querySelectorAll: (css) => {
     if (invalid) throw new Error(`'${css}' is not a valid selector`);
-    return matches;
+    // 真 DOM 的元素都带 getBoundingClientRect；替身补上，避免 firstHitRect 从
+    // querySelectorAll 取到裸对象后「假红」——它现在与 matchCountFor 共用
+    // selectBySelector（xpath/shadow 也要能校验）。
+    return matches.map((node) => (typeof node.getBoundingClientRect === "function"
+      ? node
+      : { getBoundingClientRect: () => (node && node.__rect) || { left: 0, top: 0, width: 0, height: 0 } }));
   },
-  // firstHitRect 走 querySelector（取首个命中画红框）；返回带 getBoundingClientRect 的替身
+  // 历史替身保留 querySelector（firstHitRect 的旧实现用过）；当前实现不再依赖它。
   querySelector: (css) => {
     if (invalid) throw new Error(`'${css}' is not a valid selector`);
     const first = matches && matches[0];
@@ -62,6 +67,13 @@ check("V3 无效选择器 → 结构化报错（不是异常）",
 check("V4 闪烁上限封顶（25 命中只闪 20）",
   helpers.verifyReplyFor(makeDoc(Array.from({ length: 25 }, el)), "div"),
   { count: 25, flash: helpers.VERIFY_FLASH_LIMIT });
+// 命中后的视觉反馈：黄框停留 ≥2s（「多待一两秒」）并闪烁 4 下（亮/淡交替）。
+check("V5 校验黄框停留 2.3s（命中后多留一会儿，用户来得及看到）",
+  helpers.VERIFY_FLASH_MS, 2300);
+check("V5 校验黄框闪烁参数（4 下 × 500ms，暗相 opacity 0.15）",
+  [helpers.VERIFY_BLINK_ITERATIONS, helpers.VERIFY_BLINK_MS,
+    helpers.VERIFY_BLINK_KEYFRAMES.length, helpers.VERIFY_BLINK_KEYFRAMES[1].opacity],
+  [4, 500, 3, 0.15]);
 
 // ---- A2. mode 矩阵（M48：同一通道 flash/preview/clear 三语义） ---------------
 check("M1 preview：只回 count（无 flash 键——驻留不该有闪烁上限的概念）",
@@ -79,6 +91,31 @@ check("M4 未知 mode 归一为 flash（旧信封/坏值不得炸成异常）",
 check("M5 normalizeVerifyMode 是守门入口（缺省信封也走它）",
   [helpers.normalizeVerifyMode(undefined), helpers.normalizeVerifyMode("preview")],
   ["flash", "preview"]);
+
+// ---- A4. 校验前缀分派（xpath: / shadow:）：与 background.domOp 同款协议 ---------
+// 组 selector 支持 shadow: 分段后，活体校验/编辑预览若只走 querySelectorAll 会把
+// 合法组 css 当非法 CSS（结构化报 invalid-selector），预览命中数恒 0。
+{
+  const xdoc = {
+    querySelectorAll: () => { throw new Error("xpath: 不应走 querySelectorAll"); },
+    evaluate: (expr) => {
+      if (expr.startsWith("//div")) {
+        return { snapshotLength: 2, snapshotItem: (i) => ({ tagName: "DIV", idx: i }) };
+      }
+      throw new Error("bad xpath");
+    },
+  };
+  check("P1 xpath: 校验走 evaluate 取快照（不交给 querySelectorAll）",
+    helpers.verifyReplyFor(xdoc, "xpath://div", "preview"), { count: 2 });
+  const shadowTarget = { getBoundingClientRect: () => ({ left: 1, top: 2, width: 3, height: 4 }) };
+  const shadowRoot = { querySelectorAll: (sel) => (sel === "span.target" ? [shadowTarget] : []) };
+  const sdoc = { querySelectorAll: (sel) => (sel === "#host" ? [{ shadowRoot }] : []) };
+  check("P2 shadow: 校验穿 ::shadow 分段取到影子内目标",
+    helpers.verifyReplyFor(sdoc, "shadow:#host ::shadow span.target", "preview"), { count: 1 });
+  check("P2 shadow: firstHitRect 同样走分段（不是只认 CSS）",
+    helpers.firstHitRect(sdoc, "shadow:#host ::shadow span.target"),
+    { left: 1, top: 2, width: 3, height: 4 });
+}
 
 // ---- A3. firstHitRect（M51 预览截图：首个命中元素在图内的视口坐标） ---------
 // 截图是物理像素、rect 是 CSS 像素，换算交给 host；这里只钉「取的是首个命中 +
@@ -488,9 +525,15 @@ check("C1 监听器把 msg.silent 透传给 runVerify（=== true 严格判，缺
 check("C1 silent 时跳过 flashElements（只回 count、绝不画框）",
   /if \(!silent && !reply\.error && reply\.count > 0\) \{/.test(content), true);
 check("C1 闪烁自动清理（定时器兜底，不留黄框赖在页面）",
-  /setTimeout\(clearVerifyFlash, 1600\)/.test(content), true);
-check("C2 闪烁定时器由 persist 短路（preview 驻留 = 不排程自动清理）",
-  /if \(!persist\) (?:verifyFlashTimer = )?setTimeout\(clearVerifyFlash, 1600\);/.test(content), true);
+  /setTimeout\(clearVerifyFlash, VERIFY_FLASH_MS\)/.test(content), true);
+check("C2 闪烁定时器由 persist 短路（preview 驻留 / 截图 = 不排程自动清理）",
+  /if \(!persist\) \{[\s\S]*?verifyFlashTimer = setTimeout\(clearVerifyFlash, VERIFY_FLASH_MS\);/
+    .test(content), true);
+check("C4 flash 用 WAAPI 给命中黄框加闪烁（仅非 persist；不支持 animate 时安全跳过）",
+  /for \(const node of verifyBoxes\) \{\s*\n\s*if \(typeof node\.animate !== "function"\) continue;[\s\S]*?node\.animate\(VERIFY_BLINK_KEYFRAMES, \{[\s\S]*?iterations: VERIFY_BLINK_ITERATIONS/
+    .test(content), true);
+check("C4 清场时取消闪烁动画（clearVerifyFlash 不留下跑着的 animation）",
+  /for \(const anim of verifyAnims\) \{\s*\n\s*try \{ anim\.cancel\(\); \}/.test(content), true);
 check("C2 runVerify 收 mode 参数并归一（语义收口在 content）",
   /runVerify = \(css, mode, silent, keepFlash\) => \{\s*\n\s*mode = normalizeVerifyMode\(mode\);/.test(content), true);
 check("C2 preview 恒先清场（count=0 也要清——旧框冒充命中是预览最危险的误导）",
@@ -511,6 +554,30 @@ check("C1 校验黄框 z-index 低于捕获红框（捕获态永远压在校验�
     ?. [1] ?? 0)
     < Number(content.match(/z-index:(\d+);pointer-events:none;"\s*\n\s*\+ `box-sizing:border-box/)
       ?. [1] ?? Infinity), true);
+
+// ---- D. 命中框展示期：闪烁期间编辑窗先别看回来（会正好盖住刚闪的命中框） --------
+const guiMain = readFileSync(
+  join(here, "..", "apps", "editor", "gui", "src", "main.js"), "utf8");
+const editCheckPy = readFileSync(
+  join(here, "..", "src", "rpa_core", "capture_kit", "edit_check.py"), "utf8");
+const editDialogPy = readFileSync(
+  join(here, "..", "src", "rpa_core", "capture_kit", "edit_dialog.py"), "utf8");
+const desktopHighlightPy = readFileSync(
+  join(here, "..", "src", "rpa_core", "capture", "desktop_highlight.py"), "utf8");
+check("H1 展示期四处同口径：扩展 2300ms / Web 编辑器 2300ms / 编辑校验 2.3s / 桌面高亮 2.3s",
+  [
+    content.match(/const VERIFY_FLASH_MS = (\d+)/)?.[1],
+    guiMain.match(/const VERIFY_FLASH_HOLD_MS = (\d+)/)?.[1],
+    editCheckPy.match(/FLASH_HOLD_SECONDS = ([\d.]+)/)?.[1],
+    desktopHighlightPy.match(/_FLASH_SECONDS = ([\d.]+)/)?.[1],
+  ],
+  ["2300", "2300", "2.3", "2.3"]);
+check("H2 Web 校验：拿到结果后按 flashed 等剩余闪烁期，再在 finally 放回编辑层",
+  /res = await ppx\.call\('rpa\.verifyDraft', args\)[\s\S]*?if \(res && res\.flashed\) \{[\s\S]*?setTimeout\(resolve, remaining\)[\s\S]*?\} finally \{[\s\S]*?classList\.remove\('checking'\)/
+    .test(guiMain), true);
+check("H3 win32 编辑框：worker 等命中框闪完才交结果回主线程（不盖住命中框）",
+  /started = time\.monotonic\(\)/.test(editDialogPy)
+    && /wait_flash_done\(started, result, kind=self\._kind\)/.test(editDialogPy), true);
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

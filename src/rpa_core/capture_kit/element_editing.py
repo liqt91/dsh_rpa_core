@@ -146,19 +146,24 @@ def build_edit_model(
     ``info`` 是只读信息行，供两种编辑面共用。
     """
     actual_kind = kind or str(descriptor.get("kind") or "")
-    parts = ["网页元素" if actual_kind == "browser" else "桌面元素"]
+    is_group = descriptor.get("elementKind") == "group"
+    parts = ["相似元素组" if is_group else ("网页元素" if actual_kind == "browser" else "桌面元素")]
     if matches:
         parts.append(f"命中 {matches} 个")
+    if is_group:
+        parts.append("至少命中 2 个")
     parts.append(f"将绑定到 {node_id}" if node_id else "存为资产（不绑定节点）")
     info = " · ".join(parts)
 
     path = (descriptor.get("selector") or {}).get("path")
     model: dict[str, Any] = {
-        "title": "捕获到元素",
+        "title": "元素编辑器",
         "name": str(name or ""),
         "kind": actual_kind,
         "info": info,
     }
+    if is_group:
+        model["group"] = True
     if actual_kind == "browser" and isinstance(path, list) and path:
         levels = saved_edit_state(descriptor, "levels")
         # 快照按层级索引对应 path：层数变了就宁可回退推断，别把勾选错位到别的层。

@@ -117,7 +117,8 @@ def test_dialog_wires_global_hotkey() -> None:
     assert "event.key !== 'F10'" in src
 
     html = INDEX_HTML.read_text(encoding="utf-8")
-    assert "校验元素（F10）" in html
+    # 按钮文案对齐影刀标 F7；F10 全局校验仍是悬停页面时的退路（写在 title 里）
+    assert "校验元素（F7）" in html
     assert "按 F10 校验" in html
     # 热键到底有没有接管，要有可见状态，不能靠猜
     assert 'id="elemHotkeyHint"' in html

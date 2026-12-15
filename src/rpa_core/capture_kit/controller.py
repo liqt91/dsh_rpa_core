@@ -167,12 +167,24 @@ class CaptureController:
             return {"state": "pending", "offline": self._desktop_offline, "armed": armed}
         state = result.get("state")
         if state == "committed":
-            return {"state": "committed", "name": result.get("name")}
+            payload = {"state": "committed", "name": result.get("name")}
+            if result.get("continue"):
+                payload["continue"] = True
+            return payload
         if state == "discarded":
             return {"state": "discarded"}
         if state == "similar":
             # 首样本还在会话里：宿主拿这个状态起 group_from 的第二次捕获
-            return {"state": "similar"}
+            payload: dict[str, Any] = {"state": "similar"}
+            if result.get("edited"):
+                payload["edited"] = result["edited"]
+            return payload
+        if state == "recapture":
+            # 重新捕获(F4)：当前编辑快照随状态交回宿主，新捕获沿用名字
+            payload = {"state": "recapture"}
+            if result.get("edited"):
+                payload["edited"] = result["edited"]
+            return payload
         if result.get("kind") in _READY_KINDS:
             return {"state": "ready", "result": result}
         if result.get("unavailable") or result.get("offline"):
@@ -251,14 +263,18 @@ class CaptureController:
             self._open_edit_dialog(result)
 
     # -- 编辑框（win32；工厂缺省时整条路径不触发） ------------------------------
-    def _open_edit_dialog(self, doc: dict[str, Any]) -> None:
+    def _open_edit_dialog(self, doc: dict[str, Any], note: str = "") -> bool:
+        """弹编辑框；``note`` 是初始结果条文案（相似成组失败回显原因用）。
+
+        返回是否真的弹出（原生框工厂不可用 → False，交给宿主页面兜底）。
+        """
         dialog = self._edit_dialog_factory()
         if dialog is None or not getattr(dialog, "available", True):
             # 对话框不可用（非 Windows 工厂给 None）：退回旧的 ready 语义，
             # 宿主页面接管确认。
             with self._lock:
                 self._editing = False
-            return
+            return False
         model = self._edit_model(doc) if self._edit_model is not None else {}
         self._edit_dialog = dialog
         dialog.show(
@@ -271,15 +287,44 @@ class CaptureController:
             nodes=model.get("nodes"),
             descriptor=doc if isinstance(doc, dict) else None,
             on_save=self._commit_from_dialog,
+            on_save_continue=self._commit_continue_from_dialog,
             on_close=self._close_edit,
             on_capture_similar=self._on_capture_similar or self._handoff_similar,
+            on_recapture=self._handoff_recapture,
             group=isinstance(doc, dict) and doc.get("elementKind") == "group",
+            note=note,
         )
+        return True
+
+    def reopen_edit_dialog(self, doc: dict[str, Any], note: str = "") -> bool:
+        """相似成组失败后把首样本编辑框重新弹出，原因写在框内结果条。
+
+        ``_handoff_similar`` 只 dismiss 了框、保住了会话（state=similar），所以这里
+        ``_result`` 要清回 None、``_editing`` 置位——否则 poll 还当在转相似捕获中。
+        """
+        if self._edit_dialog_factory is None:
+            return False
+        with self._lock:
+            self._result = None
+            self._editing = True
+        return self._open_edit_dialog(doc, note=note)
 
     def _commit_from_dialog(
         self, name: str, selector: str, edit_state: dict[str, Any] | None = None,
     ) -> str | None:
         """编辑框「保存」的回调：宿主落盘，返回 None=成功关框 / 文案=错误留框。"""
+        return self._commit_dialog(name, selector, edit_state, continue_capture=False)
+
+    def _commit_continue_from_dialog(
+        self, name: str, selector: str, edit_state: dict[str, Any] | None = None,
+    ) -> str | None:
+        """「保存并继续(F2)」：落盘成功后状态带 continue，宿主接着起下一次捕获。"""
+        return self._commit_dialog(name, selector, edit_state, continue_capture=True)
+
+    def _commit_dialog(
+        self, name: str, selector: str, edit_state: dict[str, Any] | None,
+        *, continue_capture: bool,
+    ) -> str | None:
         error: str | None = None
         if self._on_commit is not None:
             try:
@@ -288,9 +333,12 @@ class CaptureController:
                 error = f"入库失败：{exc}"
         if error:
             return str(error)
+        result: dict[str, Any] = {"state": "committed", "name": name}
+        if continue_capture:
+            result["continue"] = True
         with self._lock:
             self._editing = False
-            self._result = {"state": "committed", "name": name}
+            self._result = result
         return None
 
     def _close_edit(self, saved: bool) -> None:
@@ -306,22 +354,61 @@ class CaptureController:
             self._editing = False
             self._result = {"state": "discarded"}
 
+    def _snapshot_from_dialog(self, dialog: Any) -> dict[str, Any] | None:
+        """取当前编辑快照（影刀 ``EditedSelector``）：重捕/转相似不丢已编辑内容。"""
+        if dialog is None:
+            return None
+        getter = getattr(dialog, "edited_snapshot", None)
+        if not callable(getter):
+            return None
+        try:
+            snapshot = getter()
+        except Exception:  # noqa: BLE001 - 快照失败不能卡住交回
+            return None
+        return snapshot if isinstance(snapshot, dict) else None
+
     def _handoff_similar(self) -> None:
         """点「捕获相似元素」：收编辑框但**保住首样本会话**，状态交回宿主。
 
         不走 ``_close_edit``：那是用户取消，会丢弃首样本；这里首样本要留给
-        ``startCapture(group_from=...)`` 做二样本成组。
+        ``startCapture(group_from=...)`` 做二样本成组。当前编辑快照一并交回
+        （首个编辑框里改过的名字要带进组的预填名）。
         """
         dialog = self._edit_dialog
+        snapshot = self._snapshot_from_dialog(dialog)
         self._edit_dialog = None
         if dialog is not None:
             try:
                 dialog.dismiss()
             except Exception:  # noqa: BLE001 - 框已关也照样交回状态
                 pass
+        result: dict[str, Any] = {"state": "similar"}
+        if snapshot:
+            result["edited"] = snapshot
         with self._lock:
             self._editing = False
-            self._result = {"state": "similar"}
+            self._result = result
+
+    def _handoff_recapture(self) -> None:
+        """点「重新捕获(F4)」：收框但不当取消处理，带当前编辑快照交回宿主。
+
+        对应影刀 ``InspectWay.Replace``：当前编辑 Selector 写入
+        ``SpyContext.EditedSelector`` 再起捕获，而不是新建空上下文（报告 §5.3）。
+        """
+        dialog = self._edit_dialog
+        snapshot = self._snapshot_from_dialog(dialog)
+        self._edit_dialog = None
+        if dialog is not None:
+            try:
+                dialog.dismiss()
+            except Exception:  # noqa: BLE001 - 框已关也照样交回状态
+                pass
+        result: dict[str, Any] = {"state": "recapture"}
+        if snapshot:
+            result["edited"] = snapshot
+        with self._lock:
+            self._editing = False
+            self._result = result
 
     def _refresh_float(self) -> None:
         """等待期每进一次 poll 就刷新双腿状态（扩展 arm/判死是异步的）。"""

@@ -3451,7 +3451,7 @@ const ELEM_TEXT = {
   verifyNoTree: '没命中：该窗口没有无障碍树，退出应用重开后再试',
   verifyError: '没校验成：{reason}',
   remove: '删除',
-  confirmTitle: '确认这个元素',
+  confirmTitle: '元素编辑器',
   detailTitle: '元素属性',
   nameLabel: '资产名称',
   namePlaceholder: '起个名字，可以用中文',
@@ -3625,13 +3625,15 @@ function bindElementTools() {
   el.dialogValidate?.addEventListener('click', () => validateElemDialog())
   el.dialogRecapture?.addEventListener('click', async () => {
     const run = dialogRecapture
+    const carry = dialogEditSnapshot()
     closeElemDialog()
-    if (run) await run()
+    if (run) await run(carry)
   })
   el.dialogSimilar?.addEventListener('click', async () => {
     const run = dialogSimilar
+    const carry = dialogEditSnapshot()
     closeElemDialog()
-    if (run) await run()
+    if (run) await run(carry)
   })
   el.dialogCancel?.addEventListener('click', () => cancelElemDialog())
   el.dialogClose?.addEventListener('click', () => cancelElemDialog())
@@ -3646,7 +3648,7 @@ function bindElementTools() {
 
 /* ---- 捕获：一个按钮 → 浮窗负责全部提示 → 抓完弹编辑框 -------------------- */
 
-async function startCapture(name, image = false, groupFrom = null) {
+async function startCapture(name, image = false, groupFrom = null, carry = null) {
   if (!currentPath) return
   let res
   try {
@@ -3655,6 +3657,7 @@ async function startCapture(name, image = false, groupFrom = null) {
       name: name || null,
       image,
       group_from: groupFrom || null,
+      carry: carry || null,
     })
   } catch (error) {
     // 起捕获失败的原因已经写在桌面浮窗里（后端 _show_blocked），这里不再显示提示。
@@ -3670,9 +3673,12 @@ async function startCapture(name, image = false, groupFrom = null) {
 }
 
 // 主窗的最小化 / 还原由后端同进程的 pywebview 窗口做（最小化后 JS 定时器可能被节流，
-// 不能把「还原」押在前端）。这里的 restore 只是兜底：后端异常没还原时也能拉回来。
+// 不能把「还原」押在前端）。这里的 restoreWindow 只是兜底：后端异常没还原时也能拉回来。
+// ★ 不走 ppx 的 window.restore：pywebview 的 restore() 无论主窗当前是不是最大化都会
+// 设成 Normal —— 详情编辑根本没最小化过主窗，关详情时只要调它，最大化就被取消了。
+// 后端 rpa.restoreWindow 只在主窗真被最小化（IsIconic）时才动手，否则 no-op。
 async function restoreApp() {
-  try { await ppx.call('window.restore') } catch { /* 环境不支持就保持原样 */ }
+  try { await ppx.call('rpa.restoreWindow') } catch { /* 环境不支持就保持原样 */ }
 }
 
 function endCapture() {
@@ -3714,11 +3720,33 @@ async function pollCapture() {
     }
     capturePhase = res.state === 'editing' ? 'editing' : 'pending'
     if (res.state === 'similar') {
-      // 编辑框里的「捕获相似元素」：首样本还在会话里，起第二样本做二样本成组。
+      // 编辑框里的「捕获相似元素」：首样本还在会话里，起第二样本做二样本成组；
+      // 首个编辑框里改过的名字/定位快照（edited）随第二样本带过去（影刀同口径）。
       const groupFrom = session.id
+      const carry = res.edited || null
       await restoreApp()
       endCapture()
-      await startCapture(null, false, groupFrom)
+      await startCapture(null, false, groupFrom, carry)
+      return
+    }
+    if (res.state === 'recapture') {
+      // 编辑框里的「重新捕获(F4)」：带当前编辑快照重起一次捕获，不新建空上下文。
+      const carry = res.edited || null
+      await restoreApp()
+      endCapture()
+      try {
+        const next = await ppx.call('rpa.recaptureElement', {
+          path: currentPath, capture_id: session.id, carry,
+        })
+        if (next && next.ok) {
+          captureSession = {
+            id: next.captureId, name: next.name || null, nodeId: next.nodeId || null,
+            groupFrom: null,
+          }
+          capturePhase = 'pending'
+          pollCapture()
+        }
+      } catch { /* 起不来时后端浮窗已经说了原因 */ }
       return
     }
     if (res.state === 'ready') {
@@ -3731,9 +3759,34 @@ async function pollCapture() {
     }
     if (res.state === 'committed') {
       // 桌面的原生编辑框已完成入库（或详情改名）：刷新资产列表即可。
+      // 「保存并继续(F2)」带 continue：接着起下一次捕获（影刀 isContinue 同口径）。
+      const keepGoing = Boolean(res.continue)
       await restoreApp()
       endCapture()
       await refreshElements()
+      if (keepGoing) await startCapture(null)
+      return
+    }
+    // 相似成组失败：后端已把首样本编辑框重新弹出（原因写在框内结果条），
+    // 这里切回轮询首样本会话——用户可就地改选择器或再点一次「捕获相似元素」。
+    // 首样本 id 就是这次失败会话的 groupFrom。
+    if (res.state === 'failed' && res.groupReopened && session.groupFrom) {
+      await restoreApp()
+      captureSession = {
+        id: session.groupFrom, name: session.name, nodeId: session.nodeId,
+        groupFrom: null,
+      }
+      capturePhase = 'editing'
+      captureTimer = setTimeout(tick, 800)
+      return
+    }
+    // 非 Windows：后端没原生框可重开，用页面编辑框承接首样本并框内显示原因。
+    if (res.state === 'failed' && res.groupReopen) {
+      await restoreApp()
+      endCapture()
+      await openCaptureDialog(
+        res.groupReopen.captureId, res.groupReopen.preview || {}, res.groupReopen.reason,
+      )
       return
     }
     // 终态：取消 / 放弃 / 离线 / 失败 / 被挡下。原因都不在面板里说，浮窗已经说过。
@@ -3948,6 +4001,43 @@ function renderElemAttrs() {
   addRow('id', level.id, false)
   for (const cls of level.classes || []) addRow('class', cls, true)
   if (level.nth) addRow('序号', level.nth, false)
+  // 组代表路径带出来的通用属性（data-testid / role / src …）：勾选 / 运算符 / 值
+  for (const attr of level.attrs || []) {
+    const row = mk('div', 'elemAttr attr')
+    const on = mk('input')
+    on.type = 'checkbox'
+    on.checked = Boolean(attr.on)
+    on.disabled = !levelOn
+    on.addEventListener('change', () => {
+      attr.on = on.checked
+      refreshElemCompose()
+    })
+    const name = mk('span', 'modalLabel', String(attr.name || ''))
+    const op = mk('select')
+    for (const [value, label] of [['=', '='], ['*=', '*='], ['exists', '存在']]) {
+      const option = mk('option', '', label)
+      option.value = value
+      op.append(option)
+    }
+    const labelOf = {
+      '=': '=', '*=': '*=', '*': '*=', '包含': '*=', exists: '存在', '存在': '存在',
+    }
+    op.value = labelOf[String(attr.op || '=')] || '='
+    op.disabled = !levelOn
+    op.addEventListener('change', () => {
+      attr.op = ({ '=': '=', '*=': '*=', '存在': 'exists' })[op.value] || '='
+      refreshElemCompose()
+    })
+    const value = mk('input')
+    value.value = String(attr.value || '')
+    value.readOnly = !levelOn
+    value.addEventListener('input', () => {
+      attr.value = value.value
+      refreshElemCompose()
+    })
+    row.append(on, name, op, value)
+    rows.push(row)
+  }
   el.dialogAttrs.replaceChildren(...rows)
 }
 
@@ -4085,6 +4175,16 @@ function elemEditorState() {
   return null
 }
 
+/** 当前编辑框快照（名字 / 定位 / 勾选）：重捕与转相似交回捕获上下文，不丢已编辑内容。 */
+function dialogEditSnapshot() {
+  if (dialogMode !== 'capture') return null
+  return {
+    name: String(el.dialogName?.value || '').trim(),
+    selector: elemEditorSelector(),
+    editState: elemEditorState(),
+  }
+}
+
 /* F10 全局校验：后端轮询系统按键，这里只等累计次数变化。
  * 用「比上次大」而不是布尔，重开会话时游标从 start 的 fired 重新对齐。 */
 function hotkeyTrace(mark, extra) {
@@ -4212,6 +4312,12 @@ async function pollVerifyHotkey() {
   } catch {}
 }
 
+/* 命中框的闪烁展示期（ms）：与 extension/content.js 的 VERIFY_FLASH_MS、
+ * src/rpa_core/capture_kit/edit_check.py 的 FLASH_HOLD_SECONDS 同口径。
+ * 校验回包往往比闪烁早到，这段时间编辑层先继续藏着——立刻弹回来会正好盖住
+ * 刚闪的命中框，用户看不到命中了哪里。 */
+const VERIFY_FLASH_HOLD_MS = 2300
+
 async function validateElemDialog() {
   if (!dialogMode || validateBusy) return
   const name = String(el.dialogName?.value || '').trim()
@@ -4235,11 +4341,17 @@ async function validateElemDialog() {
   setDialogNote('')
   // 影刀同一交互：整个编辑层收起 → 屏幕中间提示条 → 目标被置前闪红框 → 再回来。
   // 不藏起来的话，红框就画在自己的弹层背后，等于没校验。
+  const verifyStartedAt = Date.now()
   el.dialog?.classList.add('checking')
   showToast('正在校验元素')
   let res
   try {
     res = await ppx.call('rpa.verifyDraft', args)
+    // 命中框还要闪约 2.3s（后端 flashed）：编辑层等它闪完再回来（见上面常量注释）。
+    if (res && res.flashed) {
+      const remaining = VERIFY_FLASH_HOLD_MS - (Date.now() - verifyStartedAt)
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining))
+    }
   } catch (error) {
     res = { ok: false, error: `校验没走通：${error?.message || error}` }
   } finally {
@@ -4257,18 +4369,20 @@ async function validateElemDialog() {
   if (res.errorCode && res.errorCode !== 'tree-missing') {
     setDialogNote(res.message || '无法校验', 'error')
   } else if (res.success) {
-    setDialogNote(res.message || '找到 1 个元素', 'ok')
+    setDialogNote(res.message || '已找到 1 个元素', 'ok')
   } else {
     setDialogNote(res.message || '未找到元素', 'warn')
   }
   showDialogShot(res.shot)
 }
 
-async function recaptureFromDialog() {
-  const old = captureSession?.id || dialogCaptureId
+async function recaptureFromDialog(captureIdArg, carry = null) {
+  const old = captureIdArg || captureSession?.id || dialogCaptureId
   if (!old) return
   try {
-    const res = await ppx.call('rpa.recaptureElement', { path: currentPath, capture_id: old })
+    const res = await ppx.call('rpa.recaptureElement', {
+      path: currentPath, capture_id: old, carry: carry || null,
+    })
     if (!res || !res.ok) return
     captureSession = { id: res.captureId, name: res.name || null, nodeId: res.nodeId || null }
     capturePhase = 'pending'
@@ -4380,7 +4494,7 @@ async function cancelElemDialog() {
   }
 }
 
-async function openCaptureDialog(captureId, preview) {
+async function openCaptureDialog(captureId, preview, note = '') {
   const meta = []
   meta.push(`${kindLabel(preview.kind)} · ${preview.selector || ''}`.trim())
   if (preview.matches) meta.push(elemText('matches', { count: preview.matches }))
@@ -4408,10 +4522,13 @@ async function openCaptureDialog(captureId, preview) {
       path: currentPath, capture_id: captureId, name, selector, edit_state: editState,
     }),
     discard: () => ppx.call('rpa.discardCapture', { path: currentPath, capture_id: captureId }),
-    recapture: () => recaptureFromDialog(),
+    recapture: (carry) => recaptureFromDialog(captureId, carry),
     // 组态没有「再成组」：组 selector 已经是一条最小路径，不能再从样本 path 重组。
-    similar: preview.elementKind === 'group' ? null : () => startCapture(null, false, captureId),
+    similar: preview.elementKind === 'group' ? null : (carry) => startCapture(null, false, captureId, carry),
     saveContinue: () => startCapture(null),
+    // 相似成组失败回显：原因显示在框内提示条（与校验同位置），不用桌面浮窗。
+    note,
+    error: Boolean(note),
   })
 }
 
@@ -5364,6 +5481,35 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'F10' || !dialogMode) return
   if (triggerHotkeyVerify('keydown')) event.preventDefault?.()
+})
+
+/* 影刀元素编辑器快捷键（报告 §7）：F2 保存并继续 / F4 重新捕获 / F6 捕获相似元素 /
+ * F7 校验。详情编辑没有「保存并继续/重捕/成组」，对应按钮是禁用态，这里跟着忽略。 */
+document.addEventListener('keydown', (event) => {
+  if (!dialogMode) return
+  if (event.key === 'F2') {
+    if (dialogMode !== 'capture' || !dialogSaveContinue) return
+    event.preventDefault?.()
+    confirmElemDialog(true)
+    return
+  }
+  if (event.key === 'F4') {
+    if (!el.dialogRecapture || el.dialogRecapture.disabled) return
+    event.preventDefault?.()
+    el.dialogRecapture.click()
+    return
+  }
+  if (event.key === 'F6') {
+    if (!el.dialogSimilar || el.dialogSimilar.disabled) return
+    event.preventDefault?.()
+    el.dialogSimilar.click()
+    return
+  }
+  if (event.key === 'F7') {
+    if (!el.dialogValidate || el.dialogValidate.disabled) return
+    event.preventDefault?.()
+    triggerHotkeyVerify('keydown')
+  }
 })
 
 el.compile.addEventListener('click', async () => {

@@ -85,6 +85,7 @@ from rpa_core.capture.screen_shot import (  # noqa: E402
 from rpa_core.capture_kit.group_selector import (  # noqa: E402
     group_css_from_paths as _group_css_from_paths,
     group_document as _group_document,
+    group_path_from_paths as _group_path_from_paths,
 )
 from rpa_core.capture_kit import (  # noqa: E402
     CaptureController,
@@ -5033,7 +5034,59 @@ def _group_match_count(css: str) -> tuple[int, str | None]:
         return 0, f"校验通道出错：{exc}"
     if result.error:
         return 0, f"这个组没法实测命中：{result.error}"
+    if result.count < 2:
+        raw = result.raw if isinstance(result.raw, dict) else {}
+        _capture_trace(
+            "group", "verify_reply", css=css, count=result.count,
+            url=str(raw.get("url") or ""), silent=bool(raw.get("silent")),
+            extBuild=str(raw.get("extBuild") or ""),
+        )
     return result.count, None
+
+
+def _group_sample_for(captured: dict[str, Any]) -> dict[str, Any]:
+    """首样本描述符 → 扩展成组所需的最小定位信息（css + 全路径片段串）。
+
+    ``fullPath`` 由 ``selector.path`` 各级 ``fragment`` 以 `` > `` 连接，用于页面被
+    刷新/补注入（content 实例缓存丢失）时找回首样本；同页正常路径直接用实例里
+    缓存的元素引用，不依赖重查。
+    """
+    selector = captured.get("selector") or {}
+    path = selector.get("path") or []
+    fragments = [
+        str(entry.get("fragment") or entry.get("tag") or "")
+        for entry in path
+        if isinstance(entry, dict)
+    ]
+    return {
+        "css": str(selector.get("css") or ""),
+        "fullPath": " > ".join(fragment for fragment in fragments if fragment),
+    }
+
+
+def _group_failure_error(reason: str) -> dict[str, Any]:
+    """扩展侧明确回「成组未成」时的结构化错误（不拿静态前缀兜底充数）。
+
+    旧行为：扩展返回 ``groupFailure`` 时能力层仍退回路径静态前缀合并，往往产出一个
+    「结构对了但只命中 1 个」的 css，用户只看到「这个组只命中 1 个」——把真实原因
+    （两个元素根本不像 / 一个是另一个的父级…）全盖掉了。这里按扩展原因直说。
+    """
+    code = "GROUP_NOT_SIMILAR"
+    text = "这两个元素没成组，换两个同类元素再试"
+    if reason == "first-sample-not-found":
+        code = "GROUP_SOURCE_GONE"
+        text = "第一个元素找不到了（页面可能变了），重新抓一次"
+    elif reason == "same-element":
+        text = "第一个和第二个是同一个元素，换一个同类元素再点一次"
+    elif reason == "nested-sample":
+        text = "这两个元素是父子关系（一个包含另一个），换两个同类元素再试"
+    elif reason == "no-common-ancestor":
+        text = "这两个元素没有共同祖先（或一个是另一个的父级），换两个同类元素再试"
+    elif reason == "single-sample":
+        text = "这两个元素层级有问题（一个是另一个的子元素），换两个同类元素再试"
+    elif reason == "not-similar":
+        text = "这两个元素不像同一类（标签或结构差太多），换两个同类元素再试"
+    return {"error": text, "code": code}
 
 
 def _compose_group_capture(
@@ -5041,8 +5094,10 @@ def _compose_group_capture(
 ) -> dict[str, Any]:
     """二样本 → 一条组描述符；失败返回带 ``error`` 的结果（controller 走 failed）。
 
-    ★ 影刀口径：组资产只留一条 selector，**不存样本 path**。首样本的 path 仅用于
-    成组计算，算完就丢——编辑框若还拿它做层级勾选，会把组静默改回单点选择器。
+    ★ 影刀口径（ADR 0026 + ADR 0027 §B）：组资产只留**一条组 selector** 与
+    **一条合并后的代表路径** ``selector.path``（供编辑器画层级/属性），不存两份
+    样本的原始 path。扩展侧带回来的 path 原样接收；降级静态前缀合并则用
+    ``group_path_from_paths`` 合成同口径代表路径。
     """
     source_id = entry.get("groupFrom")
     source = _CAPTURES.get(_capture_key(entry["path"], source_id)) if source_id else None
@@ -5054,6 +5109,48 @@ def _compose_group_capture(
             "error": "相似元素只支持网页，请在页面里捕获两个元素",
             "code": "GROUP_NOT_BROWSER",
         }
+    if descriptor.get("elementKind") == "group":
+        # 扩展侧真实查询驱动成组（影刀 V2）：content.js 已校验样本、找公共祖先、
+        # 贪心收缩并删冗余节点，这里只做能力层复核（非空 + 实测命中两个样本）与落盘。
+        # 影刀校验/保存不查数量下限（命中 1 个也放行），但「两个样本成组」实测只命中
+        # 1 个说明校验页签不对或页面已变，捕获复核仍拦截并给诊断指向。
+        css = str((descriptor.get("selector") or {}).get("css") or "").strip()
+        if not css:
+            return {"error": "成组结果没有 css，没法保存", "code": "GROUP_NO_PATH"}
+        count, verify_error = _group_match_count(css)
+        if verify_error:
+            return {"error": verify_error, "code": "GROUP_VERIFY_FAILED"}
+        if count < 2:
+            _capture_trace(
+                "group", "verify_too_small", css=css, count=count,
+                source="extension",
+            )
+            return {
+                "error": (
+                    f"成组结果只命中 {count} 个（两个样本没全命中），"
+                    "可能校验页签不对或页面已变化，请重新捕获"
+                ),
+                "code": "GROUP_TOO_SMALL",
+            }
+        raw_diag = (descriptor.get("metadata") or {}).get("group")
+        diagnostics: dict[str, Any] = dict(raw_diag) if isinstance(raw_diag, dict) else {}
+        diagnostics.setdefault("algorithm", "yingdao-v2")
+        diagnostics["matchedCount"] = count
+        raw_path = (descriptor.get("selector") or {}).get("path")
+        group_path = raw_path if isinstance(raw_path, list) and raw_path else None
+        return _group_document(
+            css, count, diagnostics=diagnostics, path=group_path
+        )
+    # 扩展明确说「没成组」（带 groupFailure）时按原因直说，不再退回静态前缀合并：
+    # 静态合并产出的 css 常只命中 1 个，会把真实原因盖成一句「只命中 1 个」。
+    failure = str(descriptor.get("groupFailure") or "").strip()
+    if failure:
+        _capture_trace(
+            "group", "extension_failed", reason=failure,
+            first_css=str((first.get("selector") or {}).get("css") or ""),
+        )
+        return _group_failure_error(failure)
+    # 扩展没带回组结果时退回路径级静态前缀合并（降级路径，不是主算法）。
     path_a = (first.get("selector") or {}).get("path") or []
     path_b = (descriptor.get("selector") or {}).get("path") or []
     if not path_a or not path_b:
@@ -5065,8 +5162,19 @@ def _compose_group_capture(
     if verify_error:
         return {"error": verify_error, "code": "GROUP_VERIFY_FAILED"}
     if count < 2:
-        return {"error": f"这个组只命中 {count} 个，至少要 2 个", "code": "GROUP_TOO_SMALL"}
-    return _group_document(css, count)
+        return {
+            "error": (
+                f"合并结果只命中 {count} 个（两个样本没全命中），"
+                "可能页面已变化或校验页签不对，请重新捕获"
+            ),
+            "code": "GROUP_TOO_SMALL",
+        }
+    return _group_document(
+        css,
+        count,
+        diagnostics={"algorithm": "static-prefix", "matchedCount": count},
+        path=_group_path_from_paths(path_a, path_b),
+    )
 
 
 def _recheck_group_selector(
@@ -5081,8 +5189,10 @@ def _recheck_group_selector(
     count, error = _group_match_count(new_css or "")
     if error:
         return error
-    if count < 2:
-        return f"改完只命中 {count} 个，至少要 2 个"
+    # 影刀口径（ValidateResult.IsSuccess = elementCount > 0）：命中 1 个也允许保存；
+    # 只有 0 个（页面变了/选择器写坏）才拦下，不让盘上落一个打不中的组。
+    if count < 1:
+        return "改完没命中任何元素，检查一下选择器或页面是否已变化"
     captured["verifyCount"] = count
     return None
 
@@ -5113,8 +5223,10 @@ def _hold_captured(entry: dict[str, Any], descriptor: dict[str, Any]) -> dict[st
     #   经 ``ElementDescriptor`` 会被 `extra="ignore"` 丢掉，网页元素的缩略图因此恒为
     #   None（M102 S2b 现场：桌面有图、网页没图）。几何归原始产出，落盘才归 doc。
     entry["shot"] = _capture_element_shot(descriptor)
+    carry = entry.get("carry") if isinstance(entry.get("carry"), dict) else {}
     entry["preview"] = {
-        "name": entry.get("name") or entry.get("suggestName"),
+        # 重捕/转相似交回的编辑名优先（影刀 EditedSelector 同口径）
+        "name": entry.get("name") or carry.get("name") or entry.get("suggestName"),
         "kind": doc["kind"],
         "selector": _selector_text(doc),
         "matches": doc.get("verifyCount"),
@@ -5192,19 +5304,49 @@ class _RawWebviewHost:
             window.maximize()
 
 
-def _webview_is_maximized() -> bool:
-    """探测 ppx 主窗此刻是否最大化；拿不到就 False，不阻塞捕获。"""
+def _webview_hwnd() -> int:
+    """ppx 主窗句柄；拿不到就 0（非 Windows / webview 未加载 / 标题查不到）。"""
     try:
         import win32gui
 
         window = _RawWebviewHost._window()
         if window is None:
-            return False
+            return 0
         title = window.title
-        hwnd = win32gui.FindWindow(None, title) if title else 0
+        return int(win32gui.FindWindow(None, title)) if title else 0
+    except Exception:  # noqa: BLE001 - 探针失败按拿不到处理
+        return 0
+
+
+def _webview_is_maximized() -> bool:
+    """探测 ppx 主窗此刻是否最大化；拿不到就 False，不阻塞捕获。"""
+    try:
+        import win32gui
+
+        hwnd = _webview_hwnd()
         return bool(hwnd and win32gui.IsZoomed(hwnd))
     except Exception:  # noqa: BLE001 - 探针失败退回普通还原
         return False
+
+
+@api_method("rpa.restoreWindow")
+def restore_window() -> dict[str, Any]:
+    """兜底还原主窗：**只在主窗真被最小化时**才调 pywebview restore。
+
+    ★ pywebview(WinForms) 的 ``restore()`` 会把 ``WindowState`` 设为 Normal：
+    详情编辑根本没有最小化过主窗，关闭详情时若照旧调它，原本最大化的编辑器
+    就被缩成普通窗（2026-12-15 现场）。先判 ``IsIconic``，没最小化就 no-op，
+    最大化状态原样保留。
+    """
+    try:
+        import win32gui
+    except Exception:  # noqa: BLE001 - 非 Windows / 无 win32gui：保持原样
+        return {"ok": True, "restored": False}
+    hwnd = _webview_hwnd()
+    if not hwnd or not win32gui.IsIconic(hwnd):
+        return {"ok": True, "restored": False}
+    _RawWebviewHost().restore()
+    return {"ok": True, "restored": True}
 
 
 class _WebviewHost(MaximizedAwareHost):
@@ -5221,6 +5363,7 @@ def start_capture(
     override: str | None = None,
     image: bool = False,
     group_from: str | None = None,
+    carry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """点一下就抓：**不预填名字、不选网页/桌面、不写选择器**。
 
@@ -5240,6 +5383,7 @@ def start_capture(
     started = time.perf_counter()
     # 组模式：首样本必须还在会话里且是网页元素；抓第二个时只走网页腿
     # （桌面腿若先回传，_compose_group_capture 也会 fail-closed 拒绝）。
+    group_sample: dict[str, Any] | None = None
     if group_from:
         source = _CAPTURES.get(_capture_key(path, group_from))
         if source is None or not source.get("captured"):
@@ -5249,6 +5393,9 @@ def start_capture(
                 "GROUP_NOT_BROWSER", "相似元素只支持网页，请先捕获一个网页元素"
             )
         override = "browser"
+        # 首样本定位信息随 arm 下发给扩展：同页实例优先用缓存引用，页面刷新/
+        # 补注入后按 fullPath 找回（真实查询成组必须有首样本 DOM 引用身份）。
+        group_sample = _group_sample_for(source["captured"])
     capture_id = _next_capture_id()
     window = _new_float()
     if window is not None:
@@ -5281,13 +5428,18 @@ def start_capture(
         "notified": False,
         "startedAt": time.time(),
         "groupFrom": group_from,
+        # 上一编辑框交回的编辑快照（重新捕获 / 捕获相似元素）：预填名字走它，
+        # 对应影刀 SpyContext.EditedSelector「编辑后重捕不丢编辑状态」。
+        "carry": dict(carry) if isinstance(carry, dict) else None,
     }
     entry["suggestName"] = entry["name"] or _suggest_name(path)
     key = _capture_key(path, capture_id)
     _CAPTURES[key] = entry
     try:
         controller = CaptureController(
-            session_factory=lambda: build_hybrid_session(image=bool(image)),
+            session_factory=lambda: build_hybrid_session(
+                image=bool(image), group_sample=group_sample
+            ),
             on_captured=lambda captured: _hold_captured(entry, captured),
             host=_WebviewHost(),
             # 与「正在准备…」共用同一个浮窗：就绪时**原地**变成捕获窗，不闪窗。
@@ -5379,20 +5531,52 @@ def capture_poll(path: str, capture_id: str) -> dict[str, Any]:
     elif state["state"] == "similar":
         # 用户点了「捕获相似元素」：首样本仍在会话里，前端据此起 group_from 二次捕获。
         payload["groupFrom"] = capture_id
+        if state.get("edited"):
+            payload["edited"] = state["edited"]
+    elif state["state"] == "recapture":
+        # 用户点了「重新捕获(F4)」：前端带编辑快照调 recaptureElement 起新捕获。
+        if state.get("edited"):
+            payload["edited"] = state["edited"]
     elif state["state"] == "committed":
         # win32 确认框已完成入库：带上最终名字，会话读后即焚（同 cancel 语义）。
         payload["name"] = state.get("name")
+        if state.get("continue"):
+            payload["continue"] = True
         _CAPTURES.pop(key, None)
     elif state["state"] == "discarded":
         _CAPTURES.pop(key, None)
     elif state["state"] in ("offline", "failed"):
-        payload["reason"] = state.get("reason")
-        if not entry.get("notified"):
+        reason = state.get("reason") or "没收到点选，点一下按钮再试一次"
+        payload["reason"] = reason
+        # 相似成组失败：回首样本编辑框，原因写框内结果条（与 F7 校验同位置）。
+        # 首样本会话在转组时保住了（_handoff_similar），这里重新弹出即可就地重试/
+        # 改选择器；只有框不可用（非 Windows 或会话已丢）才退回桌面浮窗兜底。
+        recovered = False
+        if state["state"] == "failed" and entry.get("groupFrom"):
+            source_id = entry["groupFrom"]
+            source = _CAPTURES.get(_capture_key(path, source_id))
+            if source is None or source.get("captured") is None:
+                source = None  # 首样本会话已丢：无处回显，下面走浮窗兜底
+            else:
+                source_controller = source.get("controller")
+                reopen = getattr(source_controller, "reopen_edit_dialog", None)
+                if callable(reopen):
+                    recovered = bool(reopen(source["captured"], note=reason))
+                    if recovered:
+                        entry["notified"] = True
+                        payload["groupReopened"] = True
+                if not recovered:
+                    # 原生框不可用（非 Windows）：把首样本 preview + 原因交前端，
+                    # 由页面编辑框重开并在框内提示条显示，浮窗仍不抢这条提示。
+                    payload["groupReopen"] = {
+                        "captureId": source_id,
+                        "preview": source.get("preview") or {"name": entry.get("name")},
+                        "reason": reason,
+                    }
+                    entry["notified"] = True
+        if not recovered and not payload.get("groupReopen") and not entry.get("notified"):
             entry["notified"] = True
-            _notify(
-                "这次没成",
-                state.get("reason") or "没收到点选，点一下按钮再试一次",
-            )
+            _notify("这次没成", reason)
     else:
         payload["offline"] = bool(state.get("offline", False))
         payload["armed"] = bool(state.get("armed", False))
@@ -5818,6 +6002,7 @@ def verify_draft(
         draft_selector = selector
 
     from rpa_core.capture_kit import check_draft as _check_draft
+    from rpa_core.capture_kit.edit_check import flashed as _flash_shown
 
     result = _check_draft(
         descriptor, draft_selector, kind=kind, validate_type=validate_type
@@ -5830,15 +6015,22 @@ def verify_draft(
         "errorCode": result.error_code,
         "cancelled": result.cancelled,
         "shot": result.shot,
+        # 命中框的闪烁展示期：前端据此先别把编辑层弹回来（盖住命中框就白校验了）。
+        "flashed": _flash_shown(result, kind=kind),
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
 
 
 @api_method("rpa.recaptureElement")
-def recapture_element(path: str, capture_id: str, name: str | None = None) -> dict[str, Any]:
-    """编辑框里点「重新捕获 / 保存并继续」：收掉当前会话再起一次。"""
+def recapture_element(
+    path: str,
+    capture_id: str,
+    name: str | None = None,
+    carry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """编辑框里点「重新捕获(F4)」：收掉当前会话再起一次，编辑快照随 carry 保留。"""
     cancel_capture(path, capture_id)
-    return start_capture(path, name=name)
+    return start_capture(path, name=name, carry=carry)
 
 
 def _do_rename(path: str, name: str, new_name: str | None) -> dict[str, Any]:
@@ -5969,12 +6161,24 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
         error = _selector_edit_error(doc, new_selector)
         if error:
             return error
+        # 相似元素组：改过 css 先在**候选副本**上实测（未命中 / 通道错都不许落盘），
+        # 通过后才改盘；命中数随新 css 一起写回，重开详情不会显示上一个选择器的数。
+        candidate = dict(doc)
+        candidate["selector"] = _kernel_apply_selector(
+            doc, new_selector, edit_state=edit_state
+        )["selector"]
+        old_css = (doc.get("selector") or {}).get("css")
+        error = _recheck_group_selector(candidate, old_css)
+        if error:
+            return error
         res = _do_rename(path, name, new_name)
         if not res["ok"]:
             return str(res["error"])
         # 改名后回写的是打开时读出的那份 doc：名字与定位都要同步成最新
         doc["name"] = res["name"]
-        _apply_selector_edit(doc, new_selector, edit_state)
+        doc["selector"] = candidate["selector"]
+        if "verifyCount" in candidate:
+            doc["verifyCount"] = candidate["verifyCount"]
         _write_element_doc(_elements_dir(path) / f"{res['name']}.json", doc)
         session.finish({"state": "committed", "name": res["name"]})
         return None
@@ -5983,6 +6187,7 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
     model = _kernel_build_edit_model(
         doc, name=name, matches=int(doc.get("verifyCount") or 0)
     )
+    is_group = doc.get("elementKind") == "group"
     show_args: dict[str, Any] = {
         "title": f"元素详情 · {name}",
         "name": name,
@@ -5994,10 +6199,18 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
         show_args["levels"] = model["levels"]
     else:
         show_args["selector"] = model["selector"]
-        show_args["meta"] = json.dumps(doc, ensure_ascii=False, indent=2)
+        show_args["meta"] = (
+            model["meta"] if is_group
+            else json.dumps(doc, ensure_ascii=False, indent=2)
+        )
         if model.get("nodes"):
             show_args["nodes"] = model["nodes"]
-            show_args["descriptor"] = doc
+    # 组标记与描述符跟形态无关：带代表路径的组走层级树，同样要保留 group（F6 禁用 /
+    # 校验按「≥2 个」口径）与完整描述符（校验拿 metadata）。
+    if is_group:
+        show_args["group"] = True
+    if is_group or model.get("nodes"):
+        show_args["descriptor"] = doc
     dialog.show(**show_args)
     return {"ok": True, "editId": edit_id, "state": "editing"}
 

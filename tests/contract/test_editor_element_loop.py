@@ -114,7 +114,34 @@ def test_detail_exposes_items_with_fx_and_item_var(editor):
 
 
 def test_save_accepts_whole_reference_and_compiles(editor):
-    """`items` 整格引用 `{{steps.get1.elements}}` 必须能存、能编译（引用写法不许被当非法 JSON）。"""
+    """`items` 整格引用 `{{steps.get1.outputs.elements}}` 必须能存、能编译。
+
+    引用写法不许被当非法 JSON（规范形态 = outputs 一层）。
+    """
+    rel = _make_flow(
+        editor,
+        [
+            {"type": "action", "id": "get1", "command": "browser.getElements",
+             "with": {"sessionId": "s", "selector": ".title"}},
+            {"type": "forEachElement", "id": "fe1", "items": [], "item_var": "el", "children": []},
+        ],
+    )
+    saved = editor.save_structured_params(
+        rel, "fe1", {
+            "items": "{{steps.get1.outputs.elements}}", "item_var": "el",
+            "start_index": 0, "end_index": -1,
+        }
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+
+    detail = editor.structural_detail(rel, "fe1")
+    fields = {f["key"]: f for f in detail["fields"]}
+    assert fields["items"]["valueText"] == "{{steps.get1.outputs.elements}}"
+
+
+def test_save_rejects_shorthand_step_reference(editor):
+    """简写 `{{steps.get1.elements}}` 编译期就要拒：运行期只认 outputs 一层。"""
     rel = _make_flow(
         editor,
         [
@@ -129,12 +156,9 @@ def test_save_accepts_whole_reference_and_compiles(editor):
             "start_index": 0, "end_index": -1,
         }
     )
-    assert saved["ok"] is True, saved
-    assert saved["compile"]["ok"] is True, saved["compile"]
-
-    detail = editor.structural_detail(rel, "fe1")
-    fields = {f["key"]: f for f in detail["fields"]}
-    assert fields["items"]["valueText"] == "{{steps.get1.elements}}"
+    assert saved["ok"] is False or saved["compile"]["ok"] is False, saved
+    text = json.dumps(saved, ensure_ascii=False)
+    assert "steps.<id>.outputs.<key>" in text, saved
 
 
 def test_cards_render_the_element_loop_label_and_tokens(editor):
@@ -145,7 +169,7 @@ def test_cards_render_the_element_loop_label_and_tokens(editor):
             {"type": "action", "id": "get1", "command": "browser.getElements",
              "with": {"sessionId": "s", "selector": ".title"}},
             {"type": "forEachElement", "id": "fe1",
-             "items": "{{steps.get1.elements}}", "item_var": "el", "children": []},
+             "items": "{{steps.get1.outputs.elements}}", "item_var": "el", "children": []},
         ],
     )
     opened = editor.open_flow(rel)

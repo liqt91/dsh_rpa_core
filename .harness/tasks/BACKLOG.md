@@ -2113,3 +2113,18 @@ P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
 
 有意不做（已拍板，勿当缺口）：operation 假开关、组存 N 个样本、桌面腿相似元素、
 元素库新增捕获按钮。
+
+### 2026-12-15 真机测试流程挖出（已清）
+
+> 来源：`workflows/baidu-similar-titles/`（getElements → forEachElement → getText → data.log）真机跑通时顺带发现；
+> 经维护者拍板后当日修复。
+
+- [x] **组资产静态校验与 S6 落盘形状自相矛盾**（`done`，2026-12-15）——`model/capture.py::_group_errors`
+  删掉 `selector.path` 必填（S6 拍板组只留一条 selector，`group_document` 本来就不写 path）；
+  `_path_errors` 对「一旦出现就校验形状」保留。`test_element_group.py` 改为
+  `test_group_without_path_passes` + `test_group_with_path_still_validates_path_shape`；
+  `rpa-core elements verify --flow baidu-similar-titles baidu_title_group` 现为 valid。
+- [x] **`{{steps.<id>.<输出>}}` 简写编译放行、运行期不认**（`done`，2026-12-15）——编译器
+  `check_reference` 对 `steps` 收严为必须 `steps.<id>.outputs.<key>`（少一层直接编译错，不再拖到
+  运行期 `INVALID_REFERENCE`）；`test_editor_element_loop.py` 示例改用规范写法并补
+  `test_save_rejects_shorthand_step_reference` 负向用例。

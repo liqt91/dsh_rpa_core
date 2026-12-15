@@ -5,7 +5,7 @@
 2. nth 出现在公共级时剥掉；
 3. 差异级 tag 不同 → 不成组；
 4. 根级不同 / 空输入 → 不成组；
-5. 两条链一致 → 返回该链 css（"单点不成组"由调用方实测命中数拒绝）。
+5. 两条链一致 → 返回该链 css（是否成组由调用方实测命中数把关）。
 
 负向锚点：``_same_level`` 必须纳入 nthOfType——摘掉它，判据 1 会退化成把末级
 class 拼进去（组 css 只命中第一个），测试会红。
@@ -13,7 +13,7 @@ class 拼进去（组 css 只命中第一个），测试会红。
 
 import pytest
 
-from rpa_core.capture_kit.group_selector import group_css_from_paths
+from rpa_core.capture_kit.group_selector import group_css_from_paths, group_document
 
 
 def entry(tag, *, id=None, classes=None, nth=None, fragment=None):
@@ -83,3 +83,13 @@ def test_id_ancestry_is_kept_as_stable_anchor():
         entry("a", classes=["t"], nth=2, fragment="a.t:nth-of-type(2)"),
     ]
     assert group_css_from_paths(a, b) == "#results > a"
+
+
+def test_group_document_metadata_carries_optional_diagnostics():
+    plain = group_document("ul > li > a", 4)
+    assert plain["metadata"] == {"captureSamples": 2}
+    diag = {"algorithm": "yingdao-v2", "matchedCount": 4, "constraints": ["a.t"]}
+    doc = group_document("ul > li > a.t", 4, diagnostics=diag)
+    assert doc["metadata"] == {"captureSamples": 2, "diagnostics": diag}
+    assert doc["verifyCount"] == 4
+    assert "path" not in doc

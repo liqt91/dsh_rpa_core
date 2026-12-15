@@ -10,6 +10,7 @@ from __future__ import annotations
 import sys
 import types
 
+from rpa_core.capture import desktop_highlight
 from rpa_core.capture.desktop_highlight import flash_rect
 
 RECT = {"left": 100, "top": 100, "width": 200, "height": 80}
@@ -131,3 +132,41 @@ def test_flash_rect_noop_on_bad_rect(monkeypatch) -> None:
     # 尺寸小到连外扩都撑不出正矩形：必须回 False（曾出现「没画还报 True」）
     assert flash_rect({"left": 0, "top": 0, "width": -100, "height": -100},
                       duration=0) is False
+
+
+def test_alpha_at_blinks_then_holds() -> None:
+    """闪烁曲线：前 2s（4 个周期）亮/淡交替，之后保持常亮到收尾。"""
+    assert desktop_highlight._alpha_at(0.0) == desktop_highlight._ALPHA_ON
+    assert desktop_highlight._alpha_at(0.1) == desktop_highlight._ALPHA_ON
+    assert desktop_highlight._alpha_at(0.3) == desktop_highlight._ALPHA_OFF
+    assert desktop_highlight._alpha_at(0.6) == desktop_highlight._ALPHA_ON
+    assert desktop_highlight._alpha_at(1.3) == desktop_highlight._ALPHA_OFF
+    # 闪烁阶段结束后常亮，直到 deadline 销毁（不再切暗）
+    assert desktop_highlight._alpha_at(2.0) == desktop_highlight._ALPHA_ON
+    assert desktop_highlight._alpha_at(2.2) == desktop_highlight._ALPHA_ON
+
+
+def test_flash_rect_blinks_while_visible(monkeypatch) -> None:
+    """flash 超时校验：停留期间窗口透明度要真的闪 4 下，结束时恢复常亮并销毁。"""
+    fake = _install_fakes(monkeypatch)
+    alphas: list[int] = []
+    gui = sys.modules["win32gui"]
+    gui.SetLayeredWindowAttributes = lambda hwnd, key, alpha, flags: alphas.append(alpha) or True
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.t = 0.0
+
+        def monotonic(self) -> float:
+            return self.t
+
+        def sleep(self, dt: float) -> None:
+            self.t += dt
+
+    monkeypatch.setattr(desktop_highlight, "time", _Clock())
+    assert flash_rect(RECT) is True
+    assert fake.created_windows == 1
+    assert fake.destroyed_windows == 1, "停留结束后必须销毁，不能留下常驻框"
+    assert alphas[0] == desktop_highlight._ALPHA_ON
+    assert alphas.count(desktop_highlight._ALPHA_OFF) == 4, "前 2s 要闪 4 次（每次淡一相）"
+    assert alphas[-1] == desktop_highlight._ALPHA_ON, "收尾前恢复常亮，不留半透明框"

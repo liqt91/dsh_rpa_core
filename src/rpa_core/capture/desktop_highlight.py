@@ -1,7 +1,8 @@
 """桌面元素校验的瞬时高亮框（M78）：给 ``flash`` 一个用户看得见的反馈。
 
 复用捕获期红框的窗口形态（置顶 / 点击穿透 / 只留边框带），但这里是**校验**用途：
-只在 ``flash`` 模式画一次、短暂停留后销毁；``preview``/``clear`` 不画、也不抢焦点。
+只在 ``flash`` 模式画一次，停留约 2.3s 并在前 2s 闪烁 4 下（亮/淡交替）让用户
+看清命中的是哪个窗口，之后销毁；``preview``/``clear`` 不画、也不抢焦点。
 非 Windows 或缺 pywin32 时静默 no-op——观感增强不能把校验拖成失败。
 """
 
@@ -13,8 +14,22 @@ from typing import Any
 _BORDER = 3
 _OUTSET = 5
 _COLOR = (255, 59, 48)
-_FLASH_SECONDS = 1.6
+_FLASH_SECONDS = 2.3
+# 闪烁：亮/淡交替。亮=LWA_ALPHA 200（与旧静态框一致），淡=40（仍看得见轮廓）。
+_BLINK_PERIOD = 0.5
+_BLINK_PHASES = 4
+_ALPHA_ON = 200
+_ALPHA_OFF = 40
 _CLASS_NAME = "RpaVerifyFlashOverlay"
+
+
+def _alpha_at(elapsed: float) -> int:
+    """闪烁曲线：前 4 个半周期「亮→淡」交替，之后保持常亮直到收尾销毁。"""
+    blink_total = _BLINK_PERIOD * _BLINK_PHASES
+    if elapsed < 0 or elapsed >= blink_total:
+        return _ALPHA_ON
+    phase = (elapsed % _BLINK_PERIOD) / _BLINK_PERIOD
+    return _ALPHA_OFF if phase >= 0.5 else _ALPHA_ON
 
 
 def _build_overlay(win32gui: Any, win32con: Any, win32api: Any) -> Any:
@@ -42,7 +57,7 @@ def _build_overlay(win32gui: Any, win32con: Any, win32api: Any) -> Any:
         ex_style, "RpaVerifyFlashOverlay", "", win32con.WS_POPUP,
         0, 0, 0, 0, 0, 0, hinst, None,
     )
-    win32gui.SetLayeredWindowAttributes(hwnd, 0, 200, win32con.LWA_ALPHA)
+    win32gui.SetLayeredWindowAttributes(hwnd, 0, _ALPHA_ON, win32con.LWA_ALPHA)
     return hwnd
 
 
@@ -96,8 +111,17 @@ def flash_rect(rect: dict[str, Any] | None, *, duration: float = _FLASH_SECONDS)
         hwnd = _build_overlay(win32gui, win32con, win32api)
         if not _show_overlay(win32gui, win32con, hwnd, rect):
             return False
-        deadline = time.monotonic() + max(0.0, float(duration))
-        while time.monotonic() < deadline:
+        started = time.monotonic()
+        deadline = started + max(0.0, float(duration))
+        last_alpha = _ALPHA_ON
+        while True:
+            now = time.monotonic()
+            if now >= deadline:
+                break
+            alpha = _alpha_at(now - started)
+            if alpha != last_alpha:
+                win32gui.SetLayeredWindowAttributes(hwnd, 0, alpha, win32con.LWA_ALPHA)
+                last_alpha = alpha
             win32gui.PumpWaitingMessages()
             time.sleep(0.02)
         return True

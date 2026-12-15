@@ -1,0 +1,51 @@
+# ADR 0026 / S8：相似元素成组算法对齐影刀网页 V2
+
+Status: `done`
+
+> 2026-12-15 维护者要求「按影刀相似元素实现报告，都要做、要对齐影刀」。
+> 本任务是 ADR 0026 的续片（不占 `active_plan`），主改 `extension/content.js` 与捕获协议，
+> 收口时同步 PROGRESS / feature_list / ADR §N4 / 当日 memory。
+
+## 1. 缺口（对比 `rea-yigndao/影刀相似元素实现报告.md` §3 / §8）
+
+旧实现（`group_selector.py::group_css_from_paths`）只是两条 `selector.path` 的静态最长公共前缀：
+不做真实查询、不利用 class/属性、不删冗余节点、不处理 `<a>` 修正、不支持 shadow DOM；
+且旧文档把 `makePathMinimal` 写成「命中集恰等于目标集」，与影刀 6.4.14 实际代码不符。
+
+## 2. 落地
+
+1. **扩展侧真实查询成组**：`content.js::groupBuildSimilar`（纯函数区内，轻量 DOM 可测）：
+   - 样本校验：同 tag；不同时把 `<a>` 替换为父节点，去重后数量不变且 tag 一致才继续；
+   - 公共祖先：祖先链跨 shadow host，公共祖先即样本本身 ⇒ 拒绝；
+   - 从叶到根贪心收缩：真实 `selectBySelector`（CSS/XPath/shadow），接受条件为
+     命中数严格减少且仍覆盖全部样本（`isValidPath`）；
+   - 属性：`class` 逐个累加（过滤状态类/哈希），普通属性 `=值` 失败降级为存在；
+     `useText=false` 排除 `innerText/title/href/aria-label`；`src` 走 contains；
+   - 冗余节点：非叶、非语义标签（保护 table/form/button/tr/td/ul/li/img/a/textarea/select/input）、
+     未挂已选属性，删除后命中引用与顺序完全不变才永久删；删除导致邻接关系变后代连接；
+   - shadow：`shadow:` + `::shadow` 分段（同 runtime/verify 前缀协议）；
+   - 输出短前缀（与单元素 `cssSelectorFor` 同口径）前用真实查询校验命中集等量且覆盖样本，
+     否则退回完整结构前缀；返回 `{css, matchedCount, diagnostics}`。
+2. **协议**：`startCapture(group_from=...)` 生成首样本定位（`css` + `fullPath`）→
+   `build_hybrid_session(group_sample=...)` → `ExtensionCaptureSession` 的 `capture_arm` 带 `group`
+   → background 存储并随 `rpa-capture-arm` 广播 / `rpa-capture-state` 查态下发 → content
+   第二样本捕获时调用 `groupBuildSimilar`，成功回传 `elementKind=group`（只留 css）、
+   `verifyCount` 与 `metadata.group` 诊断；失败把原因 `groupFailure` 带回，能力层可降级。
+   EXT_BUILD 0.15.0 → 0.16.0 三处同步。
+3. **能力层**：`_compose_group_capture` 优先接受扩展组结果并复核命中数 ≥2；
+   无扩展结果时退回路径静态前缀并标记 `algorithm=static-prefix`。`group_document` 增可选
+   `diagnostics`（两参旧形状不变）。
+4. **文档**：ADR 0026 §0.1/§1.3/§3/§N4、`group_selector.py` 文档更正过时口径；
+   旧版 `Selector.Merge` 为兼容路径，不作为 V2 算法实现。
+
+## 3. 验收
+
+- 新增 `scripts/check_similar_group_algorithm.mjs`（登记进 `check_all.py`）：轻量 DOM 真跑
+  8 类用例（列表项/属性回滚/`<a>` 修正/异 tag/深度不同/shadow/删冗余节点/公共祖先即样本）
+  + 捕获接线断言；`check_capture_broadcast.mjs` 增 group 下发与撤防清理；
+  `test_editor_group_capture.py` 增扩展组结果与 `_group_sample_for` 用例；
+  `test_similar_arm.py` 钉 arm 消息形状；`test_group_selector.py` 钉诊断元数据。
+- 负向验证：对 `content.js` 贪心覆盖判据、`background.js` group 传递、`api.py` 诊断/组结果
+  分支注入 → 精确红 → 逐字节还原（md5 核对）。
+- 全量 `uv run python .harness/scripts/check_all.py` 末行 `FULL GATE PASSED` + rc=0。
+- 真机浏览器二样本捕获（带新扩展 0.16.0 重载后）未占机实测，标待真机确认。

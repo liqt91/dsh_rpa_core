@@ -64,10 +64,14 @@ class ExtensionCaptureSession:
         transport: str = "extension",
         endpoint: str | None = None,
         rearm_poll: float = 1.5,
+        group_sample: dict[str, Any] | None = None,
         **_ignored: Any,
     ):
         self.transport = transport
         self._endpoint = endpoint
+        # 相似元素组第二样本（ADR 0026）：首样本定位信息随 capture_arm 下发给扩展；
+        # 普通捕获为 None，消息形状保持 {type,sessionId} 不扩字段。
+        self._group_sample = group_sample if isinstance(group_sample, dict) else None
         self._event = threading.Event()
         self._result: dict | None = None
         # 多浏览器并存时各有自己的 bridge 端点：全部 arm，先回传者胜
@@ -128,12 +132,18 @@ class ExtensionCaptureSession:
         with self._live_lock:
             self._live = len(channels_snapshot)
         for _name, channel in channels_snapshot:
-            channel.send({"type": "capture_arm", "sessionId": self._session_id})
+            channel.send(self._arm_message())
             _trace("extension", "arm_sent", channels=len(channels_snapshot))
             threading.Thread(
                 target=self._read_loop, args=(channel,), daemon=True
             ).start()
         return ["*"]
+
+    def _arm_message(self) -> dict[str, Any]:
+        message: dict[str, Any] = {"type": "capture_arm", "sessionId": self._session_id}
+        if self._group_sample:
+            message["group"] = self._group_sample
+        return message
 
     @property
     def offline(self) -> bool:
@@ -338,7 +348,7 @@ class ExtensionCaptureSession:
         with self._live_lock:
             self._live += 1
         try:
-            channel.send({"type": "capture_arm", "sessionId": self._session_id})
+            channel.send(self._arm_message())
         except Exception:  # noqa: BLE001 - 发送失败：读循环随断开自然收场
             return
         _trace("extension", "rearm_adopted", endpoint=name)

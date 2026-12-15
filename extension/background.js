@@ -15,7 +15,7 @@ const HOST_NAME = "com.rpa_core.ext_bridge";
 // 快照（2026-09-29 真机排障：仓库已修好「已开网页无红框」，但浏览器还跑着旧 background，
 // 表现成「修复无效」）。把标识随 ack/进度/结果回传，host 侧对账即可判「扩展过期」，
 // 不用再靠症状猜。
-const EXT_BUILD = "0.15.0";
+const EXT_BUILD = "0.17.2";
 const RECONNECT_MS = 3000;      // 断开后的重连退避
 const ALARM_NAME = "rpa-bridge-reconnect";  // SW 被回收时的兜底拉起（MV3 alarm 最小 30s）
 const PERMISSION_KEY = "rpaExecPermission";
@@ -27,6 +27,9 @@ let cachedInstanceId = "";
 let cachedFocusedAt = 0;
 let lastBridgeError = "";
 let captureSessionId = null;
+// 相似元素组第二样本（ADR 0026）：arm 时由 host 下发首样本定位信息，随广播送到
+// content script；撤防即清。仅内存（同一次捕获会话内有效，SW 重启重 arm 会补发）。
+let captureGroup = null;
 // 捕获激活态：旧 HTTP 模型每 5s 重复广播，新页面/新标签页自然被 arm；改为推送后
 // 必须自己维持该语义（content script 启动时查询 + 页面加载完成时补发）。
 const CAPTURE_ARMED_KEY = "rpaCaptureArmed";
@@ -185,6 +188,7 @@ function onHostMessage(msg) {
       break;
     case "capture_arm":
       captureSessionId = msg.sessionId || null;
+      captureGroup = msg.group && typeof msg.group === "object" ? msg.group : null;
       // **先落盘捕获态再广播**：补注入的脚本启动时会查 storage.session 拿当前态，
       // 先广播后落盘会让它在窗口期内读到 false——arm 在这一页丢失，用户侧又是
       // 「已经打开的网页上不生效」。
@@ -221,9 +225,11 @@ function onHostMessage(msg) {
 // 本来就没有脚本，无需处理；② **扩展装载/重载之前就已打开的标签页**，它要么没有脚本、
 // 要么只剩一个与扩展断链的僵尸脚本（见 content.js 的接管守卫），必须补注入才能让这一页
 // 可用（M42 维护者报障「不会在已经打开的网页上生效」）。
-async function armTab(tabId, armed) {
+async function armTab(tabId, armed, group = null) {
   try {
-    await chrome.tabs.sendMessage(tabId, { type: "rpa-capture-arm", armed });
+    const message = { type: "rpa-capture-arm", armed };
+    if (group) message.group = group;
+    await chrome.tabs.sendMessage(tabId, message);
     return true;
   } catch {
     return false;
@@ -248,6 +254,7 @@ async function ensureContentScript(tab) {
 }
 
 async function broadcast(armed) {
+  const group = armed ? captureGroup : null;
   const tabs = await chrome.tabs.query({});
   // **活跃标签页优先**：用户眼前这页（每个窗口的 active tab）先送。标签页多时
   // 逐页「送一次失败→补注入→再送」是串行的，可能要数秒才轮到后排——不能让
@@ -256,7 +263,7 @@ async function broadcast(armed) {
   const rest = tabs.filter((tab) => !tab.active);
   const progress = { tabs: tabs.length, armedCount: 0, injected: 0, failed: 0 };
   const armOne = async (tab) => {
-    if (await armTab(tab.id, armed)) {
+    if (await armTab(tab.id, armed, group)) {
       progress.armedCount += 1;
       return;
     }
@@ -268,7 +275,7 @@ async function broadcast(armed) {
       return;
     }
     progress.injected += 1;
-    if (await armTab(tab.id, armed)) progress.armedCount += 1;
+    if (await armTab(tab.id, armed, group)) progress.armedCount += 1;
     else progress.failed += 1;
   };
   for (const tab of active) await armOne(tab);
@@ -288,6 +295,7 @@ async function broadcast(armed) {
 // 「落盘」供新页面/补注入脚本查态，「广播」是已打开页面的出路——两者都要做。
 function disarmCapture() {
   captureSessionId = null;
+  captureGroup = null;
   setCaptureArmed(false).then(() => {
     if (captureSessionId === null) broadcast(false);
   });
@@ -536,7 +544,8 @@ async function captureVisibleShot() {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "rpa-capture-state") {
-    isCaptureArmed().then((armed) => sendResponse({ armed }));
+    isCaptureArmed().then((armed) =>
+      sendResponse(armed && captureGroup ? { armed, group: captureGroup } : { armed }));
     return true;   // 异步应答
   }
   if (msg && msg.type === "rpa-shot-request") {

@@ -144,6 +144,10 @@ PURE_FUNCTION_SCRIPTS = (
     # 相似元素入口（ADR 0026 / S6.2）：win32 与 HTML 两个编辑框都接了按钮，
     # 且组态不再成组；兜底按钮的 id 在 HTML 与 JS 两端相等。
     "check_similar_capture_button.mjs",
+    # 相似元素成组算法（ADR 0026 对齐影刀网页 V2）：content.js::groupBuildSimilar
+    # 真跑轻量 DOM——真实查询贪心收缩 / 属性丢样本回滚 / <a> 父节点修正 /
+    # 深度不同后代模式 / shadow 分段 / 删除冗余节点且保留语义标签。
+    "check_similar_group_algorithm.mjs",
     "check_click_helpers.mjs",
     # 「智能识别并补充地址前缀」（background.js，M53）：「获取元素属性」与补前缀两项
     # 对标影刀「获取元素信息」的参数缺口。补前缀是纯字符串语义、五种形态各有归处，

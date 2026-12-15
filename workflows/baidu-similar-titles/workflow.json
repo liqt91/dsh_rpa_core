@@ -1,0 +1,104 @@
+{
+  "schema_version": "1.0",
+  "id": "baidu-similar-titles",
+  "name": "百度搜索：相似元素取标题并依次打印日志",
+  "inputs": {
+    "query": "AI agent"
+  },
+  "root": {
+    "type": "sequence",
+    "id": "root",
+    "children": [
+      {
+        "type": "action",
+        "id": "open",
+        "command": "browser.navigate",
+        "with": {
+          "browserType": "msedge",
+          "url": "https://www.baidu.com",
+          "action": "goto",
+          "timeoutMs": 20000,
+          "onTimeout": "error"
+        },
+        "output_aliases": {
+          "sessionId": "webpage"
+        }
+      },
+      {
+        "type": "action",
+        "id": "search",
+        "command": "browser.input",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "text": "{{inputs.query}}",
+          "mode": "fill",
+          "pressEnter": true
+        },
+        "elementRefs": {
+          "selector": "baidu_kw"
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitResults",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "state": "visible",
+          "timeoutMs": 15000
+        },
+        "elementRefs": {
+          "selector": "baidu_results"
+        }
+      },
+      {
+        "type": "action",
+        "id": "grabTitles",
+        "command": "browser.getElements",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 15000
+        }
+      },
+      {
+        "type": "forEachElement",
+        "id": "eachTitle",
+        "items": "{{steps.grabTitles.outputs.elements}}",
+        "item_var": "el",
+        "start_index": 0,
+        "end_index": -1,
+        "children": [
+          {
+            "type": "action",
+            "id": "readTitle",
+            "command": "browser.getText",
+            "with": {
+              "sessionId": "{{webpage}}",
+              "element": "{{loop.el}}",
+              "infoType": "text"
+            },
+            "output_aliases": {
+              "value": "title"
+            }
+          },
+          {
+            "type": "action",
+            "id": "printTitle",
+            "command": "data.log",
+            "with": {
+              "message": "第 {{loop.index}} 条：{{title}}"
+            }
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "id": "close",
+        "command": "browser.close",
+        "with": {
+          "sessionId": "{{webpage}}"
+        }
+      }
+    ]
+  }
+}

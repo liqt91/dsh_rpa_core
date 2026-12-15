@@ -1,7 +1,7 @@
 """编辑期校验（影刀 §5 主动校验的本地复刻）的契约。
 
-三条要守住的：结构错要**本地短路**（不许跨进程去报「未找到」）、成功口径是
-**恰好 1 个**、只读（不改描述符）。
+三条要守住的：结构错要**本地短路**（不许跨进程去报「未找到」）、成功口径对齐
+影刀 ValidateResult（**至少命中 1 个**，elementCount > 0，不要求唯一）、只读（不改描述符）。
 """
 
 from __future__ import annotations
@@ -93,14 +93,16 @@ def test_structure_error_short_circuits_without_touching_the_target():
 @pytest.mark.parametrize(
     ("reply", "success", "needle"),
     [
-        ({"count": 1, "windowHandle": 1234}, True, "找到 1 个"),
-        ({"count": 3}, False, "找到 3 个"),
+        ({"count": 1, "windowHandle": 1234}, True, "已找到 1 个元素"),
+        # 影刀 ValidateResult.IsSuccess = elementCount > 0：多命中仍是「成功」的提示，
+        # 不是失败；用户可再收窄，但不拦保存（报告 §6.2）。
+        ({"count": 3}, True, "已找到 3 个元素"),
         ({"count": 0}, False, "未找到元素"),
         ({"count": 0, "hint": "tree-missing"}, False, "无障碍树"),
         ({"error": "desktop-verifier-unavailable"}, False, "无法校验"),
     ],
 )
-def test_success_means_exactly_one_match(reply, success, needle):
+def test_success_means_at_least_one_match(reply, success, needle):
     verifier = _FakeVerifier(reply)
     result = ec.check_draft(DESKTOP_DOC, DESKTOP_SEL, verifier=verifier)
     assert verifier.calls == 1
@@ -157,3 +159,118 @@ def test_check_draft_is_read_only():
     ec.check_draft(DESKTOP_DOC, DESKTOP_SEL, verifier=_FakeVerifier({"count": 1}))
     assert DESKTOP_DOC == doc_before
     assert DESKTOP_SEL == sel_before
+
+
+GROUP_DOC = {
+    "kind": "browser",
+    "elementKind": "group",
+    "selector": {"css": "div.result > a"},
+    "verifyCount": 3,
+}
+
+
+@pytest.mark.parametrize(
+    ("count", "success", "needle"),
+    [
+        (5, True, "已找到 5 个元素"),
+        (2, True, "已找到 2 个元素"),
+        (1, True, "已找到 1 个元素"),
+        (0, False, "未找到相似元素"),
+    ],
+)
+def test_group_success_is_any_match_like_yingdao(monkeypatch, count, success, needle):
+    """相似元素组校验口径对标影刀：`isSuccess = elementCount > 0`，命中 1 个也放行。"""
+    import rpa_core.capture.verification as verification
+
+    calls = []
+
+    def fake_verify(draft, **_kwargs):
+        calls.append(draft)
+        return verification.VerificationResult(count=count)
+
+    monkeypatch.setattr(verification, "verify_element", fake_verify)
+    result = ec.check_draft(GROUP_DOC, "div.result > a", kind="browser")
+    assert result.success is success
+    assert result.count == count
+    assert needle in result.message
+    assert calls == [{"kind": "browser", "selector": {"css": "div.result > a"}}]
+
+
+def test_group_flag_overrides_element_kind_descriptor(monkeypatch):
+    """编辑框只带 group 标记（描述符来自旧捕获/简式）时也走影刀口径（命中 ≥1 即过）。"""
+    import rpa_core.capture.verification as verification
+
+    monkeypatch.setattr(
+        verification,
+        "verify_element",
+        lambda draft, **_kwargs: verification.VerificationResult(count=3),
+    )
+    result = ec.check_draft({"kind": "browser"}, "div.result > a", kind="browser", group=True)
+    assert result.success is True
+    assert "已找到 3 个元素" in result.message
+
+
+# ---- 命中框展示期：闪烁期间编辑器先藏着，闪完再回 ----------------------------
+def test_flashed_true_only_when_a_box_is_actually_drawn():
+    hit = ec.EditCheckResult(success=True, count=2, message="已找到 2 个元素")
+    assert ec.flashed(hit, kind="browser") is True
+    # 桌面：拿到命中矩形才画红框（DesktopElementVerifier._flash 只在 rect 非空时调）
+    assert ec.flashed(hit, kind="desktop") is False
+    with_rect = ec.EditCheckResult(
+        success=True, count=1, rect={"left": 0, "top": 0, "width": 10, "height": 10}
+    )
+    assert ec.flashed(with_rect, kind="desktop") is True
+    # 没命中 / 报错 / 取消都没有框可闪
+    assert ec.flashed(ec.EditCheckResult(success=False, count=0), kind="browser") is False
+    assert ec.flashed(
+        ec.EditCheckResult(success=False, count=1, error_code="verify-timeout"), kind="browser"
+    ) is False
+    assert ec.flashed(
+        ec.EditCheckResult(success=True, count=1, cancelled=True), kind="browser"
+    ) is False
+
+
+def test_wait_flash_done_holds_until_blink_finishes():
+    """网页腿回包快、黄框还在闪：要把剩余展示期等完，编辑器才能回来。"""
+    import time
+
+    slept: list[float] = []
+    result = ec.EditCheckResult(success=True, count=2, message="已找到 2 个元素")
+    ec.wait_flash_done(time.monotonic() - 0.5, result, kind="browser", sleep=slept.append)
+    assert len(slept) == 1
+    assert 1.5 < slept[0] <= ec.FLASH_HOLD_SECONDS, slept
+
+
+@pytest.mark.parametrize(
+    ("result", "kind", "elapsed"),
+    [
+        (ec.EditCheckResult(success=False, count=0), "browser", 0.0),
+        (ec.EditCheckResult(success=False, count=1, error_code="verify-timeout"), "browser", 0.0),
+        (ec.EditCheckResult(success=True, count=1), "desktop", 0.0),  # 桌面无 rect 不画框
+        (ec.EditCheckResult(success=True, count=1), "browser", 5.0),  # 展示期早已走完
+    ],
+)
+def test_wait_flash_done_returns_immediately_without_a_flash(
+    result, kind, elapsed, monkeypatch
+):
+    """无框可闪（0 命中 / 报错 / 桌面无 rect）或已经过了展示期：一秒都不白等。"""
+    import types
+
+    slept: list[float] = []
+    monkeypatch.setattr(ec, "time", types.SimpleNamespace(monotonic=lambda: 100.0 + elapsed))
+    ec.wait_flash_done(100.0, result, kind=kind, sleep=slept.append)
+    assert slept == []
+
+
+def test_desktop_flash_blink_is_blocking_so_wait_does_no_double_hold(monkeypatch):
+    """桌面红框本身就是同步阻塞到闪完（flash_rect 2.3s）：剩余 ≈ 0，不能叠加成 4.6s。"""
+    import types
+
+    slept: list[float] = []
+    result = ec.EditCheckResult(
+        success=True, count=1, rect={"left": 0, "top": 0, "width": 10, "height": 10}
+    )
+    # started 是 3s 前（桌面高亮已阻塞 >2.3s），wait 应立即返回
+    monkeypatch.setattr(ec, "time", types.SimpleNamespace(monotonic=lambda: 103.0))
+    ec.wait_flash_done(100.0, result, kind="desktop", sleep=slept.append)
+    assert slept == []

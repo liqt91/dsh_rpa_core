@@ -1,7 +1,8 @@
 """相似元素组资产（ADR 0026 / S2）契约：elementKind=group 的落盘与校验。
 
 - 旧资产（无 elementKind）默认 element，行为不变；
-- group 必须 browser + verifyCount≥2 + 有 path；
+- group 必须 browser + verifyCount≥1（至少命中一个，对标影刀 elementCount > 0），
+  不要求 path（S6 只留一条 selector）；
 - 组是一条 selector，不是 N 个样本资产。
 """
 
@@ -46,16 +47,27 @@ def test_group_document_roundtrips_element_kind():
     assert el.document()["elementKind"] == "group"
 
 
-def test_group_requires_two_or_more_matches():
-    el = validate_element_document(_group_document(verifyCount=1))
-    assert any(e["path"] == "verifyCount" for e in selector_errors(el))
+def test_group_requires_at_least_one_match_like_yingdao():
+    """对标影刀：相似元素组命中 1 个也合法（isSuccess = elementCount > 0），0 个才拒。"""
+    one = validate_element_document(_group_document(verifyCount=1))
+    assert selector_errors(one) == []
+    zero = validate_element_document(_group_document(verifyCount=0))
+    assert any(e["path"] == "verifyCount" for e in selector_errors(zero))
 
 
-def test_group_requires_path():
+def test_group_without_path_passes():
+    """S6 组文档只留一条 selector（无 path）；校验不得再拿 path 当必填。"""
+    from rpa_core.capture_kit.group_selector import group_document
+
+    el = validate_element_document(group_document("ul.result-list > li > a", 10))
+    assert selector_errors(el) == []
+
+
+def test_group_with_path_still_validates_path_shape():
     doc = _group_document()
-    del doc["selector"]["path"]
+    doc["selector"]["path"] = [{}]
     el = validate_element_document(doc)
-    assert any(e["path"] == "selector.path" for e in selector_errors(el))
+    assert any(e["path"].startswith("selector.path") for e in selector_errors(el))
 
 
 def test_group_requires_browser():

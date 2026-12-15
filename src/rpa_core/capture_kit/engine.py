@@ -96,16 +96,19 @@ def ensure_extension_host() -> dict[str, Any]:
     return {"changed": bool(refreshed), "installed": installed, "refreshed": refreshed}
 
 
-def build_hybrid_session(*, image: bool = False) -> HybridCaptureSession:
+def build_hybrid_session(
+    *, image: bool = False, group_sample: dict[str, Any] | None = None
+) -> HybridCaptureSession:
     """单入口混合会话：桌面 hover + 扩展双通道。
 
     ``hover=True`` 让桌面子进程进入框选态；``hybrid`` 由
     ``HybridCaptureSession`` 经 ``setdefault`` 注入（浏览器内容区让位给扩展）。
     ``image=True`` 是用户显式选择的图像捕获，透传给桌面腿裁模板。
+    ``group_sample`` 是相似元素组第二样本捕获时下发给扩展的首样本定位信息。
     """
     return HybridCaptureSession(
         desktop_factory=lambda **kw: DesktopCaptureSession(hover=True, image=image, **kw),
-        extension_session=ExtensionCaptureSession(),
+        extension_session=ExtensionCaptureSession(group_sample=group_sample),
     )
 
 
