@@ -1187,6 +1187,24 @@ def execute(invocation: CommandInvocation) -> CommandResult:
             value=sliced,
             outputs={"items": sliced, "count": len(sliced)},
         )
+    if invocation.command_id == "data.itemAt":
+        # ADR 0026 / S7.1：按位置取项，对齐影刀「For 次数循环 + 每轮重取 + 按下标取项」。
+        # 越界 fail-closed（不静默取首项）——与 ElementValue 越界口径一致；用户要「点第一项」
+        # 就显式写 index=0，不靠这里降级。item 保原类型（元素对象 dict 原样透传）。
+        items = invocation.inputs["items"]
+        if not isinstance(items, list):
+            return CommandResult.failure(
+                ErrorCode.INVALID_INPUT, "items must be a list"
+            )
+        index = int(invocation.inputs["index"])
+        if index < 0 or index >= len(items):
+            return CommandResult.failure(
+                ErrorCode.INVALID_INPUT,
+                f"index {index} out of range for list of length {len(items)}",
+            )
+        return CommandResult.success(
+            value=items[index], outputs={"item": items[index]}
+        )
     if invocation.command_id == "data.setVar":
         # 变量写入由 orchestrator 按 manifest x-var-write 完成（规则 3：handler 不改 scopes）。
         # 这里按 varType 对 value 类型格式化（对标影刀），回传 varName + value。

@@ -710,6 +710,9 @@ class WorkflowCompiler:
                 # 相似元素循环：items 整格引用前置 getElements.elements（ADR 0026 S3）。
                 # 和其它表达式位一样只认整格/字面，混排会静默变字面量 ⇒ 立即报错。
                 validate_refs(node.items, loop_vars, error_vars, set(), in_loop=in_loop)
+                # ADR 0026 / S7.4：起止索引也允许整格引用（如列表长度），同口径校验。
+                validate_refs(node.start_index, loop_vars, error_vars, set(), in_loop=in_loop)
+                validate_refs(node.end_index, loop_vars, error_vars, set(), in_loop=in_loop)
                 child_vars = loop_vars | {node.item_var}
                 for child in node.children:
                     walk(child, child_vars, error_vars, True)

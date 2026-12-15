@@ -724,6 +724,15 @@ class Orchestrator:
                     ErrorCode.INVALID_INPUT,
                     f"forEachElement {node.id} requires a list (getElements.elements)",
                 )
+            # ADR 0026 / S7.4：对标影刀「循环开始/结束位置」——0 基、含 end、-1 末项。
+            # 复用 ForRange 的整数解析（支持整格引用）；切片在合法性校验之前：范围外的坏项
+            # 不该挡住范围内的正常项。起点>长度 ⇒ 零轮；end 超长 ⇒ 截到末项（影刀口径）。
+            start = self._resolve_loop_int(node.start_index, "start_index", node.id, scopes)
+            end = self._resolve_loop_int(node.end_index, "end_index", node.id, scopes)
+            if start < 0:
+                raise RpaError(ErrorCode.INVALID_INPUT, f"forEachElement {node.id} start_index < 0")
+            upper = len(items) if end < 0 else min(end + 1, len(items))
+            items = items[start:upper] if start < upper else []
             # 每项必须是合法 ElementValue，fail-closed——静默跳过坏项会让
             # "漏点了几个标题"伪装成成功（ADR 0026 §1.1）。这条不在「可选开关」后面：
             # 本节点唯一的合法上游是 getElements，混进文本项说明接错了游。
@@ -736,6 +745,8 @@ class Orchestrator:
                     )
             previous = dict(scopes["loop"])
             try:
+                # ★ 切片后重新 enumerate：loop.index 是「本循环的第几轮」（0 基），
+                # 不是原列表下标——影刀的「输出循环项位置」也是循环内位置。
                 for index, item in enumerate(items):
                     scopes["loop"].update({node.item_var: item, "index": index})
                     await self._run_loop_iteration(

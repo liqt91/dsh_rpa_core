@@ -2169,6 +2169,11 @@ def _rename_refs(
         elif kind in ("forEach", "forEachElement"):
             node["items"], count = rename_value(node.get("items"), renames)
             record(node_id, "items", count)
+            if kind == "forEachElement":
+                # S7.4：起止索引也允许整格引用，改名必须跟着改（否则静默指向旧变量）。
+                for field in ("start_index", "end_index"):
+                    node[field], count = rename_value(node.get(field), renames)
+                    record(node_id, field, count)
         elif kind == "forRange":
             for field in ("start", "end", "step"):
                 node[field], count = rename_value(node.get(field), renames)
@@ -2690,7 +2695,10 @@ _CONTROL_TEMPLATES: dict[str, dict[str, Any]] = {
     # ADR 0026：遍历一组相似元素（上游是 browser.getElements 的 elements 输出）。
     # 默认 items 空列表——必须由用户/「循环相似元素」向导指到 getElements，否则跑起来
     # 是 0 轮（不静默、但也什么都不做，属于显式空转而非假成功）。
-    "forEachElement": {"type": "forEachElement", "items": [], "item_var": "el", "children": []},
+    "forEachElement": {
+        "type": "forEachElement", "items": [], "item_var": "el",
+        "start_index": 0, "end_index": -1, "children": [],
+    },
     "forRange": {
         "type": "forRange",
         "start": 0,
@@ -3069,6 +3077,10 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
                     "循环体内用 ${loop.<变量名>} 拿到当前元素对象，可整格填给"
                     "「元素对象」参数（点击/读取元素文本）；${loop.index} 是第几轮"
                 )),
+            _sf("start_index", "开始位置", "literal", node.get("start_index", 0), fx=True,
+                description="从第几个元素开始（0 起，默认 0；可填引用）"),
+            _sf("end_index", "结束位置", "literal", node.get("end_index", -1), fx=True,
+                description="到第几个元素结束（含该位置，-1 表示最后一个；可填引用）"),
         ]
     if kind == "forRange":
         return [
@@ -3265,9 +3277,13 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
                     "（请整格引用「获取相似元素对象」的输出，如 ${steps.get1.elements}）",
                 }
             )
+        start_index = need_int_or_ref("start_index", "开始位置")
+        end_index = need_int_or_ref("end_index", "结束位置")
         if not rejected:
             node["items"] = items
             node["item_var"] = item_var
+            node["start_index"] = start_index
+            node["end_index"] = end_index
     elif kind == "forRange":
         start = need_int_or_ref("start", "开始值")
         end = need_int_or_ref("end", "结束值")

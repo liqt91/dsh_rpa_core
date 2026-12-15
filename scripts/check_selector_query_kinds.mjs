@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "..", "extension", "background.js"), "utf8");
-const start = source.indexOf("  const query = (sel) => {");
+// ADR 0026 / S7.3：切片从 scopeParent 定义开始（关联父元素），不是光切 query——
+// query 现在引用 scopeParent，只切 query 会 ReferenceError（真实设计约束，不能绕过）。
+const start = source.indexOf("  const scopeParent = (() => {");
 const end = source.indexOf("  const fire = (el, type, init) => {");
 if (start < 0 || end < 0 || end <= start) {
   console.error("FAIL: 未能从 background.js 定位 domOp.query 切片");
@@ -41,18 +43,32 @@ const shadowHost = el("DIV", "host", "", "");
 shadowHost.shadowRoot = shadowRootStub;
 const page = [cssTarget, xpathTarget, shadowHost];
 
+// ADR 0026 / S7.3：两行同 class 的按钮分属两个父元素——scope 必须只取指定父元素的子树。
+const rowA = el("DIV", "row-a", "row", "");
+const rowB = el("DIV", "row-b", "row", "");
+const btnA = el("BUTTON", "a", "title", "A");
+const btnB = el("BUTTON", "b", "title", "B");
+rowA.querySelectorAll = (selector) => [btnA].filter((node) => matchesSimple(node, selector));
+rowB.querySelectorAll = (selector) => [btnB].filter((node) => matchesSimple(node, selector));
+rowA.evaluate = (expr) => ({ snapshotLength: 0, snapshotItem: () => null });
+const scopedNodes = [cssTarget, xpathTarget, shadowHost, rowA, rowB];
+
 const documentStub = {
   querySelectorAll: (selector) => page.filter((node) => matchesSimple(node, selector)),
-  evaluate: (expr) => {
+  querySelector: (selector) => scopedNodes.find((node) => matchesSimple(node, selector)) || null,
+  evaluate: (expr, root = documentStub) => {
     const match = String(expr).match(/^\/\/([a-z0-9]+)\[contains\(normalize-space\(\.\), '([^']+)'\)\]$/i);
     if (!match) return { snapshotLength: 0, snapshotItem: () => null };
-    const out = page.filter((node) => node.tagName.toLowerCase() === match[1].toLowerCase()
+    const pool = root === documentStub ? page : (root === rowA ? [btnA] : [btnB]);
+    const out = pool.filter((node) => node.tagName.toLowerCase() === match[1].toLowerCase()
       && String(node.innerText || "").includes(match[2]));
     return { snapshotLength: out.length, snapshotItem: (index) => out[index] };
   },
 };
 
-const query = new Function("document", `${slice}\nreturn query;`)(documentStub);
+// domOp 的函数体里 `args` 是解构出来的参数；切片注入同名变量供 scopeParent 读取。
+const makeQuery = (args) => new Function("document", "args", `${slice}\nreturn query;`)(documentStub, args);
+const query = makeQuery({});
 
 let failed = 0;
 const check = (label, got, expected) => {
@@ -67,6 +83,13 @@ check("xpath: 前缀走 document.evaluate",
 check("shadow: 前缀最后一段取目标本身（不是 shadowRoot）",
   query("shadow:#host ::shadow span.target"), [shadowTarget]);
 check("非法 XPath 不抛错、返回空集", query("xpath://div[["), []);
+
+check("关联父元素：只在指定父元素子树内命中",
+  makeQuery({ scopeSelector: "#row-a" })("button.title"), [btnA]);
+check("关联父元素：换一个父元素命中另一个按钮",
+  makeQuery({ scopeSelector: "#row-b" })("button.title"), [btnB]);
+check("关联父元素找不到时不退化成全文档搜索",
+  makeQuery({ scopeSelector: "#not-exist" })("#ok"), []);
 
 if (failed) {
   console.log(`\n${failed} 项失败`);

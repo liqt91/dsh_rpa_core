@@ -610,9 +610,17 @@ class PlaywrightExecutor(CommandExecutor):
         只补 `_matchIndex`（运行期不能在校验前写它，`additionalProperties: false` 会拒绝）。
         """
         element_value = None
+        # ADR 0026 / S7.2：逐条命令字面量分支（不是 `in (...)` 元组）——
+        # check_param_consumption 按命令切片识别，元组 membership 对它隐形。
         if command == "browser.click":
             element_value = inputs.get("element")
         elif command == "browser.getText":
+            element_value = inputs.get("element")
+        elif command == "browser.hover":
+            element_value = inputs.get("element")
+        elif command == "browser.setValue":
+            element_value = inputs.get("element")
+        elif command == "browser.setAttribute":
             element_value = inputs.get("element")
         if element_value is None:
             return None
@@ -2261,17 +2269,30 @@ class PlaywrightExecutor(CommandExecutor):
 
     def _phase_d_method_args(self, command: str, inputs: dict[str, Any]) -> dict[str, Any]:
         """阶段 D DOM 命令参数 → 扩展 page.call 参数。"""
+        # ADR 0026 / S7.2：element 直喂时 `_matchIndex` 由 `_expand_element_input` 写入，
+        # 扩展 domOp 所有 DOM 方法统一按 matchIndex 取命中项（background.js 唯一的 el 取值点）。
+        # 这里统一追加，setValue/setAttribute 两个分支不必各自处理。
+        match_index = (
+            {"matchIndex": inputs["_matchIndex"]} if "_matchIndex" in inputs else {}
+        )
         if command == "browser.queryAll":
             attribute_name = str(inputs.get("attributeName") or "")
             return {"attributeName": attribute_name} if attribute_name else {}
+        # ADR 0026 / S7.3：关联父元素——getElements 的 scopeSelector 转发到扩展 domOp，
+        # 扩展在所有定位方式（css/xpath/shadow）里都只在父元素子树内取命中集。
+        if command == "browser.getElements":
+            scope = str(inputs.get("scopeSelector") or "")
+            return {"scopeSelector": scope, **match_index} if scope else {**match_index}
         if command == "browser.pressKey":
             return {"keys": str(inputs.get("keys") or "")}
         if command == "browser.setValue":
             return {"setWay": inputs.get("setWay") or "value",
-                    "value": "" if inputs.get("value") is None else str(inputs["value"])}
+                    "value": "" if inputs.get("value") is None else str(inputs["value"]),
+                    **match_index}
         if command == "browser.setAttribute":
             return {"name": str(inputs.get("name") or ""),
-                    "value": "" if inputs.get("value") is None else str(inputs["value"])}
+                    "value": "" if inputs.get("value") is None else str(inputs["value"]),
+                    **match_index}
         if command == "browser.drag":
             args: dict[str, Any] = {"targetSelector": str(inputs.get("targetSelector") or "")}
             ox = inputs.get("offsetX")

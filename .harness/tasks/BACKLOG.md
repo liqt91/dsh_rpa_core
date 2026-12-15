@@ -2079,3 +2079,37 @@ P2 不做，清单见 `docs/yingdao-command-parity-2026-12-09.md` §5。
   设计取向 ⇒ 动手前先问维护者。
 - **桌面腿**：影刀 `win32.element.get_all_elements` 有对应能力，`desktop.click` 走
   elementId/locator，多命中语义不同，另立 ADR（本轮按拍板只做网页）。
+
+### 2026-12-14 官网复核新增（2026-12-15 S7 收口：1/2/3/4/5 已清，6/7 未清）
+
+> S7 四片已落：① 下标取项 = `data.itemAt`（不是改引用文法也未放开 py 门控）；
+> ② 关联父元素 = `getElements.scopeSelector` + 扩展 domOp 全路径限定；
+> ③ 起止索引 = `ForEachElementNode.start_index/end_index`；
+> ④ 元素操作扩面 = hover/setValue/setAttribute 吃 element。
+> ★ 复核修正：第 1 条里「值/链接/源码/属性没有入口」是**错的**——`getText.infoType`
+> 早有 text/html/outerHTML/value/href/attribute 六项（M53），且 S4 已让它吃 element，
+> 实际缺的只有 hover/setValue/setAttribute 三条（已清）。
+> 真机浏览器刷新场景与 scope 未占机实测，标待真机确认。下方第 6/7 两条仍未清。
+
+对照影刀帮助中心《循环相似元素(web)》《获取相似元素列表(web)》《获取元素对象(web)》
+逐项复核，S1–S6 之外仍有：
+
+1. **元素操作六选一只覆盖 2 项**：影刀 operation = 对象/文本/值/链接/源码/属性；
+   我方 `getElements` 只产对象、`getText` 吃 `element`，值/链接/源码/属性没有
+   `element` 入口（`queryAll` 只认 selector，`setValue`/`setAttribute`/`hover` 都不吃 element）。
+2. **关联父元素（scope）**：影刀两个列表取数指令都有该参数，我方 `getElements` 没有；
+   官方「两列表长度不同 → 先循环共同父元素」场景走不通。
+3. **循环起止索引**：影刀高级参数 start/end（0 基、含 end、-1 末项），
+   `ForEachElementNode` 只有 items + item_var。
+4. **★ ADR §1.5 口径漏洞**：ADR 写「页面刷新用现有 `forRange` + 每轮重取 + 下标取项即可搭」，
+   但引用文法（`model/references.py::_PATH`）只有点分隔标识符，**没有 `[i]` 下标**；
+   `{{py: …}}` 的 worker 作用域含 `steps`，理论上可下标（本轮未实测）。⇒ 在补一等下标
+   语法或实测 py 路径前，不要把该场景记成「已覆盖」。
+5. **元素对象可喂的命令太少**：只 `click`/`getText`；影刀对象可直接悬停/设值/设属性。
+6. **懒加载相似元素列表变体**、**动态元素（属性值绑全局变量按文本定位）**：均无；
+   我方 selector 静态且禁变量混排，属有意取舍，但官方把它当刷新/错位场景通用解。
+7. **捕获期闪烁预览 + 编辑路径收窄**：我方组态刻意退到简单面（防层级勾选把组改回单点），
+   抓多了只能重捕，不能就地收窄；校验期有命中数/截图（`verifyDraft`），非同款交互。
+
+有意不做（已拍板，勿当缺口）：operation 假开关、组存 N 个样本、桌面腿相似元素、
+元素库新增捕获按钮。

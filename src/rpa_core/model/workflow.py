@@ -119,6 +119,10 @@ class ForEachElementNode(NodeBase):
     type: Literal["forEachElement"] = "forEachElement"
     items: Any
     item_var: str = Field(default="el", pattern=VAR_NAME_PATTERN)
+    # ADR 0026 / S7.4：对标影刀循环相似元素高级参数——0 基、含结束位置、-1 末项。
+    # 用 Any 而不是 int：和 ForRangeNode 的 start/end 一样允许整格引用（如 {{steps.n.count}}）。
+    start_index: Any = 0
+    end_index: Any = -1
     children: list["WorkflowNode"] = Field(default_factory=list)
 
 

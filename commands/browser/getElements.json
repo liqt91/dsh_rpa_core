@@ -39,6 +39,12 @@
         "minimum": 1,
         "description": "等待元素出现的超时时间（毫秒，默认 30000）",
         "x-editor": "spin"
+      },
+      "scopeSelector": {
+        "type": "string",
+        "minLength": 1,
+        "description": "关联父元素选择器：只在该父元素范围内取相似元素组（找不到则报元素未找到）",
+        "x-editor": "textbox"
       }
     },
     "additionalProperties": false,

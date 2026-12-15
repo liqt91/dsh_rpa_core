@@ -15,7 +15,7 @@ const HOST_NAME = "com.rpa_core.ext_bridge";
 // 快照（2026-09-29 真机排障：仓库已修好「已开网页无红框」，但浏览器还跑着旧 background，
 // 表现成「修复无效」）。把标识随 ack/进度/结果回传，host 侧对账即可判「扩展过期」，
 // 不用再靠症状猜。
-const EXT_BUILD = "0.14.0";
+const EXT_BUILD = "0.15.0";
 const RECONNECT_MS = 3000;      // 断开后的重连退避
 const ALARM_NAME = "rpa-bridge-reconnect";  // SW 被回收时的兜底拉起（MV3 alarm 最小 30s）
 const PERMISSION_KEY = "rpaExecPermission";
@@ -1696,12 +1696,22 @@ async function domOp(payload) {
   // M105：选择器前缀是协议的一部分（不扩 page.call 参数面，测试桩保持可用）：
   //   `xpath:` → document.evaluate；`shadow:` → 按 ::shadow 逐 shadowRoot 穿透；
   //   其它（含主 css）仍走 querySelectorAll。未知前缀按原样进 CSS 查询，由浏览器报错。
+  // ADR 0026 / S7.3：关联父元素 scope——给定 scopeSelector 时先在文档里找到父元素，
+  // 之后所有定位（css/xpath/shadow）都只在父元素子树内进行；父元素找不到 ⇒ 空命中集
+  // （上层报 ELEMENT_NOT_FOUND），绝不退化成全文档搜索——那会把「这一行里的按钮」点成
+  // 别行的同名按钮，静默点错。
+  const scopeParent = (() => {
+    const raw = args && args.scopeSelector;
+    if (!raw || typeof raw !== "string") return document;
+    const found = document.querySelector(raw.replace(/^xpath:/, ""));
+    return found || null;
+  })();
   const query = (sel) => {
-    if (!sel) return [];
+    if (!sel || !scopeParent) return [];
     if (sel.startsWith("xpath:")) {
       try {
         const snapshot = document.evaluate(
-          sel.replace(/^xpath:/, ""), document, null, 5 /* ORDERED_NODE_SNAPSHOT_TYPE */, null,
+          sel.replace(/^xpath:/, ""), scopeParent, null, 5 /* ORDERED_NODE_SNAPSHOT_TYPE */, null,
         );
         const out = [];
         for (let i = 0; i < snapshot.snapshotLength; i += 1) out.push(snapshot.snapshotItem(i));
@@ -1713,7 +1723,7 @@ async function domOp(payload) {
     if (sel.startsWith("shadow:")) {
       const parts = sel.replace(/^shadow:/, "").split("::shadow")
         .map((part) => part.trim()).filter(Boolean);
-      let roots = [document];
+      let roots = [scopeParent];
       for (let i = 0; i < parts.length; i += 1) {
         const found = [];
         for (const scope of roots) {
@@ -1729,7 +1739,7 @@ async function domOp(payload) {
       }
       return roots;
     }
-    return Array.from(document.querySelectorAll(sel));
+    return Array.from(scopeParent.querySelectorAll(sel));
   };
   const fire = (el, type, init) => {
     el.dispatchEvent(new (type.startsWith("key") ? KeyboardEvent : MouseEvent)(type, init));

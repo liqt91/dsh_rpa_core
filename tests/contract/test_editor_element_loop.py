@@ -107,7 +107,7 @@ def test_detail_exposes_items_with_fx_and_item_var(editor):
     )
     detail = editor.structural_detail(rel, "fe1")
     fields = {f["key"]: f for f in detail["fields"]}
-    assert set(fields) == {"items", "item_var"}, fields.keys()
+    assert set(fields) == {"items", "item_var", "start_index", "end_index"}, fields.keys()
     # ★ 引用写法是主用法：fx 必须为 True，否则用户只能手打 JSON 字面量
     assert fields["items"]["fx"] is True
     assert fields["items"]["label"] == "相似元素列表"
@@ -124,7 +124,10 @@ def test_save_accepts_whole_reference_and_compiles(editor):
         ],
     )
     saved = editor.save_structured_params(
-        rel, "fe1", {"items": "{{steps.get1.elements}}", "item_var": "el"}
+        rel, "fe1", {
+            "items": "{{steps.get1.elements}}", "item_var": "el",
+            "start_index": 0, "end_index": -1,
+        }
     )
     assert saved["ok"] is True, saved
     assert saved["compile"]["ok"] is True, saved["compile"]

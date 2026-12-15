@@ -35,6 +35,7 @@ window.RPA_I18N = {
     "data.datetimeNow": "获取当前时间",
     "workflow.sleep": "延时等待",
     "data.limit": "截取前 N 条",
+    "data.itemAt": "按位置取列表项",
     "data.format": "格式化文本",
     "data.setVar": "设置变量",
     "data.log": "打印日志",
@@ -341,6 +342,7 @@ window.RPA_I18N = {
     "board.append": { board: "信息板", row: "行数据" },
     "board.update": { board: "信息板", rowId: "行号", cells: "要修改的字段" },
     "data.setVar": { varName: "变量名", varType: "变量类型", value: "变量值" },
+    "data.itemAt": { items: "列表", index: "位置（0 起）" },
     // `value` 的全局标签是 Web 侧的「选择值」，在这两条命令下说的是别的东西——
     // 同一个键在不同命令里含义不同，正是这张表存在的理由。
     "dict.set": { value: "值" },
@@ -382,7 +384,7 @@ window.RPA_I18N = {
     "browser.queryAll": { sessionId: "网页对象", selector: "元素选择器", attributeName: "属性名（留空读文本）" },
     // ADR 0026 S3：输出是**元素对象列表**（不是文本列表）——每项可整格喂给
     // click/getText 的「元素对象」参数，也是「循环相似元素」的唯一上游。
-    "browser.getElements": { sessionId: "网页对象", selector: "相似元素选择器" },
+    "browser.getElements": { sessionId: "网页对象", selector: "相似元素选择器", scopeSelector: "关联父元素" },
     "browser.getScrollPosition": { sessionId: "网页对象", direction: "滚动条方向", position: "获取位置" },
     // M60：验证码识别指令族（ddddocr）。图片输入与自定义模型路径是字符串字段，
     // 走 fx 变量引用；withProbability 是布尔开关。

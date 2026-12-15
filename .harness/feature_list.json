@@ -786,6 +786,11 @@
       "id": "adr-0026-s6-similar-element-capture",
       "title": "ADR 0026 S6 相似元素捕获入口：编辑框二样本成组 + 组只留一条 selector + 元素库组徽标（三片全落）",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s7-element-ops-parity",
+      "title": "ADR 0026 S7 影刀操作面补齐：data.itemAt 下标取项 + hover/setValue/setAttribute 吃 element + getElements 关联父元素 + 循环起止索引",
+      "passes": true
     }
   ]
 }

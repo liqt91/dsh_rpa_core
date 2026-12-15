@@ -802,6 +802,132 @@
       }
     ]
   },
+  "data.itemAt": {
+    "notes": "按位置取项（pure，ADR 0026 / S7.1）。对齐影刀「For 次数循环 + 每轮重取 + 按下标取项」：`items` 可整格引用元素对象列表，`index` 可引用 `{{loop.index}}`；输出 `item` 保原类型（元素对象 dict 原样透传）。**越界 fail-closed**：index<0 或 index>=len 报 INVALID_INPUT，不静默取首项——用户要「点第一项」显式写 index=0。",
+    "variants": [
+      {
+        "name": "takes-first-item",
+        "inputs": {
+          "items": [
+            10,
+            20,
+            30
+          ],
+          "index": 0
+        },
+        "expect": {
+          "outputs": {
+            "item": 10
+          },
+          "noEffects": true
+        }
+      },
+      {
+        "name": "takes-middle-item",
+        "inputs": {
+          "items": [
+            10,
+            20,
+            30
+          ],
+          "index": 1
+        },
+        "expect": {
+          "outputs": {
+            "item": 20
+          }
+        }
+      },
+      {
+        "name": "takes-last-item",
+        "inputs": {
+          "items": [
+            10,
+            20,
+            30
+          ],
+          "index": 2
+        },
+        "expect": {
+          "outputs": {
+            "item": 30
+          }
+        }
+      },
+      {
+        "name": "element-object-passes-through-with-type",
+        "inputs": {
+          "items": [
+            {
+              "kind": "browser",
+              "sessionId": "s",
+              "selector": ".t",
+              "index": 0,
+              "matchedCount": 3
+            },
+            {
+              "kind": "browser",
+              "sessionId": "s",
+              "selector": ".t",
+              "index": 1,
+              "matchedCount": 3
+            }
+          ],
+          "index": 1
+        },
+        "expect": {
+          "outputs": {
+            "item": {
+              "kind": "browser",
+              "sessionId": "s",
+              "selector": ".t",
+              "index": 1,
+              "matchedCount": 3
+            }
+          }
+        }
+      },
+      {
+        "name": "index-equal-length-is-error",
+        "inputs": {
+          "items": [
+            10,
+            20
+          ],
+          "index": 2
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "negative-index-is-error",
+        "inputs": {
+          "items": [
+            10,
+            20
+          ],
+          "index": -1
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      },
+      {
+        "name": "empty-list-is-error",
+        "inputs": {
+          "items": [],
+          "index": 0
+        },
+        "expect": {
+          "errorCode": "INVALID_INPUT"
+        },
+        "negative": true
+      }
+    ]
+  },
   "data.log": {
     "notes": "打印日志（pure）：**纯透传**——`message` 的 `${}` / fx 标签解析发生在 orchestrator（规则：handler 不改 scopes），worker 只回传最终文本。`level` 缺省 `info`；枚举（info/warn/error）**不在执行器层校验**，未知值原样透传（同 data.limit 的说明）。",
     "variants": [
@@ -1758,7 +1884,7 @@
           "files": [
             {
               "path": "flow/data/table.csv",
-              "equals": "\ufeff姓名,年龄\n张三,18\n李四,30\n"
+              "equals": "﻿姓名,年龄\n张三,18\n李四,30\n"
             }
           ]
         }
@@ -1795,7 +1921,7 @@
           "files": [
             {
               "path": "flow/out/导出.csv",
-              "equals": "\ufeff文本\n\"a,b\"\n"
+              "equals": "﻿文本\n\"a,b\"\n"
             }
           ]
         }
@@ -1841,7 +1967,7 @@
           "files": [
             {
               "path": "flow/data/table.csv",
-              "equals": "\ufeff文本,备注\n\"a,b\",\"{\"\"k\"\": 1}\"\n\"has \"\"quote\"\"\",\n"
+              "equals": "﻿文本,备注\n\"a,b\",\"{\"\"k\"\": 1}\"\n\"has \"\"quote\"\"\",\n"
             }
           ]
         }
@@ -1879,7 +2005,7 @@
           "files": [
             {
               "path": "flow/data/other.csv",
-              "equals": "\ufeffk\nv\n"
+              "equals": "﻿k\nv\n"
             }
           ]
         }

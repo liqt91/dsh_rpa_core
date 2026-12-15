@@ -4318,6 +4318,39 @@
             "op": "page.call"
           }
         }
+      },
+      {
+        "name": "element-object-operates-by-index",
+        "stub": {
+          "page.call": {
+            "matchedCount": 3,
+            "result": null
+          }
+        },
+        "inputs": {
+          "element": {
+            "kind": "browser",
+            "sessionId": "s",
+            "selector": ".t",
+            "index": 1,
+            "matchedCount": 3
+          }
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "hover",
+              "args": {
+                "matchIndex": 1
+              }
+            }
+          },
+          "effect": "unsafe-write"
+        }
       }
     ]
   },
@@ -6436,6 +6469,41 @@
             "op": "page.call"
           }
         }
+      },
+      {
+        "name": "element-object-operates-by-index",
+        "stub": {
+          "page.call": {
+            "matchedCount": 3,
+            "result": null
+          }
+        },
+        "inputs": {
+          "element": {
+            "kind": "browser",
+            "sessionId": "s",
+            "selector": ".t",
+            "index": 1,
+            "matchedCount": 3
+          },
+          "name": "data-x",
+          "value": "y"
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "setAttribute",
+              "args": {
+                "matchIndex": 1
+              }
+            }
+          },
+          "effect": "unsafe-write"
+        }
       }
     ]
   },
@@ -6644,6 +6712,40 @@
             "timeoutSeconds": 0.1,
             "op": "page.call"
           }
+        }
+      },
+      {
+        "name": "element-object-operates-by-index",
+        "stub": {
+          "page.call": {
+            "matchedCount": 3,
+            "result": null
+          }
+        },
+        "inputs": {
+          "element": {
+            "kind": "browser",
+            "sessionId": "s",
+            "selector": ".t",
+            "index": 1,
+            "matchedCount": 3
+          },
+          "value": "v"
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "setValue",
+              "args": {
+                "matchIndex": 1
+              }
+            }
+          },
+          "effect": "unsafe-write"
         }
       }
     ]
@@ -7439,6 +7541,41 @@
           "expect": {
             "errorCode": "ELEMENT_NOT_FOUND"
           }
+        }
+      },
+      {
+        "name": "scope-selector-is-forwarded-to-extension",
+        "stub": {
+          "page.call": {
+            "matchedCount": 2,
+            "result": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "inputs": {
+          "sessionId": "s",
+          "selector": ".title",
+          "scopeSelector": "#row-1"
+        },
+        "sessions": {
+          "s": "7"
+        },
+        "expect": {
+          "onlyCall": {
+            "op": "page.call",
+            "args": {
+              "method": "queryAll",
+              "args": {
+                "scopeSelector": "#row-1"
+              }
+            }
+          },
+          "outputs": {
+            "count": 2
+          },
+          "effect": "read"
         }
       }
     ]

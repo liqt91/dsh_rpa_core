@@ -1,0 +1,73 @@
+{
+  "id": "data.itemAt",
+  "version": "1.0.0",
+  "executor": "python.worker",
+  "kind": "transform",
+  "risk": "read",
+  "capabilities": [],
+  "resources": [],
+  "stability": "stable",
+  "effect": {
+    "kind": "pure",
+    "replay": "safe",
+    "idempotency": "none"
+  },
+  "input_schema": {
+    "x-comment": "取%items%的第%index%项（0 起）",
+    "type": "object",
+    "required": [
+      "items",
+      "index"
+    ],
+    "properties": {
+      "items": {
+        "type": "array",
+        "x-editor": "value",
+        "description": "要取项的列表：可整格引用一个列表变量（如 {{steps.getX.elements}}），元素也可以是元素对象"
+      },
+      "index": {
+        "type": "integer",
+        "minimum": 0,
+        "x-editor": "spin",
+        "description": "位置（0 起）：可引用循环下标，如 {{loop.index}}"
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "item"
+    ],
+    "properties": {
+      "item": {
+        "type": [
+          "string",
+          "number",
+          "integer",
+          "boolean",
+          "object",
+          "array",
+          "null"
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
+  "x-outputs": {
+    "item": {
+      "label": "取到的项",
+      "primary": true
+    }
+  },
+  "errors": [
+    "INVALID_INPUT",
+    "TIMEOUT",
+    "CANCELLED"
+  ],
+  "implementation": {
+    "handler": "python.worker:itemAt"
+  },
+  "default_timeout_seconds": 15,
+  "retryable": true
+}

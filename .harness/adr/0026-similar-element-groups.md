@@ -192,3 +192,26 @@ ElementValue = {
 2. **组资产落点**：`elements/` 里加 `elementKind: "group"` 标记（复用现有读写/引用对账），不另建 `elementSets.json`。
 3. **`element` 参数铺开范围**：先 `click` + `getText`（覆盖"点击所有标题"与"取所有标题"两例），其余命令验证后再铺。
 4. **循环节点**：新增 `ForEachElementNode`，不复用 `ForEachNode` 的新 items 形态（贴影刀指令参数面板）。
+
+## N3. S7：操作面对标影刀补齐（2026-12-15）
+
+任务单：`.harness/tasks/ADR-0026-S7-element-ops-parity.md`（旁支，`done`）。四片按序落地：
+
+1. **下标取项地基**：新增一等命令 `data.itemAt`（列表 + 位置 → 保类型 item，越界
+   fail-closed）。**没有改引用文法、也没有放开 element 字段的 x-python 门控**——
+   py worker 里 `steps.X.outputs.elements[i]` 虽实测可用，但那是「让用户写 Python」，
+   不是影刀的一等「获取列表项」。刷新场景 = `forRange` + 每轮 `getElements` +
+   `itemAt(items={{steps.X.elements}}, index={{loop.index}})` + `click(element={{item}})`，
+   端到端契约真跑通过。
+2. **元素操作扩面**：hover / setValue / setAttribute 的 `element` 入口（manifest +
+   `_expand_element_input` + `_phase_d_method_args` 的 matchIndex 注入）。
+   ★ `getText.infoType` 的 text/html/outerHTML/value/href/attribute 六项在 M53 已落地，
+   无需重复造 operation 枚举——上一轮盘点把「六项读取」误记成缺四项，此处更正。
+3. **关联父元素**：`getElements.scopeSelector`，扩展 domOp 在 css/xpath/shadow 三条
+   定位路径都限定在父元素子树内；父元素找不到返回空集（不退化全文档）。
+   EXT_BUILD 0.14.0 → 0.15.0（background/content/manifest 三方同步）。
+4. **循环起止索引**：`ForEachElementNode.start_index/end_index`（0 基、含 end、-1 末项、
+   支持整格引用），切片在合法性校验之前，范围外的坏项不挡范围内的正常项；
+   `loop.index` 是循环内位置（0 基），不是原列表下标。
+
+每片 `FULL GATE PASSED` + 注入→精确红→md5 还原。真机浏览器场景未占机实测，待确认。

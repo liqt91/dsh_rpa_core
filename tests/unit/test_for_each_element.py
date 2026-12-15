@@ -126,3 +126,71 @@ def test_scalar_items_fail_closed(tmp_path):
     assert result.status.value == "failed", result.status
     assert "不是合法元素对象" in str(result.error), result.error
     assert not (tmp_path / "item_0.txt").exists()
+
+
+# --- ADR 0026 / S7.4：起止索引（对标影刀循环开始/结束位置） -------------------------
+
+
+def _workflow_with_range(tmp_path: Path, start: object, end: object) -> dict:
+    wf = _workflow(tmp_path)
+    wf["root"]["start_index"] = start
+    wf["root"]["end_index"] = end
+    return wf
+
+
+def test_start_and_end_index_slice_inclusively(tmp_path):
+    """0 基、含结束位置：items=[0,1,2,3]，start=1/end=2 ⇒ 只跑第 1、2 项。"""
+    wf = _workflow_with_range(tmp_path, 1, 2)
+    result = _run_workflow(
+        tmp_path, wf, {"els": [_element(i) for i in range(4)]}
+    )
+    assert result.status.value == "succeeded", result.error
+    assert (tmp_path / "item_0.txt").read_text(encoding="utf-8") == ".title#1"
+    assert (tmp_path / "item_1.txt").read_text(encoding="utf-8") == ".title#2"
+    assert not (tmp_path / "item_2.txt").exists()
+
+
+def test_end_index_minus_one_means_last(tmp_path):
+    """-1 = 最后一项（含），等价于不设索引。"""
+    wf = _workflow_with_range(tmp_path, 0, -1)
+    result = _run_workflow(
+        tmp_path, wf, {"els": [_element(i) for i in range(3)]}
+    )
+    assert result.status.value == "succeeded", result.error
+    for index in range(3):
+        assert (tmp_path / f"item_{index}.txt").exists()
+
+
+def test_start_beyond_length_is_zero_iterations(tmp_path):
+    """起点 > 长度 ⇒ 零轮（影刀口径），不是取末项、也不是报错。"""
+    wf = _workflow_with_range(tmp_path, 10, -1)
+    result = _run_workflow(
+        tmp_path, wf, {"els": [_element(i) for i in range(3)]}
+    )
+    assert result.status.value == "succeeded", result.error
+    assert not (tmp_path / "item_0.txt").exists()
+
+
+def test_end_beyond_length_clamps_to_last(tmp_path):
+    """结束位置超过长度 ⇒ 截到末项，不越界报错。"""
+    wf = _workflow_with_range(tmp_path, 1, 99)
+    result = _run_workflow(
+        tmp_path, wf, {"els": [_element(i) for i in range(3)]}
+    )
+    assert result.status.value == "succeeded", result.error
+    assert (tmp_path / "item_0.txt").read_text(encoding="utf-8") == ".title#1"
+    assert (tmp_path / "item_1.txt").read_text(encoding="utf-8") == ".title#2"
+    assert not (tmp_path / "item_2.txt").exists()
+
+
+def test_index_reference_works(tmp_path):
+    """起止索引可整格引用前置变量（影刀可绑列表长度/循环下标）。"""
+    wf = _workflow_with_range(tmp_path, "{{inputs.from}}", "{{inputs.to}}")
+    wf["inputs"]["from"] = 1
+    wf["inputs"]["to"] = 1
+    result = _run_workflow(
+        tmp_path, wf, {"els": [_element(i) for i in range(3)], "from": 1, "to": 1}
+    )
+    assert result.status.value == "succeeded", result.error
+    assert (tmp_path / "item_0.txt").read_text(encoding="utf-8") == ".title#1"
+    assert not (tmp_path / "item_1.txt").exists()
