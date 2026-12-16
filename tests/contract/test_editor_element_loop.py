@@ -171,3 +171,83 @@ def test_cards_render_the_element_loop_label_and_tokens(editor):
     assert "查找相似元素" in card["summary"]
     tokens = [t for t in card["summaryTokens"] if t["kind"] == "field"]
     assert [t["field"] for t in tokens] == ["selector", "item_var"]
+
+
+def test_structural_detail_returns_node_with_element_refs(editor):
+    """结构节点也要回传原始 node：前端据此载入 elementRefs 渲染引用行，保存才不丢引用。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "forEachElement", "id": "fe1", "item_var": "el",
+          "elementRefs": {"selector": "百度搜索结果标题"}, "children": []}],
+    )
+    detail = editor.structural_detail(rel, "fe1")
+    assert detail["node"]["elementRefs"] == {"selector": "百度搜索结果标题"}, detail
+    fields = {f["key"]: f for f in detail["fields"]}
+    # 字段值只认字面 selector：引用态由前端 refBound 行显示资产名，
+    # valueText 混进元素名会在解除引用后把元素名当 CSS 预填。
+    assert fields["selector"]["valueText"] == ""
+
+
+def test_save_structured_accepts_element_ref_selector_and_clears_literal(editor):
+    """循环相似元素选元素库引用：selector 字段留空也能存，落盘 elementRefs、不写字面 selector。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "forEachElement", "id": "fe1", "selector": "",
+          "item_var": "el", "children": []}],
+    )
+    saved = editor.save_structured_params(
+        rel, "fe1", {
+            "selector": "", "item_var": "el",
+            "start_index": 0, "end_index": -1,
+        },
+        element_refs={"selector": "百度搜索结果标题"},
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    node = _find(doc["root"]["children"], "fe1")
+    assert node["elementRefs"] == {"selector": "百度搜索结果标题"}, node
+    assert "selector" not in node, node
+
+
+def test_save_structured_prefers_ref_and_clears_old_literal(editor):
+    """双写收口：节点原有字面 selector、这次选了元素引用 ⇒ 删掉字面值，只留 elementRefs。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "forEachElement", "id": "fe1", "selector": "#old > li",
+          "item_var": "el", "children": []}],
+    )
+    saved = editor.save_structured_params(
+        rel, "fe1", {
+            "selector": "#old > li", "item_var": "el",
+            "start_index": 0, "end_index": -1,
+        },
+        element_refs={"selector": "百度搜索结果标题"},
+    )
+    assert saved["ok"] is True, saved
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    node = _find(doc["root"]["children"], "fe1")
+    assert "selector" not in node, node
+    assert node["elementRefs"] == {"selector": "百度搜索结果标题"}, node
+
+
+def test_save_structured_unbind_ref_requires_and_keeps_literal(editor):
+    """解除引用：element_refs 传空 dict 清掉 elementRefs，改读 selector 字面串。"""
+    rel = _make_flow(
+        editor,
+        [{"type": "forEachElement", "id": "fe1", "item_var": "el",
+          "elementRefs": {"selector": "百度搜索结果标题"}, "children": []}],
+    )
+    saved = editor.save_structured_params(
+        rel, "fe1", {
+            "selector": "#content_left h3 > a", "item_var": "el",
+            "start_index": 0, "end_index": -1,
+        },
+        element_refs={},
+    )
+    assert saved["ok"] is True, saved
+    assert saved["compile"]["ok"] is True, saved["compile"]
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    node = _find(doc["root"]["children"], "fe1")
+    assert node["selector"] == "#content_left h3 > a", node
+    assert "elementRefs" not in node, node

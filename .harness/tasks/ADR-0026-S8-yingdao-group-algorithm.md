@@ -85,3 +85,16 @@ Status: `done`
 - 验收：test_desugar 8 条 + test_for_each_element（selector 单卡 + 替身 executor）
   + test_editor_element_loop 四处；负向注入「降糖跳过」2/2 精确红并 md5 还原；
   全量 `FULL GATE PASSED`。
+
+## §P 修复：循环相似元素选元素引用无法保存（2026-12-16）
+
+- 现场：百度流程第 4 步「循环相似元素」选中元素库资产后点保存无反应、无提示。
+- 根因三处：① `saveParams` 只放行 `kind==='action'`，结构卡静默 return；② 结构保存
+  链路不带/不接 `element_refs`，引用落不了盘；③ `structuralDetail` 不返回 `node`，
+  前端载入不到 `elementRefs`，重开保存会覆盖引用。
+- 修法：放行结构节点（仅拦 group）；`saveStructuredParams` 接 `element_refs`，
+  `forEachElement` selector 支持字面串或引用二选一（引用态删字面、解除则回字面）；
+  `structuralDetail` 补 `node`；字段 valueText 只读字面 selector；失败落 `formError`。
+- 验收：`test_editor_element_loop` +4 条、`check_param_form_ui` +1 条；负向 3 刀
+  （改回 action-only / 引用态仍拒空 selector / 详情不返 node）精确红并 md5 还原；
+  全量 `FULL GATE PASSED`。

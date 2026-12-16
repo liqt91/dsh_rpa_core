@@ -314,3 +314,27 @@ ElementValue = {
 - `tests/contract/test_editor_element_loop.py` 四处改 selector 形态（模板/字段/保存/卡片摘要）。
 - 负向：注入「desugar 直接返回原树」⇒ 形状 + compile 两用例 2/2 精确红，md5 逐字节还原。
 - 全量 `FULL GATE PASSED`（见 PROGRESS）。
+
+## Q. §P 修复：结构节点保存通道（2026-12-16）
+
+真机反馈：百度搜索「相似元素取标题」流程第 4 步（循环相似元素 `eachTitle`）选了元素后
+点保存没反应、无错误提示。三处断链：
+
+1. `apps/editor/gui/src/main.js::saveParams` 首行 `selected.kind !== 'action' → return`：
+   结构卡（`forEachElement`/`if`/`forEach`…）点保存**静默返回**，连请求都没发——这就是
+   「存不了也没提示」的直接原因。改为只拦 `group` 虚拟行。
+2. 结构卡保存请求原本不带 `element_refs`、`saveStructuredParams` 也没这个参数：元素引用
+   即便进了 `nodeRefs` 也落不了盘。`saveStructuredParams` 增 `element_refs`（与
+   `saveNodeParams` 同款全量语义：None 不碰 / 空 dict 清空），`forEachElement` 的 selector
+   校验改看「字面串或引用至少一个」；引用态删字面 `selector`（二选一），解除引用则清
+   `elementRefs` 并要求字面 `selector`。只给 action 的 `expr_modes/aliases/comment` 仍不带。
+3. `structuralDetail` 不回传 `node`：前端 `resetRefs(res.node?.elementRefs)` 永远是空，
+   重开引用态节点看不到引用，再保存会把已有 `elementRefs` 当空覆盖。补 `"node": node`
+   （与 `nodeDetail` 同口径）；`_structural_fields` 的 selector 只读字面值，避免解除引用后
+   把元素名当 CSS 预填。
+
+失败路径：`res.ok=false` 写 `formError` 并 `renderForm`，框内显示 `CODE：错误`；空 selector
+等拒绝信息现在可见。门禁：`test_editor_element_loop` 增 4 条（详情回传 node、引用态保存、
+旧字面+引用收口、解除引用回字面）；`check_param_form_ui.mjs` 增 1 条真跑「选元素→保存→
+提交 element_refs→失败显示错误」。负向 3 刀（放宽回 action-only / 引用态仍拒空 selector /
+详情去 node）均精确红并 md5 逐字节还原。全量 `FULL GATE PASSED`。

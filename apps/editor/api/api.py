@@ -3074,7 +3074,9 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
         # §P：selector 是唯一入口（字面 CSS 串或整格 {{引用}}）；元素库引用走
         # elementRefs.selector，与本节点的 selector 二选一。元素插入入口由前端
         # 按 capableKeys=selector 提供，落盘进 elementRefs 而非 with（ref-only）。
-        selector = node.get("selector") or (node.get("elementRefs") or {}).get("selector")
+        # 字段值只读字面 selector：引用态由前端按 nodeRefs 渲染引用行，混进 valueText
+        # 会在「解除引用」后把元素名当成 CSS 选择器预填。
+        selector = node.get("selector") or ""
         return [
             _sf(
                 "selector", "相似元素选择器", "string", selector, required=True, fx=True,
@@ -3130,6 +3132,10 @@ def structural_detail(path: str, node_id: str) -> dict[str, Any]:
     return {
         "id": node_id,
         "kind": node.get("type"),
+        # 与 nodeDetail 同口径返回原始节点：前端要读 elementRefs（引用态渲染 + 全量
+        # 回写基准）与 _comment。少了它，结构节点的引用永远加载不回来，保存会把
+        # 现有 elementRefs 当空覆盖掉。
+        "node": node,
         "fields": fields,
         "groups": [],
         "editable": bool(fields),
@@ -3138,8 +3144,18 @@ def structural_detail(path: str, node_id: str) -> dict[str, Any]:
 
 
 @api_method("rpa.saveStructuredParams")
-def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> dict[str, Any]:
-    """改一个结构节点的 AST 字段并落盘。与 `saveNodeParams` 共用 SHA 闸门与编码口径。"""
+def save_structured_params(
+    path: str,
+    node_id: str,
+    params: dict[str, str],
+    element_refs: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """改一个结构节点的 AST 字段并落盘。与 `saveNodeParams` 共用 SHA 闸门与编码口径。
+
+    `element_refs` 与 `saveNodeParams` 同款（全量）：传 None 不碰 `elementRefs`，传空
+    dict 清空。结构节点（循环相似元素）的 selector 允许走元素资产引用——ref-only，
+    落盘进 `elementRefs.selector` 并删掉字面 `selector`，二选一由这里收口。
+    """
     started = time.perf_counter()
     target = _flow_path(path)
     document, raw = _read_document(target)
@@ -3188,6 +3204,27 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
     rejected: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
     text_of = {k: ("" if v is None else str(v)) for k, v in params.items()}
+
+    next_refs: dict[str, str] | None = None
+    if element_refs is not None:
+        cleaned_refs: dict[str, str] = {}
+        for key, ref in dict(element_refs).items():
+            key, ref = str(key), str(ref).strip()
+            if not ref:
+                continue
+            if not _valid_element_name(ref):
+                return {
+                    "ok": False,
+                    "code": "INVALID_VALUE",
+                    "error": f"元素引用名不合法，未写盘：{key} → {ref}",
+                    "saved": False,
+                    "ms": round((time.perf_counter() - started) * 1000, 1),
+                }
+            cleaned_refs[key] = ref
+        next_refs = cleaned_refs
+    effective_refs = (
+        next_refs if next_refs is not None else dict(node.get("elementRefs") or {})
+    )
 
     def need_name(key: str, label: str) -> str | None:
         value = text_of[key].strip()
@@ -3276,16 +3313,20 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
             node["item_var"] = item_var
     elif kind == "forEachElement":
         # §P：selector 必填——字面 CSS 串或整格 {{引用}}；编译期降糖成查询节点。
-        # 元素库引用由前端 set_node_field 写进 elementRefs.selector（ref-only），
-        # 不在结构字段里传，这里不碰它。
+        # 元素库引用走 elementRefs.selector（ref-only，与字面串二选一）：引用态下
+        # 结构字段 selector 可以为空，落盘时删掉字面键、只留 elementRefs。
         item_var = need_name("item_var", "循环变量名")
+        bound_selector = bool(effective_refs.get("selector"))
         selector_text = text_of.get("selector", "").strip()
-        if not selector_text:
+        if not bound_selector and not selector_text:
             rejected.append({"key": "selector", "reason": "相似元素选择器不能为空"})
         start_index = need_int_or_ref("start_index", "开始位置")
         end_index = need_int_or_ref("end_index", "结束位置")
         if not rejected:
-            node["selector"] = selector_text
+            if bound_selector:
+                node.pop("selector", None)
+            else:
+                node["selector"] = selector_text
             node.pop("items", None)
             node["item_var"] = item_var
             node["start_index"] = start_index
@@ -3319,6 +3360,12 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
             "saved": False,
             "ms": round((time.perf_counter() - started) * 1000, 1),
         }
+
+    if next_refs is not None:
+        if next_refs:
+            node["elementRefs"] = next_refs
+        else:
+            node.pop("elementRefs", None)
 
     try:
         Workflow.model_validate(document)

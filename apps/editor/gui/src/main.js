@@ -3178,8 +3178,10 @@ async function selectCard(card, { openFloat = false, focusField = '' } = {}) {
 }
 
 async function saveParams() {
-  // 只有输出变量、没有参数的节点也要能存（命令可以只产不改）
-  if (!selected || selected.kind !== 'action') return
+  // 只有输出变量、没有参数的节点也要能存（命令可以只产不改）。
+  // 结构节点（循环相似元素/条件/次数循环…）同样能存：它们的字段也走这张表单，
+  // 之前只放行 action 会让控制卡点保存直接静默返回（选完元素存不下去也没提示）。
+  if (!selected || selected.kind === 'group') return
   const params = currentValues()
   el.save.disabled = true
   el.revert.disabled = true
@@ -3187,22 +3189,23 @@ async function saveParams() {
   const t0 = performance.now()
   try {
     // 引用也是全量提交：解除标记在这里落地，服务端按整份 elementRefs 覆盖。
-    // 结构表单没有 elementRefs 这条通道，别给它塞未知参数。
-    const refsPayload =
-      panelMode === 'struct'
+    // 结构节点也要带 element_refs（循环相似元素的「从元素库选」走的就是这条）；
+    // 只对 action 额外带模式/别名/备注——结构节点没有这些通道，多塞就是 INVALID_PARAMS。
+    const refsPayload = {
+      element_refs: Object.fromEntries(
+        Object.entries(nodeRefs).filter(([key]) => !pendingUnbinds.has(key)),
+      ),
+      ...(panelMode === 'struct'
         ? {}
         : {
-          element_refs: Object.fromEntries(
-            Object.entries(nodeRefs).filter(([key]) => !pendingUnbinds.has(key)),
-          ),
-          // 模式也是全量提交（空 dict = 该节点不再有任何表达式模式）。结构表单没有
-          // 这条通道，同样不塞——桥层严格绑定签名，多一个键就是 INVALID_PARAMS。
+          // 模式也是全量提交（空 dict = 该节点不再有任何表达式模式）。
           expr_modes: { ...exprModes },
           // 输出变量与参数同一次写盘、同一次编译：分两个 RPC 会留下「参数存了、别名
           // 被拒」的半成功状态，用户既不知道文件到哪一步，也没法撤销。
           aliases: currentAliases(),
           comment: nodeComment.trim(),
-        }
+        }),
+    }
     const res = await ppx.call(rpc, {
       path: currentPath,
       node_id: selected.id,

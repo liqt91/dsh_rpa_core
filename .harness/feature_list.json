@@ -846,6 +846,11 @@
       "id": "adr-0026-s10-single-card-desugar",
       "title": "ADR 0026 §P 循环相似元素改回单卡自带 selector（对标影刀），编译期降糖成 getElements+遍历：编排器零改动、items 内部化、selector 二选一编译期校验；旧资产百度流程已迁移",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s11-struct-save-element-ref",
+      "title": "ADR 0026 §P 修复：循环相似元素选元素引用无法保存——结构卡保存放行并提交 elementRefs，结构详情回传 node，失败显示错误",
+      "passes": true
     }
   ]
 }

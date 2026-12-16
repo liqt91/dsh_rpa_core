@@ -302,6 +302,8 @@ const calls = []
 let saveResponse = null
 let deleteResponse = null
 let webpageResponse = null
+let structuralDetailResponse = null
+let structuredSaveResponse = null
 const doc = {
   createElement: (tag) => new El(tag),
   // 胶囊渲染要往容器里铺文本片段：真实 DOM 是 Text 节点（nodeType 3），
@@ -357,6 +359,8 @@ const sandbox = {
         return webpageResponse || { ok: true, nodeId: 'log1', webpages: [], total: 0 }
       }
       if (name === 'rpa.saveNodeParams') return saveResponse
+      if (name === 'rpa.structuralDetail') return structuralDetailResponse
+      if (name === 'rpa.saveStructuredParams') return structuredSaveResponse
       if (name === 'rpa.deleteNode') return deleteResponse
       // 用例可按住这笔 RPC 来制造「刷新元素清单要 1 秒」的真实时序
       if (name === 'rpa.listElements' && shim.holdElements) return shim.holdElements
@@ -749,6 +753,71 @@ checkAsync('提交层：保存时 expr_modes 是整份，结构表单不带这�
   assert(!('expr_modes' in structSave.args), '结构表单的请求里塞了 expr_modes')
 })
 
+
+checkAsync('提交层：结构节点保存不静默返回，元素引用随保存提交、失败有框内提示', async () => {
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  // 用户在「循环相似元素」第 4 步从元素库选完元素后点保存没反应、也没报错：
+  // saveParams 首行只放行 action，结构卡直接 return。这里按真实路径重放。
+  primeForm({ ...FIELD, key: 'selector', label: '相似元素选择器', value: '', valueText: '',
+    set: false, fx: true })
+  run('selected = { id: "fe1", kind: "forEachElement", label: "循环相似元素" }')
+  run('panelMode = "struct"')
+  run('elemCapableKeys = new Set(["selector"])')
+  run('resetRefs({})')
+  run('fields[0].valueText = ""')
+  run('renderForm()')
+  await tick()
+  const form = run('el.form')
+  const pick = form.querySelector('.elemRefPick')
+  assert(pick, '相似元素选择器没渲染「从元素库选」入口')
+  await tick()
+  // 元素候选下拉：值选中一个元素资产 -> 只写 nodeRefs，不直接写盘
+  const target = (pick.children || []).find((opt) => opt.value === '元素B')
+  assert(target, '候选元素没进下拉')
+  pick.value = target.value
+  pick.dispatch('change')
+  assert(run('nodeRefs["selector"]') === '元素B', '选中元素没写进 nodeRefs')
+  assert(run('isDirty()') === true, '引用变更没判成未保存')
+  assert(!calls.some((c) => c.name === 'rpa.saveStructuredParams' && c.args.element_refs?.selector === '元素B'),
+    '选中元素就写盘了，应该等保存')
+
+  structuredSaveResponse = {
+    ok: true, saved: true, changed: true, bytes: [10, 20], sha: 'abcdef123456',
+    added: [], removed: [], warnings: [], compile: { ok: true },
+    flow: { cards: [{ id: 'fe1', kind: 'forEachElement', label: '循环相似元素', no: 4 }] },
+  }
+  structuralDetailResponse = {
+    id: 'fe1', kind: 'forEachElement', editable: true, groups: [], outputs: [],
+    node: { id: 'fe1', type: 'forEachElement', item_var: 'el',
+      elementRefs: { selector: '元素B' } },
+    fields: [{ ...FIELD, key: 'selector', label: '相似元素选择器', value: '', valueText: '',
+      set: false }],
+  }
+  calls.length = 0
+  await run('saveParams()')
+  const saved = calls.find((c) => c.name === 'rpa.saveStructuredParams')
+  assert(saved, '结构节点点保存没发 RPC（被静默 return）')
+  assert(saved.args.node_id === 'fe1', `保存节点不对：${JSON.stringify(saved.args)}`)
+  assert(
+    JSON.stringify(saved.args.element_refs) === JSON.stringify({ selector: '元素B' }),
+    `结构节点保存没提交元素引用：${JSON.stringify(saved.args)}`,
+  )
+  assert(!('expr_modes' in saved.args), '结构节点不该带 expr_modes')
+  assert(!('aliases' in saved.args) && !('comment' in saved.args),
+    '结构节点不该带 aliases/comment（桥层严格绑定签名）')
+
+  // 保存失败：错误必须落到表单上，不能再「点了没反应也没提示」。
+  structuredSaveResponse = {
+    ok: false, code: 'INVALID_VALUE',
+    error: '结构字段不合法，未写盘：selector — 相似元素选择器不能为空', saved: false,
+  }
+  await run('saveParams()')
+  const text = run('el.form').textContent
+  assert(text.includes('INVALID_VALUE') && text.includes('相似元素选择器不能为空'),
+    `保存失败没在表单显示具体错误：${text}`)
+  structuredSaveResponse = null
+  structuralDetailResponse = null
+})
 
 // ---------- 4. 输出变量列（M108 改名联动的前端一侧） ----------
 checkAsync('输出变量列：按 outputs 描述符渲染，改名随参数同一次提交', async () => {
