@@ -841,6 +841,11 @@
       "id": "adr-0026-s9-volatile-attrs-not-in-group",
       "title": "ADR 0026 §N5 成组属性值过影刀 isStableValue：埋点/时间戳/会话id/序号/哈希/中文动态值一律不进组，含数字固定值也不收（已拍板）；扩展 0.17.5",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s10-single-card-desugar",
+      "title": "ADR 0026 §P 循环相似元素改回单卡自带 selector（对标影刀），编译期降糖成 getElements+遍历：编排器零改动、items 内部化、selector 二选一编译期校验；旧资产百度流程已迁移",
+      "passes": true
     }
   ]
 }

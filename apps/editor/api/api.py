@@ -1231,13 +1231,16 @@ class _Flattener:
                 ]
             elif kind == "forEachElement":
                 label = "循环相似元素"
-                items = node.get("items")
+                # §P：单卡自带 selector（字面串或元素引用）；items 是降糖内部字段，
+                # 磁盘上不再出现，摘要只展示 selector。兼容旧资产里残留的 items。
+                selector = node.get("selector") or (node.get("elementRefs") or {}).get("selector")
                 tokens = [
-                    _text_token("依次处理"),
+                    _text_token("查找相似元素"),
                     _control_token(
-                        "items", "相似元素列表", items, _compact(items, 24), _control_tag(items)
+                        "selector", "选择器", selector,
+                        _compact(selector, 28), _control_tag(selector)
                     ),
-                    _text_token("中的每个元素，当前元素作为"),
+                    _text_token("，逐个作为"),
                     _control_token(
                         "item_var",
                         "循环变量名",
@@ -2167,14 +2170,17 @@ def _rename_refs(
                 for side in ("left", "right"):
                     condition[side], count = rename_value(condition.get(side), renames)
                     record(node_id, f"condition.{side}", count)
-        elif kind in ("forEach", "forEachElement"):
+        elif kind == "forEach":
             node["items"], count = rename_value(node.get("items"), renames)
             record(node_id, "items", count)
-            if kind == "forEachElement":
-                # S7.4：起止索引也允许整格引用，改名必须跟着改（否则静默指向旧变量）。
-                for field in ("start_index", "end_index"):
-                    node[field], count = rename_value(node.get(field), renames)
-                    record(node_id, field, count)
+        elif kind == "forEachElement":
+            # §P：selector 允许整格 {{引用}}，改名必须跟着改（否则静默指向旧变量）。
+            node["selector"], count = rename_value(node.get("selector"), renames)
+            record(node_id, "selector", count)
+            # S7.4：起止索引也允许整格引用，同口径。
+            for field in ("start_index", "end_index"):
+                node[field], count = rename_value(node.get(field), renames)
+                record(node_id, field, count)
         elif kind == "forRange":
             for field in ("start", "end", "step"):
                 node[field], count = rename_value(node.get(field), renames)
@@ -2693,11 +2699,11 @@ def insert_node(
 _CONTROL_TEMPLATES: dict[str, dict[str, Any]] = {
     "if": {"type": "if", "condition": {"op": "truthy", "left": ""}, "then": [], "else": []},
     "forEach": {"type": "forEach", "items": [], "item_var": "item", "children": []},
-    # ADR 0026：遍历一组相似元素（上游是 browser.getElements 的 elements 输出）。
-    # 默认 items 空列表——必须由用户/「循环相似元素」向导指到 getElements，否则跑起来
-    # 是 0 轮（不静默、但也什么都不做，属于显式空转而非假成功）。
+    # ADR 0026 §P：单卡自带 selector，对标影刀「选相似元素选择器 → 循环命中集」。
+    # 编译期降糖成 getElements + 遍历；items 是内部字段、磁盘上不写。
+    # selector 默认空——必须用户填（字面串或元素引用），空值编译期硬拒。
     "forEachElement": {
-        "type": "forEachElement", "items": [], "item_var": "el",
+        "type": "forEachElement", "selector": "", "item_var": "el",
         "start_index": 0, "end_index": -1, "children": [],
     },
     "forRange": {
@@ -3065,12 +3071,16 @@ def _structural_fields(node: dict[str, Any]) -> list[dict[str, Any]]:
                 description="循环体内用 ${loop.<变量名>} 引用当前项，${loop.index} 是下标"),
         ]
     if kind == "forEachElement":
+        # §P：selector 是唯一入口（字面 CSS 串或整格 {{引用}}）；元素库引用走
+        # elementRefs.selector，与本节点的 selector 二选一。元素插入入口由前端
+        # 按 capableKeys=selector 提供，落盘进 elementRefs 而非 with（ref-only）。
+        selector = node.get("selector") or (node.get("elementRefs") or {}).get("selector")
         return [
             _sf(
-                "items", "相似元素列表", "json", node.get("items"), required=True, fx=True,
+                "selector", "相似元素选择器", "string", selector, required=True, fx=True,
                 description=(
-                    "必须整格引用「获取相似元素对象」的输出（如 ${steps.get1.elements}）——"
-                    "本节点只遍历元素对象，文本列表请用「循环每一项」"
+                    "相似元素选择器（如 #content_left h3 > a）；或从元素库选一个已捕获的"
+                    "相似元素。编译期自动查询命中集并逐个作为循环项"
                 ),
             ),
             _sf("item_var", "循环变量名", "name", node.get("item_var") or "el", required=True,
@@ -3265,23 +3275,18 @@ def save_structured_params(path: str, node_id: str, params: dict[str, str]) -> d
             node["items"] = items
             node["item_var"] = item_var
     elif kind == "forEachElement":
-        # 与 forEach 完全同口径：整格引用（`${steps.get1.elements}`）是**主用法**，
-        # 所以字符串必须放行，实际求值留给运行期 resolve。只挡「明显写错形状」并告警——
-        # 在这里 rejected 掉引用写法等于禁掉整个功能。
+        # §P：selector 必填——字面 CSS 串或整格 {{引用}}；编译期降糖成查询节点。
+        # 元素库引用由前端 set_node_field 写进 elementRefs.selector（ref-only），
+        # 不在结构字段里传，这里不碰它。
         item_var = need_name("item_var", "循环变量名")
-        items = need_json("items", "相似元素列表", [])
-        if not rejected and not isinstance(items, (list, str)):
-            warnings.append(
-                {
-                    "key": "items",
-                    "reason": f"相似元素列表是 {type(items).__name__}，运行期要求 list"
-                    "（请整格引用「获取相似元素对象」的输出，如 ${steps.get1.elements}）",
-                }
-            )
+        selector_text = text_of.get("selector", "").strip()
+        if not selector_text:
+            rejected.append({"key": "selector", "reason": "相似元素选择器不能为空"})
         start_index = need_int_or_ref("start_index", "开始位置")
         end_index = need_int_or_ref("end_index", "结束位置")
         if not rejected:
-            node["items"] = items
+            node["selector"] = selector_text
+            node.pop("items", None)
             node["item_var"] = item_var
             node["start_index"] = start_index
             node["end_index"] = end_index

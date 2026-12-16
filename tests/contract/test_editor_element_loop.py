@@ -92,43 +92,39 @@ def test_insert_control_node_creates_element_loop(editor):
     created_nodes = document["root"]["children"]
     assert len(created_nodes) == 1, created_nodes
     created = created_nodes[0]
-    # 模板默认：item_var=el，items 空、children 空——形状要能被 Workflow 反序列化
+    # §P 模板：item_var=el，selector 空（用户必填）、children 空——形状要能被 Workflow 反序列化
     assert created["type"] == "forEachElement"
     assert created["item_var"] == "el"
-    assert created["items"] == []
+    assert created["selector"] == ""
+    assert "items" not in created
     assert created["children"] == []
 
 
-def test_detail_exposes_items_with_fx_and_item_var(editor):
-    """参数面板：`相似元素列表` 必须有变量入口（整格引用是主用法），循环变量名可改。"""
+def test_detail_exposes_selector_with_fx_and_item_var(editor):
+    """参数面板：`相似元素选择器` 必须有变量入口（字面串或整格引用），循环变量名可改。"""
     rel = _make_flow(
         editor,
-        [{"type": "forEachElement", "id": "fe1", "items": [], "item_var": "el", "children": []}],
+        [{"type": "forEachElement", "id": "fe1", "selector": "#a h3",
+          "item_var": "el", "children": []}],
     )
     detail = editor.structural_detail(rel, "fe1")
     fields = {f["key"]: f for f in detail["fields"]}
-    assert set(fields) == {"items", "item_var", "start_index", "end_index"}, fields.keys()
-    # ★ 引用写法是主用法：fx 必须为 True，否则用户只能手打 JSON 字面量
-    assert fields["items"]["fx"] is True
-    assert fields["items"]["label"] == "相似元素列表"
+    assert set(fields) == {"selector", "item_var", "start_index", "end_index"}, fields.keys()
+    # ★ 字面串 / 整格引用都支持：fx 必须为 True
+    assert fields["selector"]["fx"] is True
+    assert fields["selector"]["label"] == "相似元素选择器"
 
 
-def test_save_accepts_whole_reference_and_compiles(editor):
-    """`items` 整格引用 `{{steps.get1.outputs.elements}}` 必须能存、能编译。
-
-    引用写法不许被当非法 JSON（规范形态 = outputs 一层）。
-    """
+def test_save_accepts_selector_literal_and_compiles(editor):
+    """§P：selector 字面串必须能存、能编译（编译期降糖成查询节点）。"""
     rel = _make_flow(
         editor,
-        [
-            {"type": "action", "id": "get1", "command": "browser.getElements",
-             "with": {"sessionId": "s", "selector": ".title"}},
-            {"type": "forEachElement", "id": "fe1", "items": [], "item_var": "el", "children": []},
-        ],
+        [{"type": "forEachElement", "id": "fe1", "selector": "",
+          "item_var": "el", "children": []}],
     )
     saved = editor.save_structured_params(
         rel, "fe1", {
-            "items": "{{steps.get1.outputs.elements}}", "item_var": "el",
+            "selector": "#content_left h3 > a", "item_var": "el",
             "start_index": 0, "end_index": -1,
         }
     )
@@ -137,45 +133,41 @@ def test_save_accepts_whole_reference_and_compiles(editor):
 
     detail = editor.structural_detail(rel, "fe1")
     fields = {f["key"]: f for f in detail["fields"]}
-    assert fields["items"]["valueText"] == "{{steps.get1.outputs.elements}}"
+    assert fields["selector"]["valueText"] == "#content_left h3 > a"
+    # items 是内部字段，磁盘上不写
+    doc = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    assert "items" not in _find(doc["root"]["children"], "fe1")
 
 
-def test_save_rejects_shorthand_step_reference(editor):
-    """简写 `{{steps.get1.elements}}` 编译期就要拒：运行期只认 outputs 一层。"""
+def test_save_rejects_empty_selector(editor):
+    """§P：selector 不能为空——空值保存即拒（编译期也会硬拒）。"""
     rel = _make_flow(
         editor,
-        [
-            {"type": "action", "id": "get1", "command": "browser.getElements",
-             "with": {"sessionId": "s", "selector": ".title"}},
-            {"type": "forEachElement", "id": "fe1", "items": [], "item_var": "el", "children": []},
-        ],
+        [{"type": "forEachElement", "id": "fe1", "selector": "",
+          "item_var": "el", "children": []}],
     )
     saved = editor.save_structured_params(
         rel, "fe1", {
-            "items": "{{steps.get1.elements}}", "item_var": "el",
+            "selector": "", "item_var": "el",
             "start_index": 0, "end_index": -1,
         }
     )
-    assert saved["ok"] is False or saved["compile"]["ok"] is False, saved
-    text = json.dumps(saved, ensure_ascii=False)
-    assert "steps.<id>.outputs.<key>" in text, saved
+    assert saved["ok"] is False, saved
+    # 报错里带 selector 字段，用户知道改哪一格
+    assert "selector" in json.dumps(saved, ensure_ascii=False), saved
 
 
 def test_cards_render_the_element_loop_label_and_tokens(editor):
-    """卡片摘要：名称 + 可点 token（items/item_var），不是裸 JSON。"""
+    """卡片摘要：名称 + 可点 token（selector/item_var），不是裸 JSON。"""
     rel = _make_flow(
         editor,
-        [
-            {"type": "action", "id": "get1", "command": "browser.getElements",
-             "with": {"sessionId": "s", "selector": ".title"}},
-            {"type": "forEachElement", "id": "fe1",
-             "items": "{{steps.get1.outputs.elements}}", "item_var": "el", "children": []},
-        ],
+        [{"type": "forEachElement", "id": "fe1", "selector": "#content_left h3 > a",
+          "item_var": "el", "children": []}],
     )
     opened = editor.open_flow(rel)
     cards = {card["id"]: card for card in opened["cards"]}
     card = cards["fe1"]
     assert card["label"] == "循环相似元素"
-    assert "依次处理" in card["summary"]
+    assert "查找相似元素" in card["summary"]
     tokens = [t for t in card["summaryTokens"] if t["kind"] == "field"]
-    assert [t["field"] for t in tokens] == ["items", "item_var"]
+    assert [t["field"] for t in tokens] == ["selector", "item_var"]

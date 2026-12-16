@@ -40,6 +40,7 @@ from rpa_core.model.workflow import (
     WorkflowNode,
 )
 
+from .desugar import desugar_workflow
 from .plan import ExecutionPlan
 
 _CONTROL_TYPES = {
@@ -455,6 +456,15 @@ class WorkflowCompiler:
         self.catalog = catalog
 
     def compile(self, workflow: Workflow, granted_capabilities: set[str]) -> ExecutionPlan:
+        # ★ 编译期降糖（ADR 0026 §P）：用户态单卡 → sequence(getElements + 遍历)。
+        # 必须在所有校验之前——walk 看到展开后的树，生成的查询节点、其 selector 引用、
+        # 以及 items → steps.<gen>.outputs.elements 都走同一套既有校验，零特例。
+        # 磁盘上的 workflow 不变；只有 ExecutionPlan.workflow 是展开后的内存树。
+        try:
+            workflow = desugar_workflow(workflow)
+        except ValueError as exc:
+            # 降糖期的 selector 校验错误带「节点 id」，转成编译错让 UI 能画到卡片上。
+            raise WorkflowCompileError(str(exc)) from exc
         node_ids: set[str] = set()
         step_ids: set[str] = set()
         output_aliases: set[str] = set()  # 前序已声明的 output_aliases（全局顺序收集）

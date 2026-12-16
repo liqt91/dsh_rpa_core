@@ -271,3 +271,46 @@ ElementValue = {
   md5 逐字节还原。
 - **待真机**：重载 0.17.5 后重新捕获相似标题，确认新搜索页能匹配全部标题（本轮只做静态 +
   桩 DOM 真跑，未占机实测）。
+
+## P. 单卡自带 selector：编译期降糖（2026-12-16）
+
+**问题**：§1.4/§1.5（2026-12-11）把指令拆成两段——`browser.getElements(selector)` 出元素列表 →
+`forEachElement(items=引用)` 只遍历列表。维护者 2026-12-16 指出：这样「循环相似元素」和
+「循环每一项」差别不大——selector（「找谁」的语义）藏在前置节点里，循环卡只剩「照名单念」，
+与影刀 `web.element.foreach_element`「一条指令自带 selector、进循环查命中集逐项给 loop_item」
+不同构。
+
+**推翻 §1.5 的取舍**：影刀原版参数类型 `WebElement (editor: uitarget, onlySelector:true)`
+证明 selector 本就在循环指令上。当初拆两段是为绕开「编排器不 import executors」（COM 初始化
+阻断 GUI）的硬约束，但解法选错了层——正确做法是把翻译放到**编译期**而非暴露给用户。
+
+**拍板方案（编译期降糖）**：
+
+- 用户态回到单卡：`forEachElement` 自带 `selector`（字面 CSS 串 `{{引用}}` 或
+  `elementRefs.selector` 元素资产引用，二选一、ref-only），不再填 `items`。
+- `compiler/desugar.py` 在 `compile()` 最前面把单卡展开成内存树
+  `sequence(action(browser.getElements, selector) → forEachElement(items={{steps.<gen>.outputs.elements}}))`。
+  生成的 id 确定性（原 id + `__getElements`/`__seq`，全树避冲突），children 递归（含 if/try 分支）。
+- 编排器 / 运行时**零改动**：拿到的是展开后的树，原遍历、fail-closed、起止索引逻辑照跑。
+  编排器仍不 import executors——DOM 查询走 ActionNode → executor，符合架构硬约束。
+- 磁盘上的 workflow.json 保持单卡形态；降糖只在内存，编辑器展示、别名/元素引用对账按单卡口径。
+
+**取舍**：
+
+- selector 校验（必填、二选一）放**编译期**而非模型层：编辑器插入的空卡片（selector=""）
+  要能落盘，「能编辑」与「能编译」是两件事。编译期缺 selector 或双写即
+  `WorkflowCompileError`，错误带 node_id 可画到卡片。
+- 不暴露 sessionId（沿用 getElements 默认 = 当前激活网页）；起止索引仍保留（影刀高级参数）。
+- 开发期硬切、不做前向兼容：旧 `items` 形态节点编译期拒。本仓唯一旧资产
+  `workflows/baidu-similar-titles/workflow.json` 已迁移到 selector 形态（前置 getElements 节点删除，
+  其元素引用 `百度搜索结果标题` 原样搬到循环卡 `elementRefs`）。
+
+**验证**：
+
+- `tests/unit/test_desugar.py`：树形状 / 引用路径 / id 确定性与避冲突 / ref-only / children 递归 /
+  if-try 分支 / 无循环零拷贝 / compile 见展开树，8 条。
+- `tests/unit/test_for_each_element.py` 改 selector 单卡 + 替身 executor（`browser.getElements`
+  吐 `inputs.els`），端到端覆盖降糖+遍历+fail-closed+起止索引；新增编译期 selector 校验 3 条。
+- `tests/contract/test_editor_element_loop.py` 四处改 selector 形态（模板/字段/保存/卡片摘要）。
+- 负向：注入「desugar 直接返回原树」⇒ 形状 + compile 两用例 2/2 精确红，md5 逐字节还原。
+- 全量 `FULL GATE PASSED`（见 PROGRESS）。

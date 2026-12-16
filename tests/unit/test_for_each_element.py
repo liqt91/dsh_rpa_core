@@ -22,22 +22,60 @@ from rpa_core.catalog import load_catalog
 from rpa_core.compiler import WorkflowCompiler
 from rpa_core.executors import ExecutorRegistry
 from rpa_core.executors.python_worker import PythonWorkerExecutor
+from rpa_core.model.command import (
+    CommandInvocation,
+    CommandResult,
+    EffectKind,
+    EffectRecord,
+)
 from rpa_core.model.workflow import ForEachElementNode, Workflow
 from rpa_core.runtime import Orchestrator
 
 COMMANDS = Path(__file__).resolve().parents[2] / "commands"
 
 
+class _FakeGetElements:
+    """替身：让降糖生成的 browser.getElements 吐出 inputs.els（假元素列表）。
+
+    新形态（§P）下节点自带 selector，编译期真的会生成查询节点；这里不查 DOM，
+    用替身把测试注入的元素对象接回 outputs.elements，端到端覆盖降糖 + 遍历。
+    """
+
+    def __init__(self, elements: list[dict]) -> None:
+        self.elements = elements
+        self.seen: list[dict] = []
+
+    async def execute(
+        self, invocation: CommandInvocation, cancellation: asyncio.Event
+    ) -> CommandResult:
+        self.seen.append(dict(invocation.inputs))
+        return CommandResult.success(
+            outputs={"elements": self.elements, "count": len(self.elements)},
+            effects=[
+                EffectRecord.committed(
+                    invocation, kind=EffectKind.READ, resource="browser.session"
+                )
+            ],
+        )
+
+    async def close(self) -> None:
+        pass
+
+
 def _run_workflow(tmp_path: Path, workflow: dict, inputs: dict):
     catalog = load_catalog(COMMANDS)
     plan = WorkflowCompiler(catalog).compile(
-        Workflow.model_validate(workflow), {"workspace.write"}
+        Workflow.model_validate(workflow), {"workspace.write", "browser.read", "browser.session"}
     )
 
     async def run():
+        fake = _FakeGetElements(list(inputs.get("els", [])))
         runner = Orchestrator(
             catalog,
-            ExecutorRegistry({"python.worker": PythonWorkerExecutor()}),
+            ExecutorRegistry({
+                "python.worker": PythonWorkerExecutor(),
+                "browser.playwright": fake,
+            }),
             tmp_path / "runs",
         )
         return await runner.run(plan, inputs=inputs)
@@ -63,7 +101,7 @@ def _workflow(tmp_path: Path):
         "root": {
             "type": "forEachElement",
             "id": "fe1",
-            "items": "{{inputs.els}}",
+            "selector": "#content_left h3 > a",
             "item_var": "el",
             "children": [
                 {
@@ -83,17 +121,47 @@ def _workflow(tmp_path: Path):
 
 def test_model_accepts_foreach_element_node():
     node = ForEachElementNode.model_validate(
-        {"id": "fe", "items": "{{inputs.els}}", "children": []}
+        {"id": "fe", "selector": "#list h3", "children": []}
     )
     assert node.type == "forEachElement"
     assert node.item_var == "el"
+    assert node.selector == "#list h3"
 
 
 def test_model_rejects_operation_field():
     """没有产出源的 operation 开关已删除：再写它就是 unknown key（硬拒，不是静默忽略）。"""
     with pytest.raises(ValueError):
         ForEachElementNode.model_validate(
-            {"id": "fe", "items": [], "children": [], "element_operation": "text"}
+            {"id": "fe", "selector": "#list", "children": [], "element_operation": "text"}
+        )
+
+
+def test_model_allows_empty_selector_for_editing():
+    """空 selector 的卡片要能落盘（编辑中状态），硬拒放在编译期。"""
+    node = ForEachElementNode.model_validate({"id": "fe", "children": []})
+    assert node.selector == ""
+
+
+def test_compile_rejects_missing_selector():
+    """新形态硬切：编译期没有 selector 也没有 elementRefs.selector 就拒绝。"""
+    from rpa_core.compiler import WorkflowCompileError
+    wf = {"id": "wf", "name": "wf",
+          "root": {"type": "forEachElement", "id": "fe", "children": []}}
+    with pytest.raises(WorkflowCompileError, match="selector"):
+        WorkflowCompiler(load_catalog(COMMANDS)).compile(
+            Workflow.model_validate(wf), {"browser.read", "browser.session"}
+        )
+
+
+def test_compile_rejects_double_selector_source():
+    """selector 字面串与元素引用二选一，双写编译即拒（ref-only 唯一真值源）。"""
+    from rpa_core.compiler import WorkflowCompileError
+    wf = {"id": "wf", "name": "wf",
+          "root": {"type": "forEachElement", "id": "fe", "selector": "#list",
+                   "elementRefs": {"selector": "标题"}, "children": []}}
+    with pytest.raises(WorkflowCompileError, match="双写"):
+        WorkflowCompiler(load_catalog(COMMANDS)).compile(
+            Workflow.model_validate(wf), {"browser.read", "browser.session"}
         )
 
 

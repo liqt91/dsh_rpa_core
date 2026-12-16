@@ -52,18 +52,8 @@
         }
       },
       {
-        "type": "action",
-        "id": "grabTitles",
-        "command": "browser.getElements",
-        "with": {
-          "sessionId": "{{webpage}}",
-          "timeoutMs": 15000
-        }
-      },
-      {
         "type": "forEachElement",
         "id": "eachTitle",
-        "items": "{{steps.grabTitles.outputs.elements}}",
         "item_var": "el",
         "start_index": 0,
         "end_index": -1,
@@ -89,7 +79,10 @@
               "message": "第 {{loop.index}} 条：{{title}}"
             }
           }
-        ]
+        ],
+        "elementRefs": {
+          "selector": "百度搜索结果标题"
+        }
       },
       {
         "type": "action",

@@ -100,14 +100,24 @@ class ForRangeNode(NodeBase):
 
 
 class ForEachElementNode(NodeBase):
-    """相似元素循环（ADR 0026 / S3，对标影刀 ``web.element.foreach_element``）。
+    """相似元素循环（ADR 0026 / S3、§P，对标影刀 ``web.element.foreach_element``）。
 
-    ``items`` 整格引用前置 ``browser.getElements`` 的 ``elements`` 输出——元素组本身
-    不进编排器的执行器调用（编排器不 import executors，避免 COM 初始化），
-    节点只负责把命中集逐项展开成 loop 变量。
+    ★ 新形态（§P）：节点**自带** ``selector``——对标影刀「先选相似元素选择器、进循环
+    查命中集逐项给 loop_item」，一张卡就是完整语义，不再手工前置一个 getElements。
+    编译期由 ``compiler/desugar.py`` 展开成
+    ``sequence(getElements(selector) → 本节点(items=输出))``；编排器/运行时拿到的是
+    展开后的树，无需 import executors（避免 COM 初始化）。
+
+    selector 二选一（与 ActionNode 的 ref-only 契约同款）：
+    * ``selector``：字面 CSS 串或整格 ``{{引用}}``；
+    * ``element_refs["selector"]``：元素资产名——**唯一真值源**，此时 with 侧不留值。
 
     每轮的 ``{{loop.<item_var>}}`` 是 ElementValue（见 ``model/element_value.py``），
     可整格喂给 ``browser.click`` / ``browser.getText`` 的 ``element`` 参数。
+
+    ``items`` 是**降糖内部字段**：用户不写，编译期填入
+    ``{{steps.<generated>.outputs.elements}}``。手写只有 items、没有 selector 的旧节点
+    由模型硬拒（开发期硬切、不做前向兼容）。
 
     ★ 刻意**没有** ``operation`` 开关：影刀的 element/text/value/href/html/attr 是同一个
     指令上的"取什么"，但我们的 getElements 只产 `elements`（元素对象），文本读取由
@@ -117,13 +127,23 @@ class ForEachElementNode(NodeBase):
     """
 
     type: Literal["forEachElement"] = "forEachElement"
-    items: Any
+    selector: str = ""
+    element_refs: dict[str, str] | None = Field(
+        default=None,
+        alias="elementRefs",
+        description="元素资产引用（selector → 元素名）；ref-only，与 selector 字面串二选一",
+    )
+    items: Any = None
     item_var: str = Field(default="el", pattern=VAR_NAME_PATTERN)
     # ADR 0026 / S7.4：对标影刀循环相似元素高级参数——0 基、含结束位置、-1 末项。
     # 用 Any 而不是 int：和 ForRangeNode 的 start/end 一样允许整格引用（如 {{steps.n.count}}）。
     start_index: Any = 0
     end_index: Any = -1
     children: list["WorkflowNode"] = Field(default_factory=list)
+
+    # ★ 空 selector 的合法性与「二选一」在**编译期**校验（desugar），不在模型层：
+    # 编辑器插入节点时 selector 本来就空（用户还没填），模型层硬拒会让空白卡片
+    # 无法落盘。「能编译」才要求 selector，与「能编辑」是两件事。
 
 
 class WhileNode(NodeBase):

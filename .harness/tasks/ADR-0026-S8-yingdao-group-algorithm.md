@@ -65,3 +65,23 @@ Status: `done`
   「加它能减少命中」成立）+ 用例 10/11g 钉稳定值仍进组；负向删拦截 → 5/5 可命中形态精确红
   （纯数字由 extractAttributes 更早剔除）并 md5 还原。全量 `FULL GATE PASSED`。
 - 待真机：重载 0.17.5 后重新捕获相似标题，确认新搜索页命中全部标题（本轮未占机）。
+
+## §P 独立切片：单卡自带 selector + 编译期降糖（2026-12-16）
+
+> 与上面 S8 成组算法不同源，是同一 ADR 下另一处设计取舍回退，记在此便于溯源。
+
+- 背景：维护者指出两段式（getElements → forEachElement(items)）让「循环相似元素」退化成
+  「循环每一项」——selector 藏在前置节点，循环卡名不副实。对标影刀 `foreach_element`
+  一条指令自带 selector。
+- 拍板：用户态回到单卡（`selector` 字面串 / `elementRefs.selector` 二选一、ref-only），
+  `compiler/desugar.py` 在 `compile()` 最前面展开成
+  `sequence(browser.getElements → forEachElement(items=steps.<gen>.outputs.elements))`；
+  编排器 / 运行时零改动，磁盘仍单卡。不暴露 sessionId。
+- 实现：模型加 selector/elementRefs、items 降为内部字段；selector 校验放编译期
+  （编辑中允许空卡片）；生成 id 确定性 + 全树避冲突 + children 递归（含 if/try）；
+  编辑器四处（模板/摘要/字段/保存）+ 改名联动 + main.js 描述改 selector。
+- 旧资产：`workflows/baidu-similar-titles/workflow.json` 删除前置 grabTitles，元素引用
+  `百度搜索结果标题` 搬到循环卡 elementRefs（保留 q 未提交的手测改动实质）。
+- 验收：test_desugar 8 条 + test_for_each_element（selector 单卡 + 替身 executor）
+  + test_editor_element_loop 四处；负向注入「降糖跳过」2/2 精确红并 md5 还原；
+  全量 `FULL GATE PASSED`。
