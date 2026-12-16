@@ -325,12 +325,23 @@ def test_recheck_accepts_single_match_like_yingdao(editor, monkeypatch):
     assert captured["verifyCount"] == 1
 
 
-def test_recheck_rejects_zero_match(editor, monkeypatch):
-    """改完一个都没命中才拦（页面变了/选择器写坏），不回写 verifyCount。"""
+def test_recheck_zero_match_is_warning_not_block(editor, monkeypatch):
+    """改完 0 命中只给提醒文案、不拦保存；不回写 verifyCount。"""
     monkeypatch.setattr(editor, "_group_match_count", lambda css: (0, None))
     captured = {"elementKind": "group", "selector": {"css": "div.result"}}
-    error = editor._recheck_group_selector(captured, "span.old")
-    assert error is not None and "没命中" in error
+    warning = editor._recheck_group_selector(captured, "span.old")
+    assert warning is not None and "没命中" in warning
+    assert "verifyCount" not in captured
+
+
+def test_recheck_channel_error_is_warning_not_block(editor, monkeypatch):
+    """页面已关闭/跳走导致通道报错：同样只提醒，不拦保存。"""
+    monkeypatch.setattr(
+        editor, "_group_match_count", lambda css: (0, "这个组没法实测命中：扩展离线")
+    )
+    captured = {"elementKind": "group", "selector": {"css": "div.result"}}
+    warning = editor._recheck_group_selector(captured, "span.old")
+    assert warning == "这个组没法实测命中：扩展离线"
     assert "verifyCount" not in captured
 
 
@@ -447,21 +458,77 @@ def test_edit_element_group_save_accepts_single_match_like_yingdao(
     assert saved["verifyCount"] == 1
 
 
-def test_edit_element_group_save_rejects_zero_match_without_touching_disk(
+def test_edit_element_group_save_zero_match_still_saves_and_warns(
     editor, tmp_path, monkeypatch
 ):
-    """改成 0 命中（通道错或页面变了）必须留框报错，盘上不落半成品。"""
+    """改成 0 命中（通道错或页面已离开）仍允许保存，提醒随 committed 状态交回前端。"""
     path, target = _group_workspace(editor, tmp_path, monkeypatch)
-    before = target.read_bytes()
     dialog = _FakeDialog()
     monkeypatch.setattr(editor, "_new_edit_dialog", lambda: dialog)
     monkeypatch.setattr(editor, "_group_match_count", lambda css: (0, None))
-    editor.edit_element(path, "titles")
+    opened = editor.edit_element(path, "titles")
     save = dialog.shown["on_save"]
-    error = save("renamed", "div.other > a", None)
-    assert error is not None and "没命中" in error
-    assert target.read_bytes() == before
-    assert not (target.parent / "renamed.json").exists()
+    assert save("renamed", "div.other > a", None) is None
+    saved_path = target.parent / "renamed.json"
+    assert saved_path.is_file() and not target.exists()
+    saved = json.loads(saved_path.read_text(encoding="utf-8"))
+    assert saved["selector"]["css"] == "div.other > a"
+    # 保存成功后的提醒经 capturePoll(committed) 交给前端，不拦框关闭。
+    polled = editor.capture_poll(path, opened["editId"])
+    assert polled["state"] == "committed"
+    assert "没命中" in polled["warning"]
+
+
+def test_commit_element_group_zero_match_still_saves_with_warning(
+    editor, tmp_path, monkeypatch
+):
+    """Web 确认框（commitElement）：0 命中/通道错照常入库，响应带 warning 不报 GROUP_INVALID。"""
+    path, target = _group_workspace(editor, tmp_path, monkeypatch)
+    doc = json.loads(target.read_text(encoding="utf-8"))
+    entry = {
+        "path": path,
+        "captured": doc,
+        "preview": {"name": "titles", "kind": "browser", "selector": "div.result > a"},
+        "name": None,
+    }
+    editor._CAPTURES[("workflows/probe/workflow.json", "c-web")] = entry
+    monkeypatch.setattr(
+        editor, "_group_match_count", lambda css: (0, "这个组没法实测命中：扩展离线")
+    )
+    res = editor.commit_element(
+        "workflows/probe/workflow.json", "c-web", "titles-new", "div.other > a"
+    )
+    assert res["ok"] is True
+    assert res["warning"] == "这个组没法实测命中：扩展离线"
+    saved = json.loads((target.parent / "titles-new.json").read_text(encoding="utf-8"))
+    assert saved["selector"]["css"] == "div.other > a"
+
+
+def test_win32_commit_zero_match_still_commits_and_warns_in_poll(
+    editor, tmp_path, monkeypatch
+):
+    """win32 确认框：_recheck 只存提醒不拦 _do_commit，capturePoll 带 warning。"""
+    path, _ = _group_workspace(editor, tmp_path, monkeypatch)
+    doc = json.loads((tmp_path / "workflows" / "probe" / "elements" / "titles.json")
+                     .read_text(encoding="utf-8"))
+    entry = {"path": path, "captured": doc, "name": None, "preview": {"name": "titles"}}
+    monkeypatch.setattr(editor, "_group_match_count", lambda css: (0, None))
+    assert editor._commit_from_dialog(entry, "titles2", "div.other > a") is None
+    assert entry["commitWarning"] and "没命中" in entry["commitWarning"]
+    saved = json.loads(
+        (tmp_path / "workflows" / "probe" / "elements" / "titles2.json").read_text(encoding="utf-8")
+    )
+    assert saved["selector"]["css"] == "div.other > a"
+
+    class _Done:
+        def poll(self):
+            return {"state": "committed", "name": "titles2"}
+
+    entry["controller"] = _Done()
+    editor._CAPTURES[(path, "c-win")] = entry
+    polled = editor.capture_poll(path, "c-win")
+    assert polled["state"] == "committed"
+    assert "没命中" in polled["warning"]
 
 
 def test_verify_draft_reports_flashed_for_editor_to_hide_during_blink(editor, monkeypatch):

@@ -3765,9 +3765,11 @@ async function pollCapture() {
       // 桌面的原生编辑框已完成入库（或详情改名）：刷新资产列表即可。
       // 「保存并继续(F2)」带 continue：接着起下一次捕获（影刀 isContinue 同口径）。
       const keepGoing = Boolean(res.continue)
+      const warning = res.warning || ''
       await restoreApp()
       endCapture()
       await refreshElements()
+      if (warning) showToast(warning, 6000)
       if (keepGoing) await startCapture(null)
       return
     }
@@ -3816,13 +3818,30 @@ function setDialogNote(text, tone = '') {
   if (text && kind) el.dialogNote.classList.add(kind)
 }
 
-function showToast(text) {
+let toastTimer = null
+
+/** 屏幕中间提示条：``holdMs>0`` 时自动收起（保存后的非阻断提醒用），默认常驻到显式 hideToast。 */
+function showToast(text, holdMs = 0) {
   if (!el.toast) return
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
   el.toast.textContent = text || ''
   el.toast.hidden = false
+  if (holdMs > 0) {
+    toastTimer = setTimeout(() => {
+      toastTimer = null
+      hideToast()
+    }, holdMs)
+  }
 }
 
 function hideToast() {
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
   if (el.toast) el.toast.hidden = true
 }
 
@@ -4485,10 +4504,14 @@ async function confirmElemDialog(keepOpen = false) {
     setDialogNote(elemText('saveFailed', { reason: (res && res.error) || '' }), true)
     return
   }
+  // 保存成功但后端给了非阻断提醒（组选择器改完命中 0 / 页面已离开）：
+  // 照常关框入库，再用屏幕中间提示条告诉用户，不把编辑框卡住。
+  const warning = res.warning || ''
   // 「保存并继续」要先记住回调：closeElemDialog 会把面板状态清空。
   const next = keepOpen ? dialogSaveContinue : null
   closeElemDialog()
   await refreshElements()
+  if (warning) showToast(warning, 6000)
   if (next) await next()
 }
 

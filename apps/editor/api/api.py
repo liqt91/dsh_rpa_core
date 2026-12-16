@@ -3930,9 +3930,12 @@ def _commit_from_dialog(
         return error
     old_css = (captured.get("selector") or {}).get("css")
     _apply_selector_edit(captured, selector, edit_state)
-    error = _recheck_group_selector(captured, old_css)
-    if error:
-        return error
+    # 重测只产出提醒（命中 0/页面已离开），不拦保存；提示随 capturePoll 交给前端。
+    warning = _recheck_group_selector(captured, old_css)
+    if warning:
+        entry["commitWarning"] = warning
+    else:
+        entry.pop("commitWarning", None)
     res = _do_commit(entry, name)
     return None if res["ok"] else str(res["error"])
 
@@ -5232,7 +5235,13 @@ def _compose_group_capture(
 def _recheck_group_selector(
     captured: dict[str, Any], old_css: str | None
 ) -> str | None:
-    """组 css 被手改过才重测；正常保存不依赖页面还开着。返回错误文案或 None。"""
+    """组 css 被手改过才重测；返回**提醒文案**（None=无需提醒），不拦保存。
+
+    页面可能已经关闭/跳走（用户改完选择器后离开了页面）：校验通道拿不到命中数、
+    或当前页上命中 0 个，都只能当提醒——提示用户检查选择器/页面，但保存必须放行，
+    否则离开页面后编辑框会卡死、改好的选择器也存不下来。
+    实测命中 ≥1 时回写 verifyCount；0/通道错不回写（保留捕获时的计数）。
+    """
     if captured.get("elementKind") != "group":
         return None
     new_css = (captured.get("selector") or {}).get("css")
@@ -5241,8 +5250,8 @@ def _recheck_group_selector(
     count, error = _group_match_count(new_css or "")
     if error:
         return error
-    # 影刀口径（ValidateResult.IsSuccess = elementCount > 0）：命中 1 个也允许保存；
-    # 只有 0 个（页面变了/选择器写坏）才拦下，不让盘上落一个打不中的组。
+    # 影刀口径（ValidateResult.IsSuccess = elementCount > 0）：命中 1 个也放行；
+    # 0 个只提醒、不拦保存（页面变了/选择器写坏/已离开页面都可能）。
     if count < 1:
         return "改完没命中任何元素，检查一下选择器或页面是否已变化"
     captured["verifyCount"] = count
@@ -5605,6 +5614,11 @@ def capture_poll(path: str, capture_id: str) -> dict[str, Any]:
         payload["name"] = state.get("name")
         if state.get("continue"):
             payload["continue"] = True
+        # 保存后的非阻断提醒（组选择器改完命中 0 / 页面已离开）：
+        # 详情编辑走 _EditSession 的 state，确认框走 entry["commitWarning"]。
+        warning = state.get("warning") or entry.get("commitWarning")
+        if warning:
+            payload["warning"] = warning
         _CAPTURES.pop(key, None)
     elif state["state"] == "discarded":
         _CAPTURES.pop(key, None)
@@ -5790,18 +5804,20 @@ def commit_element(
     if entry is None or not entry.get("captured"):
         return _element_error("NO_CAPTURE", "这次捕获已经结束了，重新抓一次")
     captured = entry["captured"]
+    warning: str | None = None
     if selector is not None:
         error = _selector_edit_error(captured, selector)
         if error:
             return _element_error("BAD_SELECTOR", error)
         old_css = (captured.get("selector") or {}).get("css")
         _apply_selector_edit(captured, selector, edit_state)
-        error = _recheck_group_selector(captured, old_css)
-        if error:
-            return _element_error("GROUP_INVALID", error)
+        # 重测只产出提醒（命中 0/页面已离开），不拦保存；随成功结果交给前端提示。
+        warning = _recheck_group_selector(captured, old_css)
     res = _do_commit(entry, name)
     if not res["ok"]:
         return res
+    if warning:
+        res["warning"] = warning
     _CAPTURES.pop(key, None)
     res["ms"] = round((time.perf_counter() - started) * 1000, 1)
     return res
@@ -6264,16 +6280,15 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
         error = _selector_edit_error(doc, new_selector)
         if error:
             return error
-        # 相似元素组：改过 css 先在**候选副本**上实测（未命中 / 通道错都不许落盘），
-        # 通过后才改盘；命中数随新 css 一起写回，重开详情不会显示上一个选择器的数。
+        # 相似元素组：改过 css 先在**候选副本**上实测，命中数随新 css 一起写回，
+        # 重开详情不会显示上一个选择器的数；未命中/页面已离开只提醒不拦保存。
         candidate = dict(doc)
         candidate["selector"] = _kernel_apply_selector(
             doc, new_selector, edit_state=edit_state
         )["selector"]
         old_css = (doc.get("selector") or {}).get("css")
-        error = _recheck_group_selector(candidate, old_css)
-        if error:
-            return error
+        # 重测只产出提醒（命中 0/页面已离开），不拦保存；随 committed 状态交给前端。
+        warning = _recheck_group_selector(candidate, old_css)
         res = _do_rename(path, name, new_name)
         if not res["ok"]:
             return str(res["error"])
@@ -6283,7 +6298,10 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
         if "verifyCount" in candidate:
             doc["verifyCount"] = candidate["verifyCount"]
         _write_element_doc(_elements_dir(path) / f"{res['name']}.json", doc)
-        session.finish({"state": "committed", "name": res["name"]})
+        state: dict[str, Any] = {"state": "committed", "name": res["name"]}
+        if warning:
+            state["warning"] = warning
+        session.finish(state)
         return None
 
     # 捕获确认与详情框共用同一份内核编辑模型：桌面节点/属性树不能只在捕获路径有。

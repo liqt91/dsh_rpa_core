@@ -427,3 +427,31 @@ ElementValue = {
 **已知边界**（结构上不可区分，不在本次硬猜）：同卡片内两个区块标签与 class 完全一致时
 仍可能成组；非 `<a>` 的空覆盖层（如 `div.cover`）不自动对齐；嵌套卡片外层 h1 与内层 h1
 会一并命中（都是 h1，按标题组处理）。
+
+## T. 组选择器改完命中 0 只提醒不拦保存（2026-12-16）
+
+维护者：「改完这个提示挺好的，但是阻止保存不太好，因为有可能离开页面了」。
+
+`_recheck_group_selector` 原先在改过的组 css 命中 0 个或校验通道报错（页面关闭/跳走）时
+返回错误，`commitElement` / win32 确认框 `_commit_from_dialog` / win32 详情 `_save`
+据此拦下保存——用户离开页面后连改好的选择器都存不下来。
+
+修法（提醒与保存解耦）：
+
+1. `_recheck_group_selector` 保留命中实测，但返回值语义改为**非阻断提醒**：命中 0 个回
+   「改完没命中任何元素，检查一下选择器或页面是否已变化」，通道报错回通道原因；不回写
+   `verifyCount`。命中 ≥1 仍回写命中数。
+2. `commitElement`：照常 `_do_commit`，成功结果带 `warning`，不再回 `GROUP_INVALID`。
+3. win32 确认框 `_commit_from_dialog`：提醒写 `entry["commitWarning"]`，照常入库关框；
+   `capturePoll(committed)` 把 `entry["commitWarning"]` / `_EditSession` 的 `warning`
+   透传到响应。
+4. win32 详情 `_save`：照常改名/回写定位，提醒写进 `committed` 状态的 `warning`。
+5. `main.js`：`showToast` 支持 `holdMs` 自动收起；Web 确认框保存成功若带 `warning`，
+   关框刷新后弹 6s 提示条；`pollCapture` 的 committed 分支同样弹提示条（覆盖桌面确认框与
+   桌面详情编辑）。
+
+**验证**：`test_editor_group_capture.py` 更新 0 命中用例并新增通道报错警告、Web
+`commitElement` 入库带 warning、win32 确认框入库 + 轮询带 warning、win32 详情改名入库 +
+`committed` 带 warning；`check_element_pick_ui.mjs` 新增 Web 确认框与桌面轮询两条非阻断
+提示条渲染用例；负向注入 6 处（三处回退阻断 / 截断轮询 warning / 两处不弹提示条）均精确
+红并 md5 逐字节还原；全量 `FULL GATE PASSED`。扩展版本不变（扩展侧无改动）。

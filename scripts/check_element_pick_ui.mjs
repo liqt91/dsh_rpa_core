@@ -539,6 +539,37 @@ await checkAsync('渲染层：名字/重名没过多，不藏层也不跑活体'
   assert(!hasClass(dialogNode(), 'checking'), '名字没过却把编辑层收起来了')
 })
 
+await checkAsync('渲染层：保存带命中提醒仍入库关框，只弹非阻断提示条', async () => {
+  const warn = '改完没命中任何元素，检查一下选择器或页面是否已变化'
+  const { calls } = await startOnce({
+    responses: { 'rpa.commitElement': { ok: true, name: '搜索框', warning: warn } },
+  })
+  nameNode().value = '搜索框'
+  await saveNode().click()
+  await flush()
+  assert(calls.some((c) => c.name === 'rpa.commitElement'), '带提醒却没发入库')
+  assert(dialogNode().hidden === true, '只是提醒却把编辑框卡住不关')
+  assert(calls.some((c) => c.name === 'rpa.listElements'), '保存成功没刷新资产列表')
+  const toast = nodeById('elemToast')
+  assert(toast.hidden === false, '保存后的提醒没弹出来')
+  assert(toast.textContent.includes('没命中'), `提醒文案不对：${toast.textContent}`)
+})
+
+await checkAsync('渲染层：桌面确认入库带提醒（committed）刷新后弹提示条', async () => {
+  const warn = '改完没命中任何元素，检查一下选择器或页面是否已变化'
+  const run = await startOnce({
+    sequences: {
+      'rpa.capturePoll': [{ ok: true, state: 'committed', name: '搜索框', warning: warn }],
+    },
+  })
+  await flush()
+  assert(!run.api.session(), 'committed 后会话没清')
+  assert(run.calls.some((c) => c.name === 'rpa.listElements'), 'committed 没刷新资产列表')
+  const toast = nodeById('elemToast')
+  assert(toast.hidden === false, 'committed 的提醒没弹出来')
+  assert(toast.textContent.includes('没命中'), `提醒文案不对：${toast.textContent}`)
+})
+
 await checkAsync('渲染层：桌面编辑框开着（editing）只轮询，不弹页面框', async () => {
   const run = await startOnce({
     sequences: { 'rpa.capturePoll': [{ ok: true, state: 'editing' }] },

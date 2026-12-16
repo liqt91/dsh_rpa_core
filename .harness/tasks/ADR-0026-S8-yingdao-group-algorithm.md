@@ -135,3 +135,15 @@ Status: `done`
 - 验收：用例 17-19；负向 3 刀（兼容恒真 / 不过滤 / 关锚点归一）精确红 + md5 还原；全量
   `FULL GATE PASSED`；扩展 0.17.8。
 - 已知边界：同标签同 class 的不同区块不可区分；非 `<a>` 空覆盖层不自动对齐；嵌套卡片 h1 一并命中。
+
+## 续篇：组选择器改完命中 0 只提醒不拦保存（2026-12-16）
+
+1. `api.py::_recheck_group_selector`：返回提醒文案（0 命中/通道报错），不拦保存；命中 ≥1
+   仍回写 `verifyCount`。
+2. `commitElement` 成功响应带 `warning`；win32 确认框记 `entry["commitWarning"]`，
+   `capturePoll(committed)` 透传 warning（详情 `_EditSession` 的 `state.warning` 同路）；
+   详情 `_save` 照常入库并把提醒写进 committed 状态。
+3. `main.js`：`showToast` 支持定时收起；Web 确认框保存后与 `pollCapture` committed 各弹
+   6s 非阻断提示条。
+4. 验收：定向 pytest / `check_element_pick_ui.mjs` 全绿；负向注入 6 处精确红并 md5 还原；
+   全量 `FULL GATE PASSED`。

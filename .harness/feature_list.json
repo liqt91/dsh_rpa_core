@@ -876,6 +876,11 @@
       "id": "adr-0027-s10-capture-overlay-label",
       "title": "ADR 0027 §H 网页捕获框左上角标签：显示 DOM 层级（根→当前元素，超长保留首两级+尾段）与当前元素原始 id，标签贴框左上角外侧且保留操作提示，扩展 0.17.9",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s15-group-zero-match-warning",
+      "title": "ADR 0026 §T 组选择器改完命中 0/页面已离开不再拦保存：重测降级为提醒，Web 确认框/原生确认框/详情编辑照常入库并由提示条非阻断显示 warning",
+      "passes": true
     }
   ]
 }
