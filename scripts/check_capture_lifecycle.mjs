@@ -91,10 +91,11 @@ const makeWorld = () => {
     textContent: "hi",
     children: [],
     parentElement: null,
+    rect: { x: 0, y: 0, left: 0, top: 0, width: 10, height: 10 },
     getAttribute: () => null,
     hasAttribute: () => false,
     closest: () => null,
-    getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, width: 10, height: 10 }),
+    getBoundingClientRect: () => hoverTarget.rect,
   };
 
   const document = {
@@ -120,6 +121,7 @@ const makeWorld = () => {
     document,
     html,
     documentEmitter,
+    hoverTarget,
     // 「页面上还剩几个覆盖层节点」：box 与 hint 都挂在 documentElement 下
     overlays: () => html.children.length,
     // 捕获光标样式节点（按下 Ctrl/⌘ 时注入的 <style>）：是否残留、是否叠加看它
@@ -461,6 +463,42 @@ console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
   check("S12 path 末级 fragment 与主 css 同源",
     Array.isArray(path) && path.length > 0
       && path[path.length - 1].fragment === selector.css, true);
+}
+
+// --------------------------------------------- 场景 13：捕获框左上角标签
+// 用户要看着红框知道「现在指到的是哪一层、当前元素 id 是什么」：标签贴框左上角外侧，
+// 两行分别是根→目标的 DOM 层级与当前元素原始 id（无 id 明说）。
+{
+  const world = makeWorld();
+  const target = world.hoverTarget;
+  target.tagName = "A";
+  target.id = "title_1";
+  target.className = "title";
+  target.rect = { x: 400, y: 300, left: 400, top: 300, width: 120, height: 40 };
+  const htmlRoot = { nodeType: 1, tagName: "HTML", id: "", className: "", parentElement: null };
+  const body = { nodeType: 1, tagName: "BODY", id: "", className: "", parentElement: htmlRoot };
+  const wrap = { nodeType: 1, tagName: "DIV", id: "content_left", className: "", parentElement: body };
+  const card = { nodeType: 1, tagName: "DIV", id: "", className: "result", parentElement: wrap };
+  const h3 = { nodeType: 1, tagName: "H3", id: "", className: "t", parentElement: card };
+  target.parentElement = h3;
+  const state = makeChrome();
+  install(world, state);
+  arm(state, true);
+  world.move();
+  const boxNode = world.html.children.find((n) => n.style && /solid/.test(n.style.cssText || ""));
+  const hintNode = world.html.children.find((n) => String(n.textContent || "").includes("DOM:"));
+  check("S13 画框 + 左上角标签", Boolean(boxNode && hintNode), true);
+  check("S13 标签第一行是 DOM 层级（根 → 当前元素）",
+    String(hintNode && hintNode.textContent).split("\n")[0],
+    "DOM: html > body > div#content_left > div.result > h3.t > a#title_1");
+  check("S13 标签第二行是当前元素 id",
+    String(hintNode && hintNode.textContent).split("\n")[1], "ID: title_1");
+  check("S13 标签第三行保留操作提示",
+    String(hintNode && hintNode.textContent).split("\n")[2].includes("捕获"), true);
+  // 框：left=395 top=295（外扩 5）；标签回退尺寸 280×58：
+  // left 对齐框外沿 395，底边贴框顶 295-2，整体在框左上角外侧。
+  check("S13 标签左边与框左外沿对齐", hintNode && hintNode.style.left, "395px");
+  check("S13 标签贴在框顶左上角外侧", hintNode && hintNode.style.top, "235px");
 }
 
 process.exit(failed ? 1 : 0);

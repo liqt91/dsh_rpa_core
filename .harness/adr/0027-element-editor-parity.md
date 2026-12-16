@@ -257,3 +257,19 @@ md5 逐字节还原；H2/H3 等待链路不变，无需重注入。
 `test_edit_dialog_capture_flow`（详情 F4 可用/F2 仍跳过）、`check_element_pick_ui.mjs`
 （详情 Web 框 F4 带名字与 replace 起捕获；桌面详情 recapture 态走 recaptureElement）。
 负向注入逐项精确红后 md5 还原，全量 `FULL GATE PASSED`。
+
+## 13. §H 网页捕获框左上角显示层级与 id（2026-12-16）
+
+维护者：「网页元素捕获的时候，框左上角显示 dom 层级信息和当前元素的 id 信息」。
+
+1. `extension/content.js` 纯函数区新增 `capturePathLabel` / `captureIdLabel` /
+   `captureOverlayLabel`：层级按 `tag#原始id`（无 id 用 `tag.首个class`）从根拼到当前
+   元素，超过 6 层保留首两级 + `…` + 尾 4 级（当前元素永远在末尾可见）；id 行展示
+   页面原始 id（不做定位用的稳定性过滤），无 id 显示 `（无）`。标签两行
+   `DOM: …` / `ID: …`，操作/诊断提示保留在第三行（`setHint` 只改提示行不丢元素信息）。
+2. `show(el)`：标签改为贴框**左上角外侧**——左边与框外沿对齐、底边压框顶，顶不下时
+   翻到元素下方；`white-space:pre` 保留多行并限制最大宽度。`hideOverlay` 清空标签信息。
+3. 扩展三方版本升 `0.17.9`。
+4. 门禁：`check_capture_helpers.mjs` 增加层级/原始 id/无 id/长链截断断言；
+   `check_capture_lifecycle.mjs` 新增 S13（DOM 层级行、ID 行、操作提示行、标签相对
+   框左上角定位）。负向注入 4 处精确红并 md5 逐字节还原；全量 `FULL GATE PASSED`。

@@ -132,3 +132,16 @@ Status: `done`
    原资产名）；`dialogEditSnapshot` 在 detail 模式也交名字。
 4. 验收：`test_capture_carry` + `test_edit_dialog_capture_flow` + `check_element_pick_ui.mjs`
    全绿；负向注入精确红并 md5 还原；全量 `FULL GATE PASSED`。
+
+## 12. 续篇 S10（2026-12-16，网页捕获框左上角显示层级与 id）
+
+维护者：「网页元素捕获的时候，框左上角显示dom层级信息和当前元素的id信息」。
+
+1. `extension/content.js`：纯函数 `capturePathLabel` / `captureIdLabel` /
+   `captureOverlayLabel` 生成 `DOM: 根 > … > 当前元素` 与 `ID: 原始 id|（无）`；
+   `show()` 把标签锚在框左上角外侧（左沿对齐框外沿、底边贴框顶，顶不下翻下方），
+   操作提示保留为第三行；`hideOverlay` 清空标签；`white-space:pre` + 最大宽度。
+2. `extension/background.js` / `manifest.json`：版本同步 `0.17.9`。
+3. 验收：`check_capture_helpers.mjs`（层级/原始 id/无 id/长链截断）与
+   `check_capture_lifecycle.mjs` S13（两行信息 + 提示 + 左上角定位）全绿；
+   负向注入 4 处精确红并 md5 还原；全量 `FULL GATE PASSED`。

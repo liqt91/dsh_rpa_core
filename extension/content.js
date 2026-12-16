@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.8";
+  const EXT_BUILD = "0.17.9";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -1398,24 +1398,63 @@
       },
     };
   };
+  // 捕获框左上角标签：DOM 层级（根 → 当前元素）+ 当前元素 id。
+  // 层级只显示尾部若干层（前两级 + 省略号 + 尾段），当前元素永远在末尾被看到；
+  // 这里展示的是页面**原始** id/class（不做稳定性过滤），用户看到的就是 DOM 上的属性。
+  const CAPTURE_LABEL_DEPTH = 6;
+  const capturePathSegment = (node) => {
+    const tag = String(node.tagName || "").toLowerCase();
+    const id = node.id || "";
+    if (id) return tag + "#" + id;
+    const firstClass = classListOf(node)[0];
+    return firstClass ? tag + "." + firstClass : tag;
+  };
+  const capturePathLabel = (el) => {
+    const segments = [];
+    let node = el;
+    while (node && node.nodeType === 1 && segments.length < MAX_TREE_DEPTH) {
+      segments.unshift(capturePathSegment(node));
+      node = node.parentElement;
+    }
+    if (segments.length > CAPTURE_LABEL_DEPTH) {
+      return segments.slice(0, 2).join(" > ")
+        + " > … > " + segments.slice(-(CAPTURE_LABEL_DEPTH - 2)).join(" > ");
+    }
+    return segments.join(" > ");
+  };
+  const captureIdLabel = (el) => {
+    const id = el && el.id ? String(el.id).trim() : "";
+    return id || "（无）";
+  };
+  const captureOverlayLabel = (el) => `DOM: ${capturePathLabel(el)}\nID: ${captureIdLabel(el)}`;
+
   // ---- 纯函数区结束 ----
+
+  // 悬停元素的 DOM 层级 / id 标签：与操作提示（setHint）分开维护，show() 换元素时只刷新它，
+  // 失败/诊断提示仍可由 setHint 覆盖操作提示行且不丢当前元素信息。
+  let hintInfo = "";
+  const renderHint = () => {
+    if (!hint) return;
+    hint.textContent = hintInfo ? `${hintInfo}\n${hintText}` : hintText;
+  };
 
   const ensureHint = () => {
     if (!hint) {
       hint = document.createElement("div");
       hint.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
         + "font:12px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
-        + "color:#fff;background:#ff3b30;padding:2px 6px;border-radius:3px;white-space:nowrap;"
+        + "color:#fff;background:#ff3b30;padding:2px 6px;border-radius:3px;"
+        + "white-space:pre;max-width:min(720px,calc(100vw - 16px));overflow:hidden;"
         + "box-shadow:0 1px 4px rgba(0,0,0,.35)";
       document.documentElement.appendChild(hint);
     }
-    hint.textContent = hintText;
+    renderHint();
     return hint;
   };
 
   // 提示条文案由 setHint 维护：捕获态下发生"不生效的单击"时，把系统实际派发的事件回显出来，
   // 用户不必对着"点了没反应"猜系统改写了什么（这正是 Mac 上 Ctrl+Click 的坑）。
-  const setHint = (text) => { hintText = text; if (hint) hint.textContent = text; };
+  const setHint = (text) => { hintText = text; renderHint(); };
 
   const show = (el) => {
     if (!box) {
@@ -1431,11 +1470,16 @@
     box.style.top = frame.top + "px";
     box.style.width = frame.width + "px";
     box.style.height = frame.height + "px";
-    // 提示条留在元素**外侧**（上方 24px，顶不下时翻到下方）：指针在元素内时它天然
-    // 压不到指针，因此不参与「躲鼠标」的外扩（只跟随元素，不跟随鼠标）。
+    // 标签贴在框的**左上角外侧**（左边与框外沿对齐，底边压着框顶；顶不下时翻到元素下方）：
+    // 指针在元素内时它天然压不到指针，因此不参与「躲鼠标」的外扩（只跟随元素，不跟随鼠标）。
+    hintInfo = captureOverlayLabel(el);
     const tip = ensureHint();
-    tip.style.left = Math.max(0, Math.min(r.left, window.innerWidth - 260)) + "px";
-    tip.style.top = (r.top >= 26 ? r.top - 24 : r.top + r.height + 4) + "px";
+    const tipWidth = tip.offsetWidth || 280;
+    const tipHeight = tip.offsetHeight || 58;
+    tip.style.left = Math.max(0, Math.min(frame.left, window.innerWidth - tipWidth)) + "px";
+    tip.style.top = (frame.top >= tipHeight + 2
+      ? frame.top - tipHeight - 2
+      : r.top + r.height + 4) + "px";
   };
 
   /** 只收红框、保留提示条：失败路径用（用户要看得到原因，但红框不能赖着不走）。 */
@@ -1443,6 +1487,7 @@
 
   const hideOverlay = () => {
     hideBox();
+    hintInfo = "";
     if (hint) { hint.remove(); hint = null; }
   };
 

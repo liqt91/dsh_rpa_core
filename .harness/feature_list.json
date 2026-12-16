@@ -871,6 +871,11 @@
       "id": "adr-0027-s9-detail-edit-recapture",
       "title": "ADR 0027 §G 详情编辑也能重新捕获：桌面详情框/Web 详情框 F4 重捕，编辑快照带入新捕获，按原资产替换（同名覆盖/改名搬迁联动引用）",
       "passes": true
+    },
+    {
+      "id": "adr-0027-s10-capture-overlay-label",
+      "title": "ADR 0027 §H 网页捕获框左上角标签：显示 DOM 层级（根→当前元素，超长保留首两级+尾段）与当前元素原始 id，标签贴框左上角外侧且保留操作提示，扩展 0.17.9",
+      "passes": true
     }
   ]
 }

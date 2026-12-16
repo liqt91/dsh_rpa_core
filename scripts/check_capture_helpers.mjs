@@ -179,12 +179,14 @@ const {
   isStableValue, stableIdOf, stableClassesOf, extractAttributes, attributeOrderFor,
   textXpathFor, linkFragmentFor, greedyCssFor, pruneCssFor, countFor, shadowCssFor,
   defaultAttrVariantsFor, indexOfTypeFor, optimizedCandidatesFor,
+  capturePathLabel, captureIdLabel, captureOverlayLabel,
 } = new Function("document", "CSS", `${slice}
 return { roleOf, accessibleName, cssSelectorFor, pathFor, candidatesFor, labelTextOf,
   containerTextOf, isCaptureModifier, isSecondaryClick, cursorKeyOf, cursorStyleText,
   isStableValue, stableIdOf, stableClassesOf, extractAttributes, attributeOrderFor,
   textXpathFor, linkFragmentFor, greedyCssFor, pruneCssFor, countFor, shadowCssFor,
-  defaultAttrVariantsFor, indexOfTypeFor, optimizedCandidatesFor };`)(
+  defaultAttrVariantsFor, indexOfTypeFor, optimizedCandidatesFor,
+  capturePathLabel, captureIdLabel, captureOverlayLabel };`)(
   document, CSS,
 );
 
@@ -456,6 +458,43 @@ check("index-of-type 以 attribute 候选身份进优化器且实测命中数",
       && c.matchedCount === 1), true);
 check("svg 属性特化顺序并入 tagOrderMap",
   attributeOrderFor(makeEl({ tag: "svg" }))[0], "viewBox");
+
+// 捕获框左上角标签：DOM 层级（根 → 当前元素）+ 当前元素 id
+{
+  const html = makeEl({ tag: "HTML" });
+  const body = makeEl({ tag: "BODY" });
+  const wrap = makeEl({ tag: "DIV", id: "content_left" });
+  const card = makeEl({ tag: "DIV", classes: ["result", "c-container"] });
+  const title = makeEl({ tag: "H3", classes: ["t"] });
+  const link = makeEl({ tag: "A", id: "title_1" });
+  parentOf(html, [body]); parentOf(body, [wrap]);
+  parentOf(wrap, [card]); parentOf(card, [title]); parentOf(title, [link]);
+  check("层级标签：根 → 当前元素，含 id/首个 class",
+    capturePathLabel(link), "html > body > div#content_left > div.result > h3.t > a#title_1");
+  check("id 标签：取当前元素原始 id",
+    captureIdLabel(link), "title_1");
+  check("id 标签：当前元素无 id 时明确显示（无）",
+    captureIdLabel(title), "（无）");
+  check("左上角标签两行：DOM 层级 + 当前元素 ID",
+    captureOverlayLabel(title),
+    "DOM: html > body > div#content_left > div.result > h3.t\nID: （无）");
+  // 不稳定 id 在展示层照常显示（只有定位锚点才过滤），用户看到的必须与 DOM 一致
+  const runtimeNode = makeEl({ tag: "SPAN", id: "el-1729" });
+  check("层级与 ID 标签展示原始 id（不过滤运行期 id）",
+    captureOverlayLabel(runtimeNode), "DOM: span#el-1729\nID: el-1729");
+  // 长链：保留根两级 + 省略号 + 尾部（当前元素始终可见）
+  const deep = [];
+  let last = null;
+  for (let i = 0; i < 8; i += 1) {
+    const node = makeEl({ tag: "DIV", classes: ["lv" + i] });
+    if (last) parentOf(last, [node]);
+    deep.push(node);
+    last = node;
+  }
+  check("层级标签过长时保留首两级 + 省略号 + 尾部，当前元素在末尾",
+    capturePathLabel(last),
+    "div.lv0 > div.lv1 > … > div.lv4 > div.lv5 > div.lv6 > div.lv7");
+}
 
 // 捕获手势（回归：macOS 的 Ctrl+Click 只派发 contextmenu，不派发 ctrlKey 的 click）
 check("Ctrl+左键（Windows/Linux）算捕获手势",
