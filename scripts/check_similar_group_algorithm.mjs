@@ -580,5 +580,58 @@ for (const [label, value] of volatileCases) {
   check("11g 稳定字母值（带连字符）仍进组", /data-kind="search-result"/.test(result.css), true);
 }
 
+// ---------------------------------------------------------------- 用例 12：跨模板标题（a vs span）
+// 同一搜索结果页混排不同卡片模板：模板 A 的标题是 h3.c-title > a（点中 <a>），
+// 模板 B 的标题是 h3.cosc-title > a > span > span（点中文本 <span>）。两者标签/深度
+// 都不同，但都落在各自结果标题的 h3 内 ⇒ 归一打标题层，由真实查询命中全部结果标题，
+// 不能退回成宽泛的 #content_left a / span（会把正文链接/摘要也收进组）。
+{
+  const directTitle = makeEl("h3", {
+    className: "c-title",
+    children: [makeEl("a", { className: "title-link", text: "模板 A 标题" })],
+  });
+  const richTitle = makeEl("h3", {
+    className: "cosc-title",
+    children: [makeEl("a", {
+      className: "cosc-title-a",
+      children: [makeEl("span", {
+        className: "cosc-title-slot",
+        children: [makeEl("span", { className: "cos-line-clamp-1", text: "模板 B 标题" })],
+      })],
+    })],
+  });
+  const cardA = makeEl("div", {
+    className: "result",
+    children: [makeEl("div", {
+      className: "bk_polysemy",
+      children: [directTitle, makeEl("span", { className: "summary", text: "摘要 A" })],
+    })],
+  });
+  const cardB = makeEl("div", {
+    className: "result",
+    children: [makeEl("div", {
+      className: "cosc-card",
+      children: [makeEl("div", {
+        className: "title-wrapper",
+        children: [makeEl("div", { className: "title-box", children: [richTitle] })],
+      }), makeEl("span", { className: "summary", text: "摘要 B" })],
+    })],
+  });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", {
+        id: "content_left",
+        children: [cardA, cardB],
+      })],
+    })],
+  }));
+  const sampleA = directTitle.children[0];
+  const sampleB = richTitle.children[0].children[0].children[0];
+  const result = helpers.groupBuildSimilar(sampleA, sampleB);
+  check("12 跨模板标题（a vs span）归一到标题层后成组", result.ok, true);
+  check("12 组选择器落在 h3 标题层", result.css, "#content_left h3");
+  check("12 命中 2 个标题（不收摘要里的 span/a）", result.matchedCount, 2);
+}
+
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

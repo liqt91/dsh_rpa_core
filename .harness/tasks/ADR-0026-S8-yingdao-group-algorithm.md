@@ -98,3 +98,14 @@ Status: `done`
 - 验收：`test_editor_element_loop` +4 条、`check_param_form_ui` +1 条；负向 3 刀
   （改回 action-only / 引用态仍拒空 selector / 详情不返 node）精确红并 md5 还原；
   全量 `FULL GATE PASSED`。
+
+## 跨模板标题层归一（2026-12-16）
+
+- 现场：百度结果页取标题，百科/普通卡片（点中 `h3.c-title > a`）与阿拉丁卡片（点中
+  `h3... > a > span > span.cos-line-clamp-1`）混合时第二样本报 not-similar。
+- 根因：`groupFixSamples` 仅 `<a>→parent`，归一后 `h3` vs `span` 仍不同标签 → 拒绝。
+- 修法：标签不同时先找两样本各自的最近 `h1-h6` 标题祖先，同名且非同一标题 ⇒ 以标题元素
+  为样本继续真实查询；无同名标题祖先保持原行为（仍拒）。
+- 验收：`check_similar_group_algorithm.mjs` 用例 12（跨模板 a vs span → `#content_left h3`，
+  命中 2、不收摘要 span）；负向删归一判据 3 条精确红 + md5 还原；全量 `FULL GATE PASSED`；
+  扩展版本 0.17.6（content/background/manifest 三方同步）。

@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.5";
+  const EXT_BUILD = "0.17.6";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -1012,11 +1012,32 @@
     });
   };
 
+  // 标题层归一：同一页的结果卡片常由不同模板渲染（普通结果 / 百科多义项 / 阿拉丁卡片），
+  // 用户点在“标题”上时落点可能是 h3 里的 <a>，也可能是标题文本 <span>（甚至 <em>）。
+  // 两样本同属标题容器（h1-h6）时归一到最近的标题祖先，再由后续真实查询验证覆盖与收缩；
+  // 不靠文字/模板类名硬匹配，也不会把 a / span 这类宽泛标签直接当成组选择器。
+  const groupHeadingOf = (el) => {
+    let node = el;
+    while (node && node.nodeType === 1) {
+      if (/^H[1-6]$/.test(node.tagName)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  };
+
   // 样本校验与 <a> 父节点修正（影刀 validateSimilarElementAndFix）：
-  // 标签不同时把其中的 <a> 换成 parentElement，去重后数量不变且标签一致才继续。
+  // 标签不同时先试标题层归一（两样本各在不同 h1-h6 内且标签相同），否则沿用
+  // 「把 <a> 换成父节点」；去重后数量不变且标签一致才继续。
   const groupFixSamples = (elA, elB) => {
     if (!elA || !elB || elA.nodeType !== 1 || elB.nodeType !== 1) return null;
     if (elA === elB) return null;
+    if (elA.tagName !== elB.tagName) {
+      const headA = groupHeadingOf(elA);
+      const headB = groupHeadingOf(elB);
+      if (headA && headB && headA !== headB && headA.tagName === headB.tagName) {
+        return [headA, headB];
+      }
+    }
     let samples = [elA, elB];
     if (samples[0].tagName !== samples[1].tagName) {
       const fixed = samples.map((el) => (el.tagName === "A" ? el.parentElement : el));

@@ -851,6 +851,11 @@
       "id": "adr-0026-s11-struct-save-element-ref",
       "title": "ADR 0026 §P 修复：循环相似元素选元素引用无法保存——结构卡保存放行并提交 elementRefs，结构详情回传 node，失败显示错误",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s12-cross-template-title-heading",
+      "title": "ADR 0026 跨模板标题成组：样本标签不同时先归一到同名 h1-h6 标题层再成组，扩展 0.17.6",
+      "passes": true
     }
   ]
 }

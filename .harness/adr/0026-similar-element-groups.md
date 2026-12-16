@@ -338,3 +338,36 @@ ElementValue = {
 旧字面+引用收口、解除引用回字面）；`check_param_form_ui.mjs` 增 1 条真跑「选元素→保存→
 提交 element_refs→失败显示错误」。负向 3 刀（放宽回 action-only / 引用态仍拒空 selector /
 详情去 node）均精确红并 md5 逐字节还原。全量 `FULL GATE PASSED`。
+
+## Q. 跨模板标题成组失败：样本标题层归一（2026-12-16）
+
+真机反馈：百度搜索结果页「相似元素捕获标题」，一张普通/百科卡片与一张阿拉丁卡片（集微网）
+都显示成结果卡片，第二样本点击后报「结构差异太大」——即扩展返回 `reason: "not-similar"`，
+能力层文案「这两个元素不像同一类（标签或结构差太多）」。
+
+**取证**（`%TEMP%\rpa-capture-trace.log`，14:16~14:17 两条 `group.extension_failed`）：
+
+- 首样本 CSS：`#content_left > div.c-container.new-pmd.result-op.xpath-log:nth-of-type(13) > div > div.bk_polysemy_1Ef6j > h3.c-title > a`
+  ⇒ 点在百度百科类卡片的标题链接 `<a>` 上；
+- 第二样本在阿拉丁卡片，标题结构是 `h3.click-area-exp-title > a.cosc-title-a > span.cosc-title-slot > span.cos-line-clamp-1`
+  （此前 trace 记录过同卡点击落点 `span.cos-line-clamp-1`），点在文本 `<span>` 上。
+
+**根因**：`groupBuildSimilar` 的样本校验 `groupFixSamples` 只在标签不同时把 `<a>` 换为
+`parentElement`：首样本 `<a> → h3.c-title`，第二样本 `<span>` 保持 `<span>` ⇒ 仍不同标签 →
+返回 `null` → `not-similar`。这是不同结果模板（百科 / 阿拉丁）标题 DOM 层级与落点标签不一致，
+而用户视觉上都只是「标题」。原算法沿用影刀「同 tag」口径，未覆盖跨模板标题。
+
+**修法（通用，不针对百度）**：`groupFixSamples` 在标签不同时先尝试标题层归一——
+两样本各自向上找最近的 `h1-h6`（`groupHeadingOf`），若都存在、不是同一个标题且标签同名，
+就以两个标题元素作为样本继续后续真实查询（收缩/删冗余/回查校验均不变）。否则仍走原
+`<a> → parent` 与原来的拒绝逻辑（不同结构且无同名标题祖先仍 `not-similar`）。
+效果：本例两样本归一到两个 `h3`，跨模板深度不同由后代模式起手，生成 `#content_left h3` 覆盖两个标题，
+不会退化成宽泛的 `#content_left a` / `span`（不把正文链接、摘要收进组）。扩展三方同步 0.17.6。
+
+**验证**：
+
+- `scripts/check_similar_group_algorithm.mjs` 新增用例 12：两种卡片模板（`h3 > a` vs
+  `h3 > a > span > span`）、摘要里混 `span`；断言成组成功、`css === "#content_left h3"`、命中 2。
+- 负向注入：删掉标题层归一段落 ⇒ 用例 12 三条精确红（`ok:false`），md5 逐字节还原。
+- 既有用例 3/4/5 不受影响（`<a>` 父修正、无标题祖先的 `a` vs `span` 仍拒、深度不同同 tag 仍成组）。
+- 全量 `FULL GATE PASSED`。
