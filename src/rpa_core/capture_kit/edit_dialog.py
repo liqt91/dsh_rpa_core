@@ -717,7 +717,8 @@ class ElementEditDialog:
 
         四种形态（层级/桌面/简式/相似组）共用这一条：影刀捕获元素与捕获相似元素
         是同一个 ``SelectorEditorView``，按钮集合与快捷键不跟着形态漂移。回调为空
-        的按钮不创建（详情编辑没有重捕/继续捕获），组态保留「捕获相似元素」但禁用。
+        的按钮不创建（详情编辑没有「保存并继续 / 捕获相似元素」，但保留重捕）；
+        组态保留「捕获相似元素」但禁用。
         """
         import win32con
         import win32gui
@@ -1793,7 +1794,8 @@ class ElementEditDialog:
 
         校验进行中（SpySession 忙碌）一律忽略：不能借用热键把正在跑的那轮顶掉。
         窗口最小化时也忽略（报告 §7）：用户切走后残留按键不该触发弹窗动作。
-        详情编辑（isEdit）没有 ``on_save_continue`` → F2 分支天然跳过（报告同口径）。
+        详情编辑（isEdit）没有 ``on_save_continue`` → F2 分支天然跳过（报告同口径）；
+        F4 重捕在详情编辑同样可用（回调由详情会话提供，见 ``api.edit_element``）。
         """
         if self._checking:
             return

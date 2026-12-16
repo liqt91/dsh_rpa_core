@@ -5277,8 +5277,14 @@ def _hold_captured(entry: dict[str, Any], descriptor: dict[str, Any]) -> dict[st
     entry["shot"] = _capture_element_shot(descriptor)
     carry = entry.get("carry") if isinstance(entry.get("carry"), dict) else {}
     entry["preview"] = {
-        # 重捕/转相似交回的编辑名优先（影刀 EditedSelector 同口径）
-        "name": entry.get("name") or carry.get("name") or entry.get("suggestName"),
+        # 重捕/转相似交回的编辑名优先（影刀 EditedSelector 同口径）；详情重捕若名字
+        # 被清空，退回原资产名，不能变成无名或另起新资产。
+        "name": (
+            carry.get("name")
+            or entry.get("name")
+            or entry.get("replace")
+            or entry.get("suggestName")
+        ),
         "kind": doc["kind"],
         "selector": _selector_text(doc),
         "matches": doc.get("verifyCount"),
@@ -5416,6 +5422,7 @@ def start_capture(
     image: bool = False,
     group_from: str | None = None,
     carry: dict[str, Any] | None = None,
+    replace: str | None = None,
 ) -> dict[str, Any]:
     """点一下就抓：**不预填名字、不选网页/桌面、不写选择器**。
 
@@ -5466,12 +5473,16 @@ def start_capture(
             "fix": fix,
             "ms": round((time.perf_counter() - started) * 1000, 1),
         }
+    # 详情编辑框点「重新捕获」：记下被替换的原资产名，提交时允许同名覆盖（改名则
+    # 把旧文件挪走并联动 elementRefs），而不是当成一条新建撞名。
+    replace_name = (replace or "").strip() or None
     entry: dict[str, Any] = {
         "id": capture_id,
         "path": path,
         "name": (name or "").strip() or None,
         # 只有「按已有名字重抓」才允许覆盖同名资产；新抓的撞名一律要求改名。
-        "overwrite": bool((name or "").strip()),
+        "overwrite": bool((name or "").strip()) or bool(replace_name),
+        "replace": replace_name,
         "nodeId": (plan["item"] or {}).get("nodeId"),
         "decision": decision,
         "controller": None,
@@ -5484,7 +5495,7 @@ def start_capture(
         # 对应影刀 SpyContext.EditedSelector「编辑后重捕不丢编辑状态」。
         "carry": dict(carry) if isinstance(carry, dict) else None,
     }
-    entry["suggestName"] = entry["name"] or _suggest_name(path)
+    entry["suggestName"] = entry["name"] or replace_name or _suggest_name(path)
     key = _capture_key(path, capture_id)
     _CAPTURES[key] = entry
     try:
@@ -5708,32 +5719,56 @@ def _do_commit(entry: dict[str, Any], name: str) -> dict[str, Any]:
     if not _valid_element_name(name):
         return _element_error("BAD_NAME", "名字不能为空，也不能含 / \\ : * ? \" < > | . 这些字符")
     path = entry["path"]
-    target = _elements_dir(path) / f"{name}.json"
-    overwrite = bool(entry.get("overwrite")) and name == (entry.get("name") or "")
+    ed = _elements_dir(path)
+    target = ed / f"{name}.json"
+    replace = str(entry.get("replace") or "")
+    overwrite = (
+        (bool(entry.get("overwrite")) and name == (entry.get("name") or ""))
+        or (bool(replace) and name == replace)
+    )
     if target.exists() and not overwrite:
         return _element_error("NAME_TAKEN", f"已经有一个叫「{name}」的元素了，换个名字")
+    # 详情重捕替换已有资产：沿用旧资产的分组归属（重捕改的是定位，不是元素库位置）。
+    old_doc: dict[str, Any] = {}
+    old_path = ed / f"{replace}.json" if replace else None
+    if old_path is not None and old_path.is_file():
+        try:
+            loaded = json.loads(old_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                old_doc = loaded
+        except (OSError, ValueError):
+            old_doc = {}
     doc = dict(entry["captured"] or {})
     doc["name"] = name
+    if old_doc.get("group") and not doc.get("group"):
+        doc["group"] = old_doc["group"]
     _fill_library_fields(doc)
     # 缩略图在捕获那一刻已经拍好（``entry["shot"]``），到入库才落盘：用户点取消
     # 不该在盘上留孤儿 png。编辑/改名这条路没有新图 ⇒ 保留资产里原有的那张。
-    shot_path = store_element_shot(entry.get("shot"), _elements_dir(path))
+    shot_path = store_element_shot(entry.get("shot"), ed)
     if shot_path is not None:
         doc["screenshot"] = shot_path
     _write_element_doc(target, doc)
     renamed: list[str] = []
-    ref = entry.get("name") or ""
-    if ref and ref != name:
+    # 名字变了：流程引用跟着改名。详情重捕还可能带着原资产名（replace）改名替换。
+    sources = [entry.get("name") or "", replace]
+    for old in dict.fromkeys(item for item in sources if item and item != name):
         try:
-            renamed = _rewrite_refs(path, ref, name)
+            renamed.extend(_rewrite_refs(path, old, name))
         except OSError:
-            renamed = []
+            pass
+    if old_path is not None and replace != name and old_path.is_file():
+        # 改名替换：新文件已写好、引用已联动，旧资产文件才能删，避免悬空。
+        try:
+            old_path.unlink()
+        except OSError:
+            pass
     return {
         "ok": True,
         "name": name,
         "file": str(target),
         "boundNodeId": entry.get("nodeId"),
-        "renamedRefs": renamed,
+        "renamedRefs": sorted(set(renamed)),
     }
 
 
@@ -5882,7 +5917,10 @@ def element_validate(
         error = validate_selector(descriptor, selector)
         if error:
             return _element_error("BAD_SELECTOR", error)
-    overwrite = bool((entry or {}).get("overwrite")) and name == (entry or {}).get("name")
+    replace = str((entry or {}).get("replace") or "")
+    overwrite = (
+        bool((entry or {}).get("overwrite")) and name == ((entry or {}).get("name") or "")
+    ) or (bool(replace) and name == replace)
     if (not overwrite) and (_elements_dir(path) / f"{name}.json").exists():
         return _element_error("NAME_TAKEN", f"已经有一个叫「{name}」的元素了，换个名字")
     return {"ok": True, "valid": True}
@@ -6080,9 +6118,15 @@ def recapture_element(
     name: str | None = None,
     carry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """编辑框里点「重新捕获(F4)」：收掉当前会话再起一次，编辑快照随 carry 保留。"""
+    """编辑框里点「重新捕获(F4)」：收掉当前会话再起一次，编辑快照随 carry 保留。
+
+    详情编辑会话的重捕要带上 ``replace``（被编辑的原资产名）：新捕获提交时替换它，
+    而不是把同名文件当成新建撞名。
+    """
+    entry = _CAPTURES.get(_capture_key(path, capture_id)) or {}
+    replace = entry.get("name") if entry.get("kind") == "edit" else None
     cancel_capture(path, capture_id)
-    return start_capture(path, name=name, carry=carry)
+    return start_capture(path, name=name, carry=carry, replace=replace)
 
 
 def _do_rename(path: str, name: str, new_name: str | None) -> dict[str, Any]:
@@ -6170,6 +6214,13 @@ class _EditSession:
     def cancel(self) -> None:  # cancel_capture 的兼容面（详情会话没有腿可撤）
         pass
 
+    def handoff_recapture(self, snapshot: dict[str, Any] | None = None) -> None:
+        """详情框点「重新捕获(F4)」：把编辑快照交回轮询面，由宿主起新捕获。"""
+        state: dict[str, Any] = {"state": "recapture"}
+        if isinstance(snapshot, dict):
+            state["edited"] = snapshot
+        self.finish(state)
+
 
 @api_method("rpa.editElement")
 def edit_element(path: str, name: str) -> dict[str, Any]:
@@ -6240,12 +6291,30 @@ def edit_element(path: str, name: str) -> dict[str, Any]:
         doc, name=name, matches=int(doc.get("verifyCount") or 0)
     )
     is_group = doc.get("elementKind") == "group"
+    def _on_recapture() -> None:
+        # 与 CaptureController._handoff_recapture 同口径：先拍编辑快照，再 dismiss
+        # 摘掉 on_close（否则关窗会被当成用户取消），最后把 recapture 状态交给轮询。
+        snapshot: dict[str, Any] | None = None
+        getter = getattr(dialog, "edited_snapshot", None)
+        if callable(getter):
+            try:
+                got = getter()
+                snapshot = got if isinstance(got, dict) else None
+            except Exception:  # noqa: BLE001 - 快照失败不能卡住重捕
+                snapshot = None
+        try:
+            dialog.dismiss()
+        except Exception:  # noqa: BLE001 - 框已关也照样交回状态
+            pass
+        session.handoff_recapture(snapshot)
+
     show_args: dict[str, Any] = {
         "title": f"元素详情 · {name}",
         "name": name,
         "info": model["info"],
         "on_save": _save,
         "on_close": lambda saved: saved or session.finish({"state": "discarded"}),
+        "on_recapture": _on_recapture,
     }
     if model.get("levels"):
         show_args["levels"] = model["levels"]

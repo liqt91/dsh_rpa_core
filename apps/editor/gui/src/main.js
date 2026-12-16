@@ -3651,7 +3651,7 @@ function bindElementTools() {
 
 /* ---- 捕获：一个按钮 → 浮窗负责全部提示 → 抓完弹编辑框 -------------------- */
 
-async function startCapture(name, image = false, groupFrom = null, carry = null) {
+async function startCapture(name, image = false, groupFrom = null, carry = null, replace = null) {
   if (!currentPath) return
   let res
   try {
@@ -3661,6 +3661,7 @@ async function startCapture(name, image = false, groupFrom = null, carry = null)
       image,
       group_from: groupFrom || null,
       carry: carry || null,
+      replace: replace || null,
     })
   } catch (error) {
     // 起捕获失败的原因已经写在桌面浮窗里（后端 _show_blocked），这里不再显示提示。
@@ -4180,6 +4181,11 @@ function elemEditorState() {
 
 /** 当前编辑框快照（名字 / 定位 / 勾选）：重捕与转相似交回捕获上下文，不丢已编辑内容。 */
 function dialogEditSnapshot() {
+  // 详情编辑框（元素属性）也能重捕：只带当前名字（定位由这次重捕重新抓），
+  // 提交时按 replace 替换原资产，不能因为模式是 detail 就交空快照丢名字。
+  if (dialogMode === 'detail') {
+    return { name: String(el.dialogName?.value || '').trim(), selector: '', editState: null }
+  }
   if (dialogMode !== 'capture') return null
   return {
     name: String(el.dialogName?.value || '').trim(),
@@ -4584,6 +4590,9 @@ async function openAssetDetail(name) {
     save: (newName, _selector, editState) => ppx.call('rpa.saveElement', {
       path: currentPath, name, new_name: newName, edit_state: editState,
     }),
+    // 详情里也能重新捕获：新抓的定位直接替换当前资产（replace=当前资产名），
+    // 编辑框里刚改的名字随快照带到捕获确认框。
+    recapture: (carry) => startCapture(null, false, null, carry, name),
   })
 }
 
@@ -5487,7 +5496,8 @@ document.addEventListener('keydown', (event) => {
 })
 
 /* 影刀元素编辑器快捷键（报告 §7）：F2 保存并继续 / F4 重新捕获 / F6 捕获相似元素 /
- * F7 校验。详情编辑没有「保存并继续/重捕/成组」，对应按钮是禁用态，这里跟着忽略。 */
+ * F7 校验。详情编辑保留 F4 重捕；没有「保存并继续 / 捕获相似元素」，对应按钮是
+ * 禁用态，这里跟着忽略。 */
 document.addEventListener('keydown', (event) => {
   if (!dialogMode) return
   if (event.key === 'F2') {

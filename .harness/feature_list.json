@@ -866,6 +866,11 @@
       "id": "adr-0026-s14-overlap-region-compat",
       "title": "ADR 0026 重叠误判补查：区域兼容判据拒绝同/跨卡片不同区块误配，多候选按类名收窄，覆盖锚点归一到标题层，扩展 0.17.8",
       "passes": true
+    },
+    {
+      "id": "adr-0027-s9-detail-edit-recapture",
+      "title": "ADR 0027 §G 详情编辑也能重新捕获：桌面详情框/Web 详情框 F4 重捕，编辑快照带入新捕获，按原资产替换（同名覆盖/改名搬迁联动引用）",
+      "passes": true
     }
   ]
 }

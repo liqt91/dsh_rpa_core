@@ -626,6 +626,54 @@ await checkAsync('渲染层：详情打开同一个编辑框，改名走 saveEle
   assert(saved && saved.args.name === 'searchBox' && saved.args.new_name === '登录框', `${saved?.args}`)
 })
 
+await checkAsync('渲染层：详情桌面框点重新捕获，按 recapture 状态起替换捕获', async () => {
+  const run = makeContext({
+    responses: { 'rpa.editElement': { ok: true, state: 'editing', editId: 'e9' } },
+    sequences: {
+      'rpa.capturePoll': [
+        { ok: true, state: 'editing' },
+        { ok: true, state: 'recapture', edited: { name: '登录框', selector: '', editState: null } },
+      ],
+    },
+  })
+  run.api.setState(ONE_MISSING, [{ name: 'searchBox', kind: 'browser', selector: '#q' }])
+  await run.api.openAssetDetail('searchBox')
+  await flush()
+  const first = run.timers.find((t) => t.ms === 800)
+  assert(first, '详情编辑没排轮询')
+  await first.fn()
+  await flush()
+  const next = run.timers.find((t) => t.ms === 1000)
+  assert(next, 'editing 态没继续轮询')
+  await next.fn()
+  await flush()
+  const recapture = run.calls.find((c) => c.name === 'rpa.recaptureElement')
+  assert(recapture, '详情框 recapture 态没调 recaptureElement')
+  assert(recapture.args.capture_id === 'e9', `详情重捕丢了会话：${JSON.stringify(recapture.args)}`)
+  assert(recapture.args.carry && recapture.args.carry.name === '登录框',
+    `详情重捕没带编辑快照：${JSON.stringify(recapture.args)}`)
+  assert(run.api.session() && run.api.session().id === 'c-next', '重捕会话没切到新 captureId')
+})
+
+await checkAsync('快捷键 F4：详情编辑框也能重新捕获，带名字与 replace 替换原资产', async () => {
+  const run = makeContext()
+  run.api.setState(ONE_MISSING, [{ name: 'searchBox', kind: 'browser', selector: '#q' }])
+  const row = walk(nodeById('elemBody')).find((n) => hasClass(n, 'elemRow') && hasClass(n, 'asset'))
+  const detail = walk(row).find((n) => hasClass(n, 'elemAct') && n.textContent === elemText.detail)
+  await detail.click()
+  await flush()
+  assert(nodeById('elemDialogRecapture').disabled === false, '详情编辑框的重新捕获还是禁用')
+  nameNode().value = '登录框'
+  pressKey(run, 'F4')
+  await flush()
+  await flush()
+  const call = callsOf(run).find((c) => c.name === 'rpa.startCapture' && c.args.replace === 'searchBox')
+  assert(call, '详情重捕没走 startCapture(replace=原资产)')
+  assert(call.args.carry && call.args.carry.name === '登录框',
+    `详情重捕没带编辑名：${JSON.stringify(call.args)}`)
+  assert(dialogNode().hidden === true, '点重捕后详情框没关')
+})
+
 check('渲染层：待补行只有一个「补一下」，没有类型选择与手写入口', () => {
   const run = makeContext()
   run.api.setState(ONE_MISSING, [])

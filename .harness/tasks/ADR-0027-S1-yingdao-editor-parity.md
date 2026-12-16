@@ -117,3 +117,18 @@ Status: `done`
 2. `test_edit_check.py`：同一替身断言 browser/desktop 的 `want_shot` 依次为 `[False, True]`。
 3. `check_verify.mjs` H4：钉住 `effective_want_shot` 收口。
 4. 验收：还原旧写法精确红后 md5 还原，全量 `FULL GATE PASSED`。
+
+## 11. 续篇 S9（2026-12-16，详情编辑也能重新捕获）
+
+维护者：「编辑元素的时候，也需要可以重新捕获」。
+
+1. `api.py::edit_element`：详情框传 `on_recapture`（拍 `edited_snapshot` → `dismiss` 摘
+   on_close → `handoff_recapture(snapshot)` 落 `state='recapture'` 带 `edited`）。
+2. `api.py::recapture_element`：详情会话取原资产名作 `replace` 传 `start_capture`；
+   会话记 `replace` 允许替换；`_hold_captured` 预填名优先编辑快照；`_do_commit` 同名覆盖
+   并保留旧资产分组、改名则写新文件/联动 elementRefs/删旧文件；`element_validate` 放行
+   替换原名。
+3. `main.js`：`startCapture` 透传 `replace`；详情 Web 兜底框支持 F4 重捕（带当前名字与
+   原资产名）；`dialogEditSnapshot` 在 detail 模式也交名字。
+4. 验收：`test_capture_carry` + `test_edit_dialog_capture_flow` + `check_element_pick_ui.mjs`
+   全绿；负向注入精确红并 md5 还原；全量 `FULL GATE PASSED`。

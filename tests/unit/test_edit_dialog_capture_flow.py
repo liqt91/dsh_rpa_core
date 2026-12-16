@@ -91,11 +91,14 @@ def test_group_ignores_f6_and_detail_ignores_f2(monkeypatch):
     dlg._on_shortcut(7, edition._VK_F6)
     assert events == [], "组态（已是相似元素组）不该再走捕获相似元素"
 
-    # 详情编辑（isEdit）不传 on_save_continue：F2 按影刀口径跳过
+    # 详情编辑（isEdit）不传 on_save_continue：F2 按影刀口径跳过，但 F4 重新捕获仍可用
     dlg._group = False
     dlg._on_save_continue = None
+    dlg._on_recapture = lambda: events.append("recapture")
+    dlg._on_shortcut(7, edition._VK_F4)
+    assert events == ["recapture"], "详情编辑也要能重新捕获"
     dlg._on_shortcut(7, edition._VK_F2)
-    assert events == [], "编辑模式不该有保存并继续"
+    assert events == ["recapture"], "编辑模式不该有保存并继续"
 
 
 def test_edited_snapshot_carries_name_selector_and_edit_state(monkeypatch):

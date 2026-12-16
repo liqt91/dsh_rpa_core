@@ -229,3 +229,31 @@ md5 逐字节还原；H2/H3 等待链路不变，无需重注入。
 3. `check_verify.mjs` H4：钉住 `effective_want_shot` 这层收口，防止再被默认 True 吃掉。
 
 负向验证：还原成 `want_shot=want_shot` 时 H4 与 browser 单测都应红，md5 逐字节还原。
+
+## 12. §G 修订（2026-12-16，详情编辑也支持重新捕获）
+
+维护者：「编辑元素的时候，也需要可以重新捕获」。
+
+原实现只有捕获确认框有「重新捕获(F4)」：win32 详情框 `edit_element` 不传
+`on_recapture`（按钮不建、F4 空转），Web 兜底详情框 `showElemDialog(mode='detail')`
+也把按钮禁用；且详情没有捕获会话可提交，重捕后若按普通新建走会撞同名资产。
+
+落地：
+
+1. `api.py::edit_element`：详情框传 `on_recapture`——先取 `edited_snapshot()`，再
+   `dialog.dismiss()`（摘掉 `on_close`，不把重捕当取消），由 `_EditSession.handoff_recapture`
+   落 `state='recapture'` 带 `edited`；`capture_poll` 既有 recapture 分支原样透传。
+2. `api.py::recapture_element`：识别详情会话（`kind == 'edit'`）把原资产名作为 `replace`
+   传给 `start_capture`；新捕获会话记 `replace` 且允许覆盖；`_hold_captured` 预填名优先
+   用编辑快照（被清空才退回原资产名）；`_do_commit` 提交时同名覆盖原资产（保留旧资产
+   分组归属），改名则写新文件、联动 `elementRefs`、再删旧文件；`element_validate` 同步
+   放行「替换原资产名」不报 NAME_TAKEN。
+3. `main.js`：`startCapture` 透传可选的 `replace`；详情 Web 兜底框提供
+   `recapture: startCapture(null, false, null, carry, 原资产名)`；`dialogEditSnapshot`
+   在 `detail` 模式也交出当前名字；快捷键注释更新（详情保留 F4，F2/F6 仍忽略）。
+4. `edit_dialog.py` 仅更新注释（详情回调为空不建按钮不变，传了 on_recapture 就建）。
+
+门禁：`test_capture_carry`（详情重捕交快照、同名覆盖保留分组、改名搬迁并改引用）、
+`test_edit_dialog_capture_flow`（详情 F4 可用/F2 仍跳过）、`check_element_pick_ui.mjs`
+（详情 Web 框 F4 带名字与 replace 起捕获；桌面详情 recapture 态走 recaptureElement）。
+负向注入逐项精确红后 md5 还原，全量 `FULL GATE PASSED`。
