@@ -746,5 +746,127 @@ for (const [label, value] of volatileCases) {
       && revHits.includes(cardA.children[0]) && revHits.includes(cardB.children[0]), true);
 }
 
+// ---------------------------------------------------------------- 用例 17：同/跨卡片不同区块（标题 vs 摘要）不误配
+// 卡片里 div.title 与 div.summary 同为 div、同深度但类名互不相干：选标题区块与摘要区块
+// 不能当相似元素成组（否则会把卡片钉成 nth-of-type(1) 收两个区块，或退化成宽泛 div）。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [
+      makeEl("div", {
+        className: "title",
+        children: [
+          makeEl("h1", { className: "t", text: `标题 ${n}` }),
+          makeEl("a", { className: "hit", attrs: { href: `/l/${n}` } }),
+        ],
+      }),
+      makeEl("div", {
+        className: "summary",
+        children: [makeEl("p", { children: [makeEl("span", { className: "sum", text: `摘要 ${n}` })] })],
+      }),
+    ],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB] })],
+    })],
+  }));
+  const titleA = cardA.children[0];
+  const titleB = cardB.children[0];
+  const summaryA = cardA.children[1];
+  const summaryB = cardB.children[1];
+  const spanB = summaryB.children[0].children[0];
+  const pB = summaryB.children[0];
+  const sameCard = helpers.groupBuildSimilar(titleA, summaryA);
+  check("17a 同卡片标题区块 vs 摘要区块拒绝",
+    [sameCard.ok, sameCard.reason], [false, "not-similar"]);
+  const crossSameTag = helpers.groupBuildSimilar(titleA, summaryB);
+  check("17b 跨卡片标题 div vs 摘要 div 拒绝",
+    [crossSameTag.ok, crossSameTag.reason], [false, "not-similar"]);
+  const crossSpan = helpers.groupBuildSimilar(titleA, spanB);
+  check("17c 跨卡片标题 div vs 摘要 span 拒绝（不误对齐到摘要容器）",
+    [crossSpan.ok, crossSpan.reason], [false, "not-similar"]);
+  const crossP = helpers.groupBuildSimilar(titleA, pB);
+  check("17d 跨卡片标题 div vs 摘要 p 拒绝",
+    [crossP.ok, crossP.reason], [false, "not-similar"]);
+  void titleB;
+}
+
+// ---------------------------------------------------------------- 用例 18：多候选按区域兼容收窄
+// 首样本是标题区块 div.title，次样本偏移点中另一张卡片外层 div（内含 title/summary 两个
+// 同标签子 div）：候选不唯一时按类名兼容只留 title，落到标题区块组而不是宽泛 div。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [
+      makeEl("div", { className: "title", children: [makeEl("h1", { className: "t", text: `标题 ${n}` })] }),
+      makeEl("div", { className: "summary", children: [makeEl("p", { text: `摘要 ${n}` })] }),
+    ],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB] })],
+    })],
+  }));
+  const titleA = cardA.children[0];
+  const titleB = cardB.children[0];
+  const result = helpers.groupBuildSimilar(titleA, cardB);
+  check("18 多候选按区域兼容收窄后成组", result.ok, true);
+  check("18 选择器落在标题区块", result.css, "#content_left div.title");
+  const hits = result.ok ? selectBySelectorStub(documentStub, result.css) : [];
+  check("18 命中两个标题区块、不含摘要区块",
+    hits.length === 2 && hits.includes(titleA) && hits.includes(titleB), true);
+}
+
+// ---------------------------------------------------------------- 用例 19：覆盖锚点（整块标题上盖 <a>）
+// 标题容器 div.title 里同时有 h1 与覆盖整块区域的 a.hit（兄弟节点）：鼠标偏移会点到
+// a.hit。两样本都在标题区域时，<a> 换父节点后再结构对应归一，落到标题层而不是拒绝。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [
+      makeEl("div", {
+        className: "title",
+        children: [
+          makeEl("h1", { className: "t", text: `标题 ${n}` }),
+          makeEl("a", { className: "hit", attrs: { href: `/l/${n}` } }),
+        ],
+      }),
+      makeEl("div", {
+        className: "summary",
+        children: [makeEl("p", { children: [makeEl("span", { className: "sum", text: `摘要 ${n}` })] })],
+      }),
+    ],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB] })],
+    })],
+  }));
+  const h1A = cardA.children[0].children[0];
+  const h1B = cardB.children[0].children[0];
+  const hitA = cardA.children[0].children[1];
+  const hitB = cardB.children[0].children[1];
+  const spanB = cardB.children[1].children[0].children[0];
+  const forward = helpers.groupBuildSimilar(h1A, hitB);
+  check("19a 首样本 h1 + 次样本覆盖锚点：归一到标题层成组",
+    [forward.ok, forward.css, forward.matchedCount], [true, "#content_left h1", 2]);
+  const backward = helpers.groupBuildSimilar(hitA, h1B);
+  check("19b 首样本覆盖锚点 + 次样本 h1：按首样本父层落到标题区块",
+    [backward.ok, backward.css, backward.matchedCount], [true, "#content_left div.title", 2]);
+  const sameCard = helpers.groupBuildSimilar(h1A, hitA);
+  check("19c 同一卡片的 h1 与其覆盖锚点仍拒绝",
+    [sameCard.ok, sameCard.reason], [false, "not-similar"]);
+  const wrongRegion = helpers.groupBuildSimilar(h1A, spanB);
+  check("19d 摘要 span 不会借覆盖锚点规则被误对齐",
+    [wrongRegion.ok, wrongRegion.reason], [false, "not-similar"]);
+}
+
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

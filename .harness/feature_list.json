@@ -861,6 +861,11 @@
       "id": "adr-0026-s13-overlap-cross-level-align",
       "title": "ADR 0026 跨层重叠样本成组：按首样本层级在次样本祖先/后代找结构对应层再走真实查询，扩展 0.17.7",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s14-overlap-region-compat",
+      "title": "ADR 0026 重叠误判补查：区域兼容判据拒绝同/跨卡片不同区块误配，多候选按类名收窄，覆盖锚点归一到标题层，扩展 0.17.8",
+      "passes": true
     }
   ]
 }

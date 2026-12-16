@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.7";
+  const EXT_BUILD = "0.17.8";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -1029,6 +1029,19 @@
   // 两次点击稍有偏移就可能首样本落在 h1、次样本落在包裹它的 div（或反过来）。
   // 以首样本层级为准，在第二样本的祖先/后代里找「相对公共祖先的标签链」完全一致的
   // 唯一对应元素；找不到或有多个候选就不猜，仍交原有规则拒绝，后续真实查询兜底。
+  // 区域兼容：跨层对齐/成组时，两样本必须像同一类「区域」而不是同一张卡片里
+  // 两个不同区块（如标题容器 div.title 与摘要容器 div.summary 同为 div 但类名不相干）。
+  // 两侧都有稳定 class 时至少共享一个基名（去哈希后缀）；仅一侧有 class 也视为不同区域；
+  // 两侧都是标题（h1-h6）放行——跨模板标题类名天然不同，标题层归一已保证语义；
+  // 两侧都没有稳定 class 时只看标签链（纯结构页面仍可成组）。
+  const groupIsHeading = (el) => /^H[1-6]$/.test(el.tagName);
+  const groupCompatibleRegions = (elA, elB) => {
+    if (groupIsHeading(elA) && groupIsHeading(elB)) return true;
+    const clsA = stableClassesOf(elA).map((entry) => entry.value);
+    const clsB = stableClassesOf(elB).map((entry) => entry.value);
+    if (!clsA.length && !clsB.length) return true;
+    return clsA.some((name) => clsB.includes(name));
+  };
   const groupShapeKey = (levels) => levels
     .map((level) => `${level.node.tagName}${level.boundaryBefore ? "^" : ""}`)
     .join(">");
@@ -1056,6 +1069,7 @@
       const candidate = absB[end - 1];
       if (!candidate) return null;
       if (groupShapeKey(absB.slice(commonIdx + 1, end)) !== keyA) return null;
+      if (!groupCompatibleRegions(elA, candidate.node)) return null;
       return [elA, candidate.node];
     }
     // 第二样本更浅：只向它的后代做精确深度下探，要求标签链与首样本后缀一致；
@@ -1075,8 +1089,11 @@
       for (const child of node.children || []) walk(child, index + 1);
     };
     for (const child of elB.children || []) walk(child, 0);
-    if (matches.length !== 1) return null;
-    return [elA, matches[0]];
+    // 多个同标签候选时用区域兼容性收窄（如卡片里同时有 div.title / div.summary），
+    // 仍不唯一就不猜。
+    const compatible = matches.filter((node) => groupCompatibleRegions(elA, node));
+    if (compatible.length !== 1) return null;
+    return [elA, compatible[0]];
   };
 
   // 样本校验与 <a> 父节点修正（影刀 validateSimilarElementAndFix）：
@@ -1094,7 +1111,17 @@
       const fixed = [elA, elB].map((el) => (el.tagName === "A" ? el.parentElement : el));
       if (!fixed.some((el) => !el || el.nodeType !== 1)) {
         const uniq = fixed.filter((el, index) => fixed.indexOf(el) === index);
-        if (uniq.length === 2 && uniq[0].tagName === uniq[1].tagName) return uniq;
+        if (uniq.length === 2) {
+          if (uniq[0].tagName === uniq[1].tagName) return uniq;
+          // 覆盖锚点：整块标题/卡片上盖了一层 <a>，鼠标偏移会点到锚点而不是标题。
+          // <a> 换成父节点后仍不同标签，但两样本都在标题区域时，用父节点修正后的
+          // 元素再试结构对应归一（区域兼容性由 groupCompatibleRegions 把关）。
+          if ((fixed[0] !== elA || fixed[1] !== elB)
+            && (groupHeadingOf(elA) || groupHeadingOf(elB))) {
+            const alignedFixed = groupAlignCounterpart(uniq[0], uniq[1]);
+            if (alignedFixed) return alignedFixed;
+          }
+        }
       }
       return groupAlignCounterpart(elA, elB);
     }
@@ -1137,6 +1164,11 @@
     const relA = absA.slice(commonIdx + 1);
     const relB = absB.slice(commonIdx + 1);
     if (!relA.length || !relB.length) return { ok: false, reason: "single-sample" };
+    // 同一张卡片里两个不同区块（同标签、类名互不相干）不能当相似元素成组：
+    // 否则会把卡片钉成 nth-of-type(1) 再收进两个区块，或退化成宽泛的卡片内 div。
+    if (!groupCompatibleRegions(targetA, targetB)) {
+      return { ok: false, reason: "not-similar" };
+    }
 
     const prefix = absA.slice(0, commonIdx + 1).map((level) => ({
       node: level.node,
