@@ -856,6 +856,11 @@
       "id": "adr-0026-s12-cross-template-title-heading",
       "title": "ADR 0026 跨模板标题成组：样本标签不同时先归一到同名 h1-h6 标题层再成组，扩展 0.17.6",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s13-overlap-cross-level-align",
+      "title": "ADR 0026 跨层重叠样本成组：按首样本层级在次样本祖先/后代找结构对应层再走真实查询，扩展 0.17.7",
+      "passes": true
     }
   ]
 }

@@ -109,3 +109,17 @@ Status: `done`
 - 验收：`check_similar_group_algorithm.mjs` 用例 12（跨模板 a vs span → `#content_left h3`，
   命中 2、不收摘要 span）；负向删归一判据 3 条精确红 + md5 还原；全量 `FULL GATE PASSED`；
   扩展版本 0.17.6（content/background/manifest 三方同步）。
+
+## 跨层重叠样本结构对应归一（2026-12-16）
+
+- 现场：重复卡片 `div > div > h1`，首样本点中 h1、次样本鼠标偏移点中包裹它的 div，
+  捕获相似元素报「结构差异太大」；同标签跨层 div vs 内层 div 还可能产出宽泛 `#content_left div`。
+- 根因：`groupFixSamples` 只做标题层归一与 `<a>→parent`；h1 vs div 都不成立 ⇒ not-similar；
+  同标签跨层走后代模式，叶标签无稳定属性约束时会收进内层 wrapper。
+- 修法：新增 `groupAlignCounterpart` 结构对应归一——以首样本层级为准，在次样本祖先/后代找
+  「相对公共祖先标签链」完全一致的唯一对应元素；同卡片嵌套（公共祖先即样本）不归一；
+  多个候选/同深度不同标签不猜；对齐后仍走真实查询收缩与覆盖校验。
+- 验收：`check_similar_group_algorithm.mjs` 用例 13（h1 + 外层 div → `#content_left h1.title`，
+  命中 2 排除摘要/干扰卡）、14（外层 div + h1 → 两张卡片）、15（同卡片嵌套仍拒）、
+  16（同标签跨层含反向）；负向 2 刀精确红 + md5 还原；全量 `FULL GATE PASSED`；
+  扩展 0.17.7（content/background/manifest 同步）。

@@ -633,5 +633,118 @@ for (const [label, value] of volatileCases) {
   check("12 命中 2 个标题（不收摘要里的 span/a）", result.matchedCount, 2);
 }
 
+// ---------------------------------------------------------------- 用例 13：跨层重叠（首样本 h1、次样本外层 div）
+// 结果卡片是 div > div > h1；两次点击稍有偏移，首样本点中 h1，次样本点中包裹它的 div。
+// 以首样本层级为准归一到另一张卡片的 h1，再走真实查询，生成标题组而不是拒绝。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [makeEl("div", {
+      className: "inner",
+      children: [
+        makeEl("h1", { className: "title", text: `标题 ${n}` }),
+        makeEl("span", { className: "summary", text: `摘要 ${n}` }),
+      ],
+    })],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  // 干扰卡片：标题也是 h1 但没有 title class，用来验证 class 约束真的收窄命中集
+  const cardC = makeEl("div", {
+    className: "card",
+    children: [makeEl("div", {
+      className: "inner",
+      children: [makeEl("h1", { text: "其他标题" })],
+    })],
+  });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB, cardC] })],
+    })],
+  }));
+  const h1A = cardA.children[0].children[0];
+  const result = helpers.groupBuildSimilar(h1A, cardB);
+  check("13 首样本 h1 + 次样本外层 div：按首样本层级归一后成组", result.ok, true);
+  check("13 选择器落在 h1 标题层", result.css, "#content_left h1.title");
+  check("13 命中 2 个标题、不收摘要与干扰卡片", result.matchedCount, 2);
+  check("13 诊断样本标签已对齐为 h1/h1", result.diagnostics ? result.diagnostics.sampleTags : null, ["h1", "h1"]);
+}
+
+// ---------------------------------------------------------------- 用例 14：跨层重叠反向（首样本卡片 div、次样本 h1）
+// 首样本是卡片外层 div、次样本偏移点中卡片内 h1：保持首样本层级，把 h1 对齐回其外层卡片。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [makeEl("div", {
+      className: "inner",
+      children: [makeEl("h1", { className: "title", text: `标题 ${n}` })],
+    })],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB] })],
+    })],
+  }));
+  const h1B = cardB.children[0].children[0];
+  const result = helpers.groupBuildSimilar(cardA, h1B);
+  check("14 首样本外层 div + 次样本 h1：按首样本层级归一后成组", result.ok, true);
+  const hits = result.ok ? selectBySelectorStub(documentStub, result.css) : [];
+  check("14 命中两张卡片本身（不落到内层 div）",
+    hits.length === 2 && hits.includes(cardA) && hits.includes(cardB), true);
+  check("14 诊断样本标签已对齐为 div/div", result.diagnostics ? result.diagnostics.sampleTags : null, ["div", "div"]);
+}
+
+// ---------------------------------------------------------------- 用例 15：同一卡片内嵌套同实例仍拒绝
+// 首样本 h1 与次样本就是它自己的外层 div（公共祖先即样本之一）：不是重复单元，不能成组。
+// 同标签的 div 套 div 同理保持 nested-sample 拒绝。
+{
+  const card = makeEl("div", {
+    className: "card",
+    children: [makeEl("div", { className: "inner", children: [makeEl("h1", { text: "标题" })] })],
+  });
+  installDocument(makeEl("html", { children: [makeEl("body", { children: [card] })] }));
+  const h1 = card.children[0].children[0];
+  const crossTag = helpers.groupBuildSimilar(h1, card);
+  check("15 同一卡片内 h1 与其外层 div 仍拒绝",
+    [crossTag.ok, crossTag.reason], [false, "not-similar"]);
+  const sameTag = helpers.groupBuildSimilar(card, card.children[0]);
+  check("15 同一卡片内 div 套 div 仍判嵌套样本",
+    [sameTag.ok, sameTag.reason], [false, "nested-sample"]);
+}
+
+// ---------------------------------------------------------------- 用例 16：同标签跨层（卡片 div vs 内层 div）
+// 两个样本都是 div，但一个在卡片外层、一个在卡片内层：按首样本层级对齐到两张卡片，
+// 不能退化成 #content_left div 把内层 wrapper 也收进组。
+{
+  const makeCard = (n) => makeEl("div", {
+    className: "card",
+    children: [makeEl("div", {
+      className: "inner",
+      children: [makeEl("h1", { className: "title", text: `标题 ${n}` })],
+    })],
+  });
+  const cardA = makeCard(1);
+  const cardB = makeCard(2);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [cardA, cardB] })],
+    })],
+  }));
+  const innerB = cardB.children[0];
+  const result = helpers.groupBuildSimilar(cardA, innerB);
+  check("16 同标签跨层按首样本层级对齐", result.ok, true);
+  const hits = result.ok ? selectBySelectorStub(documentStub, result.css) : [];
+  check("16 只命中两张卡片（不把内层 div 收进组）",
+    hits.length === 2 && hits.includes(cardA) && hits.includes(cardB), true);
+  const reversed = helpers.groupBuildSimilar(cardA.children[0], cardB);
+  check("16 反向（首样本内层 div）保持内层层级", reversed.ok, true);
+  const revHits = reversed.ok ? selectBySelectorStub(documentStub, reversed.css) : [];
+  check("16 反向命中两个内层 div",
+    revHits.length === 2
+      && revHits.includes(cardA.children[0]) && revHits.includes(cardB.children[0]), true);
+}
+
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

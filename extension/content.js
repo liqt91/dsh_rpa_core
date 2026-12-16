@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.6";
+  const EXT_BUILD = "0.17.7";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -1025,9 +1025,63 @@
     return null;
   };
 
+  // 结构对应归一（跨层/重叠样本）：同一组重复单元常是「div > div > h1」这类嵌套，
+  // 两次点击稍有偏移就可能首样本落在 h1、次样本落在包裹它的 div（或反过来）。
+  // 以首样本层级为准，在第二样本的祖先/后代里找「相对公共祖先的标签链」完全一致的
+  // 唯一对应元素；找不到或有多个候选就不猜，仍交原有规则拒绝，后续真实查询兜底。
+  const groupShapeKey = (levels) => levels
+    .map((level) => `${level.node.tagName}${level.boundaryBefore ? "^" : ""}`)
+    .join(">");
+  const groupAlignCounterpart = (elA, elB) => {
+    const absA = groupAbsoluteLevels(elA);
+    const absB = groupAbsoluteLevels(elB);
+    let commonIdx = -1;
+    const limit = Math.min(absA.length, absB.length);
+    for (let i = 0; i < limit; i += 1) {
+      if (absA[i].node === absB[i].node) commonIdx = i;
+      else break;
+    }
+    if (commonIdx < 0) return null;
+    const common = absA[commonIdx].node;
+    // 同一张卡片内一深一浅（公共祖先就是样本之一）：同一实例的嵌套，不是重复单元。
+    if (common === elA || common === elB) return null;
+    const relA = absA.slice(commonIdx + 1);
+    const relB = absB.slice(commonIdx + 1);
+    if (!relA.length || !relB.length) return null;
+    const keyA = groupShapeKey(relA);
+    if (keyA === groupShapeKey(relB)) return [elA, elB];
+    // 第二样本更深：沿它的祖先链取与首样本同深度的一层，标签链一致才算对应。
+    if (relB.length > relA.length) {
+      const end = commonIdx + relA.length + 1;
+      const candidate = absB[end - 1];
+      if (!candidate) return null;
+      if (groupShapeKey(absB.slice(commonIdx + 1, end)) !== keyA) return null;
+      return [elA, candidate.node];
+    }
+    // 第二样本更浅：只向它的后代做精确深度下探，要求标签链与首样本后缀一致；
+    // 同深度不同标签（如兄弟卡片里的 a vs span）不猜。
+    if (relB.length >= relA.length) return null;
+    if (groupShapeKey(relB) !== groupShapeKey(relA.slice(0, relB.length))) return null;
+    const suffix = relA.slice(relB.length);
+    if (suffix.some((level) => level.boundaryBefore)) return null;
+    const wanted = suffix.map((level) => level.node.tagName);
+    const matches = [];
+    const walk = (node, index) => {
+      if (!node || node.nodeType !== 1 || node.tagName !== wanted[index]) return;
+      if (index === wanted.length - 1) {
+        matches.push(node);
+        return;
+      }
+      for (const child of node.children || []) walk(child, index + 1);
+    };
+    for (const child of elB.children || []) walk(child, 0);
+    if (matches.length !== 1) return null;
+    return [elA, matches[0]];
+  };
+
   // 样本校验与 <a> 父节点修正（影刀 validateSimilarElementAndFix）：
-  // 标签不同时先试标题层归一（两样本各在不同 h1-h6 内且标签相同），否则沿用
-  // 「把 <a> 换成父节点」；去重后数量不变且标签一致才继续。
+  // 标签不同时先试标题层归一（两样本各在不同 h1-h6 内且标签相同），再试
+  // 「把 <a> 换成父节点」，都不成立时试结构对应归一（跨层样本按首样本层级对齐）。
   const groupFixSamples = (elA, elB) => {
     if (!elA || !elB || elA.nodeType !== 1 || elB.nodeType !== 1) return null;
     if (elA === elB) return null;
@@ -1037,17 +1091,14 @@
       if (headA && headB && headA !== headB && headA.tagName === headB.tagName) {
         return [headA, headB];
       }
+      const fixed = [elA, elB].map((el) => (el.tagName === "A" ? el.parentElement : el));
+      if (!fixed.some((el) => !el || el.nodeType !== 1)) {
+        const uniq = fixed.filter((el, index) => fixed.indexOf(el) === index);
+        if (uniq.length === 2 && uniq[0].tagName === uniq[1].tagName) return uniq;
+      }
+      return groupAlignCounterpart(elA, elB);
     }
-    let samples = [elA, elB];
-    if (samples[0].tagName !== samples[1].tagName) {
-      const fixed = samples.map((el) => (el.tagName === "A" ? el.parentElement : el));
-      if (fixed.some((el) => !el || el.nodeType !== 1)) return null;
-      const uniq = fixed.filter((el, index) => fixed.indexOf(el) === index);
-      if (uniq.length !== samples.length) return null;
-      if (uniq[0].tagName !== uniq[1].tagName) return null;
-      samples = uniq;
-    }
-    return samples;
+    return groupAlignCounterpart(elA, elB) || [elA, elB];
   };
 
   const groupCovers = (hits, targets) => targets.every((target) => hits.includes(target));
