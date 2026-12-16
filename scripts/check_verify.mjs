@@ -67,13 +67,14 @@ check("V3 无效选择器 → 结构化报错（不是异常）",
 check("V4 闪烁上限封顶（25 命中只闪 20）",
   helpers.verifyReplyFor(makeDoc(Array.from({ length: 25 }, el)), "div"),
   { count: 25, flash: helpers.VERIFY_FLASH_LIMIT });
-// 命中后的视觉反馈：黄框停留 ≥2s（「多待一两秒」）并闪烁 4 下（亮/淡交替）。
-check("V5 校验黄框停留 2.3s（命中后多留一会儿，用户来得及看到）",
-  helpers.VERIFY_FLASH_MS, 2300);
-check("V5 校验黄框闪烁参数（4 下 × 500ms，暗相 opacity 0.15）",
+// 命中后的视觉反馈：黄框停留 ≥2s（「多待一两秒」）并闪烁 5 下（亮/淡交替）。
+// 网页必须比编辑窗隐藏（2300ms）长：编辑窗回来时最后几下还要看得见。
+check("V5 校验黄框停留 2.8s（比编辑窗隐藏 2.3s 更长）",
+  helpers.VERIFY_FLASH_MS, 2800);
+check("V5 校验黄框闪烁参数（5 下 × 500ms = 2.5s > 编辑窗 2.3s，暗相 opacity 0.15）",
   [helpers.VERIFY_BLINK_ITERATIONS, helpers.VERIFY_BLINK_MS,
     helpers.VERIFY_BLINK_KEYFRAMES.length, helpers.VERIFY_BLINK_KEYFRAMES[1].opacity],
-  [4, 500, 3, 0.15]);
+  [5, 500, 3, 0.15]);
 
 // ---- A2. mode 矩阵（M48：同一通道 flash/preview/clear 三语义） ---------------
 check("M1 preview：只回 count（无 flash 键——驻留不该有闪烁上限的概念）",
@@ -564,14 +565,19 @@ const editDialogPy = readFileSync(
   join(here, "..", "src", "rpa_core", "capture_kit", "edit_dialog.py"), "utf8");
 const desktopHighlightPy = readFileSync(
   join(here, "..", "src", "rpa_core", "capture", "desktop_highlight.py"), "utf8");
-check("H1 展示期四处同口径：扩展 2300ms / Web 编辑器 2300ms / 编辑校验 2.3s / 桌面高亮 2.3s",
+const webFlashMs = Number(content.match(/const VERIFY_FLASH_MS = (\d+)/)?.[1]);
+const editorHideMs = Number(guiMain.match(/const VERIFY_FLASH_HOLD_MS = (\d+)/)?.[1]);
+check("H1 展示期口径：网页 2800ms / Web 编辑器隐藏 2300ms / 编辑校验 2.3s / 桌面高亮 2.3s",
   [
-    content.match(/const VERIFY_FLASH_MS = (\d+)/)?.[1],
-    guiMain.match(/const VERIFY_FLASH_HOLD_MS = (\d+)/)?.[1],
+    webFlashMs,
+    editorHideMs,
     editCheckPy.match(/FLASH_HOLD_SECONDS = ([\d.]+)/)?.[1],
     desktopHighlightPy.match(/_FLASH_SECONDS = ([\d.]+)/)?.[1],
   ],
-  ["2300", "2300", "2.3", "2.3"]);
+  [2800, 2300, "2.3", "2.3"]);
+check("H1b 网页比编辑窗藏得更久：总展示 2800 > 2300ms，主动闪烁 2500 > 2300ms",
+  webFlashMs > editorHideMs
+    && helpers.VERIFY_BLINK_MS * helpers.VERIFY_BLINK_ITERATIONS > editorHideMs, true);
 check("H2 Web 校验：拿到结果后按 flashed 等剩余闪烁期，再在 finally 放回编辑层",
   /res = await ppx\.call\('rpa\.verifyDraft', args\)[\s\S]*?if \(res && res\.flashed\) \{[\s\S]*?setTimeout\(resolve, remaining\)[\s\S]*?\} finally \{[\s\S]*?classList\.remove\('checking'\)/
     .test(guiMain), true);

@@ -4312,10 +4312,9 @@ async function pollVerifyHotkey() {
   } catch {}
 }
 
-/* 命中框的闪烁展示期（ms）：与 extension/content.js 的 VERIFY_FLASH_MS、
- * src/rpa_core/capture_kit/edit_check.py 的 FLASH_HOLD_SECONDS 同口径。
- * 校验回包往往比闪烁早到，这段时间编辑层先继续藏着——立刻弹回来会正好盖住
- * 刚闪的命中框，用户看不到命中了哪里。 */
+/* 编辑层隐藏期（ms）：src/rpa_core/capture_kit/edit_check.py 的 FLASH_HOLD_SECONDS 同口径。
+ * 网页黄框总展示 2.8s、主动闪烁 2.5s（extension/content.js），都比这里长——编辑层回来时
+ * 最后一下仍在闪，用户看得到「命中在哪」。校验回包往往早于闪烁，所以先继续藏着。 */
 const VERIFY_FLASH_HOLD_MS = 2300
 
 async function validateElemDialog() {
@@ -4347,7 +4346,8 @@ async function validateElemDialog() {
   let res
   try {
     res = await ppx.call('rpa.verifyDraft', args)
-    // 命中框还要闪约 2.3s（后端 flashed）：编辑层等它闪完再回来（见上面常量注释）。
+    // 后端 flashed 说明网页黄框还在闪（总 2.8s / 主动闪 2.5s）；编辑层按 2.3s 隐藏期回来，
+    // 回来时最后几下仍看得见（见上面常量注释）。
     if (res && res.flashed) {
       const remaining = VERIFY_FLASH_HOLD_MS - (Date.now() - verifyStartedAt)
       if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining))

@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.2";
+  const EXT_BUILD = "0.17.3";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -715,11 +715,12 @@
   // 该闪几个 / 该驻留几个」。校验**不依赖 armed 态**——捕获完成后页面已撤防，
   // 而校验只需要 content script 可达。mode：flash（默认）/ preview / clear。
   const VERIFY_FLASH_LIMIT = 20;
-  // 校验黄框的「看得见」参数：命中后停留 2.3s，前 2.0s 闪 4 下（亮/淡交替），
-  // 让用户一眼确认「刚才点校验命中的是这些」。截图（keepFlash）与预览（persist）不闪。
-  const VERIFY_FLASH_MS = 2300;
+  // 校验黄框的「看得见」参数：命中后停留 2.8s，前 2.5s 闪 5 下（亮/淡交替）。
+  // 编辑窗只藏 2.3s（main.js/edit_check.py），网页侧必须更长——编辑窗回来时最后一下
+  // 还在闪，用户不会以为「框闪完了窗才回来」。截图（keepFlash）与预览（persist）不闪。
+  const VERIFY_FLASH_MS = 2800;
   const VERIFY_BLINK_MS = 500;
-  const VERIFY_BLINK_ITERATIONS = 4;
+  const VERIFY_BLINK_ITERATIONS = 5;
   const VERIFY_BLINK_KEYFRAMES = [
     { opacity: 1 },
     { opacity: 0.15, offset: 0.5 },
@@ -1661,7 +1662,7 @@
     flashElements(els, true);
     verifyFlashTimer = setTimeout(clearVerifyFlash, 700);
   };
-  // M48：mode 决定高亮的「寿命」。flash 闪 1.6s 自清；preview 驻留（persist），
+  // M48：mode 决定高亮的「寿命」。flash 黄框 2.8s 自清（主动闪 2.5s）；preview 驻留（persist），
   // **count=0 也必须先清场**——选择器改到不再命中的瞬间，上一轮的黄框若还赖着，
   // 用户会把「旧框」读成「新选择器命中了」，这是预览最危险的静默误导；clear 只清场。
   //
@@ -1671,7 +1672,7 @@
   //
   // M47.11：回传里带上首个命中的视口 rect 与视口信息，供 GUI 的「预览」页签在截图上
   // 画红框。**截图前必须先把黄框画好**（background 侧先 sendMessage 拿到应答、再截图），
-  // 所以 `flash` 模式在需要截图时改成 `persist=true`——否则 1.6s 后框自清、截了个空。
+  // 所以 `flash` 模式在需要截图时改成 `persist=true`——否则 2.8s 后框自清、截了个空。
   const runVerify = (css, mode, silent, keepFlash) => {
     mode = normalizeVerifyMode(mode);
     const reply = verifyReplyFor(document, css, mode);

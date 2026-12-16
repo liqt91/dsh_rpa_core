@@ -32,11 +32,11 @@ from typing import Any
 # 与影刀 ``validateType`` 同构；多一个值就多一条路径，别偷偷加。
 VALIDATE_TYPES = ("structure", "selector", "semantic")
 
-# 命中后高亮框的展示期（秒）：与扩展 ``content.js`` 的 ``VERIFY_FLASH_MS = 2300``、
-# 桌面 ``desktop_highlight._FLASH_SECONDS = 2.3`` 同口径（改一处必须三处一起改）。
-# 校验回包往往在框还在闪的时候就到了，编辑器若立刻弹回来会正好盖住刚闪的命中框
-# ——所以**有框可闪时**要等展示期走完再把编辑窗拿出来（win32 框在 worker 里等，
-# Web 编辑层在前端按 ``rpa.verifyDraft`` 返回的 ``flashed`` 等）。
+# 编辑窗隐藏期（秒）：Web 编辑器 ``main.js::VERIFY_FLASH_HOLD_MS = 2300`` 同口径；
+# 桌面 ``desktop_highlight._FLASH_SECONDS = 2.3`` 也是同步展示期。网页黄框刻意更长
+# （``content.js::VERIFY_FLASH_MS = 2800``，主动闪 ``5×500=2500ms``），编辑窗回来时
+# 最后几下仍在闪。校验回包往往先到，编辑器不能立刻盖住刚闪的命中框——所以**有框可闪时**
+# 要等这个隐藏期走完再拿出来（win32 框在 worker 里等，Web 编辑层按 ``flashed`` 等）。
 FLASH_HOLD_SECONDS = 2.3
 
 # 属性选择器缺值：``[title=]`` / ``[title=""]`` 之外的空值形态

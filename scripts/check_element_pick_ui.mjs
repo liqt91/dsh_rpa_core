@@ -436,7 +436,8 @@ await check('契约层：校验先收起编辑层再跑活体，回来才放开'
   assert(hideAt < liveAt, '先跑活体才藏层——红框会画在弹层背后')
   assert(liveAt < showAt, '活体还没跑完就把编辑层放回来了')
   assert(toastAt < showAt, '提示条没覆盖整个校验过程')
-  // 命中框还要闪约 2.3s：结果回来但框还在闪时先继续藏着，闪完才回框。
+  // 编辑层藏 2.3s，网页黄框实际 2.8s：结果回来但框还在闪时先继续藏着，
+  // 回框时最后几下仍看得见。
   const flashedAt = block.indexOf('res.flashed')
   const waitAt = block.indexOf('setTimeout(resolve, remaining)')
   assert(flashedAt > liveAt, '没按后端返回的 flashed 判断要不要等闪烁')

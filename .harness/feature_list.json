@@ -814,12 +814,12 @@
     },
     {
       "id": "adr-0027-s4-verify-flash-blink",
-      "title": "ADR 0027 §D 校验命中视觉反馈：黄框/桌面红框停留 2.3s 并前 2s 闪烁 4 下（preview/截图保持静态），扩展 0.17.2",
+      "title": "ADR 0027 §D 校验命中视觉反馈：网页黄框 2.8s/前 2.5s 闪 5 下（长于编辑窗 2.3s），桌面红框 2.3s/闪 4 下，扩展 0.17.3",
       "passes": true
     },
     {
       "id": "adr-0027-s5-hide-editor-until-flash-done",
-      "title": "ADR 0027 §E 校验命中闪烁期间保持编辑窗隐藏：win32 worker 与 Web 编辑层等到 2.3s 展示期结束再回来（flashed / wait_flash_done）",
+      "title": "ADR 0027 §E 校验命中闪烁期间保持编辑窗隐藏：win32 worker 与 Web 编辑层等 2.3s 后回来，网页最后几下仍在闪（flashed / wait_flash_done）",
       "passes": true
     },
     {

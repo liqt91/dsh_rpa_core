@@ -96,3 +96,14 @@ Status: `done`
 4. `main.js::pollCapture`：切回首样本会话或重开页面框，框内显示原因。
 5. 验收：定向 pytest / node 门禁全绿、ruff 清零、负向注入 4 处精确红并 md5 还原、全量 `FULL GATE PASSED`。
    扩展版本不变（仍 0.17.2，扩展侧无改动）。
+
+## 9. 续篇 S7（2026-12-16，网页闪烁长于编辑窗隐藏）
+
+维护者：「校验元素的时候，网页的闪烁时间应该比元素编辑器的隐藏时间要长」。
+
+1. `extension/content.js`：`VERIFY_FLASH_MS=2800`、`VERIFY_BLINK_ITERATIONS=5`（`5×500=2500ms`），
+   两项均严格大于编辑窗隐藏 `2300ms`；扩展三方版本升 `0.17.3`。
+2. `main.js` / `edit_check.py` / `verify.py` 只改注释口径，隐藏期常量保持 `2300`。
+3. `check_verify.mjs`：V5 期望 `2800 / 5×500`；H1 拆成数值口径 + H1b 关系断言
+   （网页总展示、主动闪烁都 > 编辑窗隐藏）。
+4. 验收：负向回退总展示 / 闪烁次数均精确红并 md5 还原，全量 `FULL GATE PASSED`。

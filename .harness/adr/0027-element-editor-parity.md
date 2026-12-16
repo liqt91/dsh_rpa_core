@@ -191,3 +191,23 @@ H3（worker 等待）、`check_element_pick_ui.mjs` 契约下标（`flashed`→�
 `check_element_pick_ui.mjs`（两条渲染用例：切回首样本会话 / Web 兜底框内显示原因）。
 负向注入 4 处（api 失败回显分支、controller reopen、edit_dialog _apply_initial_note、main 切会话）
 均精确红后 md5 逐字节还原。
+
+## 10. §D/§E 再修订（2026-12-16，网页闪烁必须长于编辑窗隐藏）
+
+维护者：「校验元素的时候，网页的闪烁时间应该比元素编辑器的隐藏时间要长」。
+§7/§8 把网页黄框与编辑窗隐藏都定成 2.3s，边界上编辑窗回来时闪烁正好结束；
+§8 的原意是「别盖住刚开始的闪烁」，这里再收一层：**编辑窗回来时最后一下还得在闪**。
+
+落地（编辑窗隐藏不动，只拉长网页侧）：
+
+1. `extension/content.js`：`VERIFY_FLASH_MS=2800`（总展示），`VERIFY_BLINK_ITERATIONS=5`
+   （`5×500=2500ms` 主动闪烁）；两项都严格大于 `2300ms`。扩展三方版本升 `0.17.3`。
+2. `main.js` / `edit_check.py` / `verify.py` 注释改为「网页更长」口径；
+   `VERIFY_FLASH_HOLD_MS` 与 `FLASH_HOLD_SECONDS` 保持 `2300`。
+3. 门禁 `check_verify.mjs`：V5 期望改 `2800 / 5×500`；H1 不再叫「四处同口径」，
+   新增 H1b 直接断言 `VERIFY_FLASH_MS > VERIFY_FLASH_HOLD_MS` 且
+   `VERIFY_BLINK_MS × VERIFY_BLINK_ITERATIONS > VERIFY_FLASH_HOLD_MS`——
+   只改任意一侧让它相等/倒挂都必须红。
+
+负向验证：网页总展示与主动闪烁分别回退到 `2300` / `4` 次，H1b 均精确红，
+md5 逐字节还原；H2/H3 等待链路不变，无需重注入。
