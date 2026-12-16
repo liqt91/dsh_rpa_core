@@ -23,7 +23,7 @@
   // 构建标识：与 background.js 的 EXT_BUILD、manifest.json 的 version 三方一致（契约测试钉住）。
   // 随捕获结果回传——诊断「页面里跑的脚本是哪个年代的」（Load unpacked 不自动重载，
   // 补注入前已开页面里的可能还是旧快照；见 background.js 顶部的完整说明）。
-  const EXT_BUILD = "0.17.3";
+  const EXT_BUILD = "0.17.4";
 
   // ---- 实例接管守卫（M42）----------------------------------------------------
   // 声明式 content_scripts **只在页面加载时**注入：扩展装载/重载后，已经打开的标签页
@@ -829,6 +829,11 @@
   // （selectBySelector，支持 xpath:/shadow:/CSS）。不在本次仅支持 path 的兜底里
   // 猜结果——算不出来就如实返回 ok:false，由调用方决定报错或降级。
   const GROUP_EXCLUDED_ATTRS = new Set(["innerText", "title", "href", "aria-label"]);
+  // ★ 易变的「序列化值」不能当共同约束：百度 h3[card-show-log="{...}"] 这类埋点属性，
+  // 同一搜索页的两个样本值恰好相同，跨页/换模板就变（tplname 等），只在当前页真查有效。
+  // 与 extractAttributes 的「超长/哈希」、影刀易变属性黑名单（style / data-react-*）同一思想，
+  // 这里补上「值本身是 JSON / 数组序列化」这一形态——41 字符绕过了原 ≥50 的长度阈值。
+  const isVolatileAttrValue = (value) => /^\s*[\[{]/.test(String(value ?? ""));
   const GROUP_SKIP_TAGS = new Set([
     "table", "form", "button", "tr", "td", "ul", "li", "img", "a", "textarea",
     "select", "input",
@@ -1188,6 +1193,8 @@
         }
         const attr = attrs.find((entry) => entry.name === name);
         if (!attr || attr.value == null) continue;
+        // 埋点/序列化值（card-show-log="{\"temp_type\":…}"）跨页会变，同页两样本相同只是过拟合。
+        if (isVolatileAttrValue(attr.value)) continue;
         if (!tryFragment(i, `[${name}="${attrValue(attr.value)}"]`, {
           kind: "attr", name, value: attr.value, op: "=",
         })) {

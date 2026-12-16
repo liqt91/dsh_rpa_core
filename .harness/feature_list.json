@@ -836,6 +836,11 @@
       "id": "adr-0027-s8-browser-verify-blink",
       "title": "ADR 0027 §D 修复：browser 校验关掉 want_shot，避免走 700ms 静态截图框掐掉闪烁",
       "passes": true
+    },
+    {
+      "id": "adr-0026-s9-volatile-attrs-not-in-group",
+      "title": "ADR 0026 §N5 成组不收埋点/序列化属性：card-show-log 等 JSON 值跨页会变，同页两样本相同是过拟合；扩展 0.17.4",
+      "passes": true
     }
   ]
 }

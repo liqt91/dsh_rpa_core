@@ -49,3 +49,15 @@ Status: `done`
   分支注入 → 精确红 → 逐字节还原（md5 核对）。
 - 全量 `uv run python .harness/scripts/check_all.py` 末行 `FULL GATE PASSED` + rc=0。
 - 真机浏览器二样本捕获（带新扩展 0.16.0 重载后）未占机实测，标待真机确认。
+
+## 4. 续片 S9：埋点 / 序列化值不进组（2026-12-16）
+
+- 现象：百度结果页相似标题组 css 带
+  `h3[card-show-log="{\"temp_type\":\"text\",\"tplname\":\"www_index\"}"]`，首样本页校验好，
+  换搜索页匹配不到。`card-show-log` 41 字符 / 仅双引号，绕过 `extractAttributes` 长度阈值；
+  同页两样本值恰好相同，`tryFragment` 判「命中数严格减少且覆盖样本」即采纳——过拟合。
+- 修法：`content.js` 加 `isVolatileAttrValue`（值以 `{` / `[` 起手），普通属性试探前 `continue`；
+  只收紧成组，不改单元素捕获。扩展三方版本 0.17.3 → 0.17.4。
+- 验收：`check_similar_group_algorithm.mjs` 新增用例 11（无埋点干扰项令「加它能减少命中」成立），
+  4 条断言绿；负向去掉拦截 → 3/3 精确红并 md5 还原。全量 `FULL GATE PASSED`。
+- 待真机：重载 0.17.4 后重新捕获相似标题，确认新搜索页命中全部标题（本轮未占机）。

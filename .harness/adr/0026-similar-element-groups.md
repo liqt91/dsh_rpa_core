@@ -244,3 +244,25 @@ ElementValue = {
   调用方有诊断时写入。
 - **门禁**：新增 `scripts/check_similar_group_algorithm.mjs`（轻量 DOM 真跑 8 类用例 + 接线），
   `check_capture_broadcast.mjs` 增 group 下发/撤防清理断言；负向注入均先确认精确红再逐字节还原。
+
+## N5. S9：埋点 / 序列化值不进组（2026-12-16）
+
+任务单：`.harness/tasks/ADR-0026-S8-yingdao-group-algorithm.md` §4（同任务续片，`done`）。
+
+- **现象**：百度结果页捕获相似标题得
+  `#content_left h3[card-show-log="{\"temp_type\":\"text\",\"tplname\":\"www_index\"}"] > a > span > span`；
+  首样本页校验正常，换一个搜索结果页就匹配不到标题。
+- **根因（过拟合）**：`card-show-log` 是埋点属性，值只有 41 字符、仅含双引号，绕过了
+  `extractAttributes` 的「≥50 字符 / 双引号混用」过滤；同页两样本值恰好相同，
+  `tryFragment` 的「命中数严格减少且仍覆盖样本」判据把它当优质约束收下。真实查询只在
+  捕获页成立，跨页模板 / 埋点值一变整条 css 失配。**两个同页样本无法证伪动态属性。**
+- **修法**：`content.js` 新增 `isVolatileAttrValue`（值以 `{` / `[` 起手即判序列化值），
+  普通属性试探前跳过（含 `[name]` 存在降级）；只收紧成组推断，不动单元素捕获路径
+  （那条路径的选择器由用户看着具体元素确认，且以 class/id 为主）。与影刀易变属性黑名单
+  （`style` / `data-react-*`）及本仓 `extractAttributes` 的「超长 / 哈希」口径同一思想。
+  EXT_BUILD 0.17.3 → 0.17.4（三方同步）。
+- **门禁**：`check_similar_group_algorithm.mjs` 新增用例 11——故意放一个无埋点属性的同结构
+  干扰项，令「加它能减少命中」成立；负向去掉拦截 ⇒ 3/3 精确红（埋点进组 / 命中 3≠4 /
+  诊断含约束）并 md5 逐字节还原。
+- **待真机**：重载 0.17.4 后重新捕获相似标题，确认新搜索页能匹配全部标题（本轮只做静态 +
+  桩 DOM 真跑，未占机实测）。

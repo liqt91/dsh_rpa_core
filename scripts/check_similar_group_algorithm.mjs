@@ -530,5 +530,32 @@ const installDocument = (html) => {
   check("10 命中数排除无属性干扰项", result.matchedCount, 3);
 }
 
+// ---------------------------------------------------------------- 用例 11：埋点/序列化值不进组（跨页失配）
+// 百度结果页 h3[card-show-log="{...}"]：同一搜索页两样本值恰好相同，但跨搜索页
+// tplname 等会变 ⇒ 写进选择器后新页面匹配不到。干扰项故意不带该属性，令「加它能减少命中」
+// 成立——修复前会被 isVolatileAttrValue 之前的老逻辑误收，修复后靠结构匹配全部标题。
+{
+  const showLog = '{"temp_type":"text","tplname":"www_index"}';
+  const titleOf = (text, withLog) => makeEl("h3", {
+    attrs: withLog ? { "card-show-log": showLog } : {},
+    children: [makeEl("a", {
+      children: [makeEl("span", { children: [makeEl("span", { text })] })],
+    })],
+  });
+  const titles = [titleOf("结果一", true), titleOf("结果二", true), titleOf("结果三", true)];
+  const decoy = titleOf("无埋点标题", false);
+  installDocument(makeEl("html", {
+    children: [makeEl("body", {
+      children: [makeEl("div", { id: "content_left", children: [...titles, decoy] })],
+    })],
+  }));
+  const result = helpers.groupBuildSimilar(titles[0], titles[1]);
+  check("11 成组成功", result.ok, true);
+  check("11 埋点 JSON 属性不进组选择器", /card-show-log/.test(result.css), false);
+  check("11 跨页稳定：结构匹配全部 4 个标题", result.matchedCount, 4);
+  check("11 诊断约束不含埋点属性",
+    result.diagnostics.constraints.some((item) => item.includes("card-show-log")), false);
+}
+
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);
