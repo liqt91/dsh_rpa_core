@@ -839,7 +839,7 @@
     },
     {
       "id": "adr-0026-s9-volatile-attrs-not-in-group",
-      "title": "ADR 0026 §N5 成组不收埋点/序列化属性：card-show-log 等 JSON 值跨页会变，同页两样本相同是过拟合；扩展 0.17.4",
+      "title": "ADR 0026 §N5 成组属性值过影刀 isStableValue：埋点/时间戳/会话id/序号/哈希/中文动态值一律不进组，含数字固定值也不收（已拍板）；扩展 0.17.5",
       "passes": true
     }
   ]

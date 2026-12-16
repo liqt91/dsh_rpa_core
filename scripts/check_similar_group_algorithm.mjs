@@ -530,31 +530,54 @@ const installDocument = (html) => {
   check("10 命中数排除无属性干扰项", result.matchedCount, 3);
 }
 
-// ---------------------------------------------------------------- 用例 11：埋点/序列化值不进组（跨页失配）
-// 百度结果页 h3[card-show-log="{...}"]：同一搜索页两样本值恰好相同，但跨搜索页
-// tplname 等会变 ⇒ 写进选择器后新页面匹配不到。干扰项故意不带该属性，令「加它能减少命中」
-// 成立——修复前会被 isVolatileAttrValue 之前的老逻辑误收，修复后靠结构匹配全部标题。
-{
-  const showLog = '{"temp_type":"text","tplname":"www_index"}';
-  const titleOf = (text, withLog) => makeEl("h3", {
-    attrs: withLog ? { "card-show-log": showLog } : {},
+// ---------------------------------------------------------------- 用例 11：动态属性值一律不进组（跨页失配）
+// 同页两样本上恰好相同的属性值不等于稳定：JSON 埋点 / 时间戳 / 会话 id / 递增序号 /
+// 哈希 / 中文文本，跨页都会变。统一过影刀 isStableValue（按 -/_ 切分后每段须全字母），
+// 任何含数字/符号/中文的值都不采纳。干扰项故意不带该属性，令「加它能减少命中」成立
+// ——否则负向注入删掉判据时打不中（假绿）。
+const volatileCases = [
+  ["11a 百度埋点 JSON", '{"temp_type":"text","tplname":"www_index"}'],
+  ["11b 时间戳", "1737000000000"],
+  ["11c 会话 id", "sess-a3f9b2"],
+  ["11d 递增序号", "item12"],
+  ["11e 哈希串", "d41d8cd98f"],
+  ["11f 中文动态值", "搜索结果"],
+];
+for (const [label, value] of volatileCases) {
+  const itemOf = (text, withAttr) => makeEl("h3", {
+    attrs: withAttr ? { "data-dyn": value } : {},
     children: [makeEl("a", {
       children: [makeEl("span", { children: [makeEl("span", { text })] })],
     })],
   });
-  const titles = [titleOf("结果一", true), titleOf("结果二", true), titleOf("结果三", true)];
-  const decoy = titleOf("无埋点标题", false);
+  const items = [itemOf("结果一", true), itemOf("结果二", true), itemOf("结果三", true), itemOf("无属性标题", false)];
   installDocument(makeEl("html", {
     children: [makeEl("body", {
-      children: [makeEl("div", { id: "content_left", children: [...titles, decoy] })],
+      children: [makeEl("div", { id: "content_left", children: items })],
     })],
   }));
-  const result = helpers.groupBuildSimilar(titles[0], titles[1]);
-  check("11 成组成功", result.ok, true);
-  check("11 埋点 JSON 属性不进组选择器", /card-show-log/.test(result.css), false);
-  check("11 跨页稳定：结构匹配全部 4 个标题", result.matchedCount, 4);
-  check("11 诊断约束不含埋点属性",
-    result.diagnostics.constraints.some((item) => item.includes("card-show-log")), false);
+  const result = helpers.groupBuildSimilar(items[0], items[1]);
+  check(`${label} 成组成功`, result.ok, true);
+  check(`${label} 动态值不进组选择器`, /data-dyn/.test(result.css), false);
+  check(`${label} 跨页稳定：结构匹配全部 4 个标题`, result.matchedCount, 4);
+  check(`${label} 诊断约束不含动态属性`,
+    result.diagnostics.constraints.some((item) => item.includes("data-dyn")), false);
+}
+// 稳定字母值仍可进组（用例 10 的 data-testid="row" 已覆盖）——确认判据不是「一律不收属性」。
+// 这里再钉一条：带连字符的全字母值同样视为稳定（影刀按 -/_ 切分）。
+{
+  const items = [1, 2, 3].map((n) => makeEl("h3", {
+    attrs: { "data-kind": "search-result" },
+    children: [makeEl("a", { children: [makeEl("span", { children: [makeEl("span", { text: `条 ${n}` })] })] })],
+  }));
+  const decoy = makeEl("h3", {
+    children: [makeEl("a", { children: [makeEl("span", { children: [makeEl("span", { text: "干扰" })] })] })],
+  });
+  installDocument(makeEl("html", {
+    children: [makeEl("body", { children: [makeEl("div", { id: "content_left", children: [...items, decoy] })] })],
+  }));
+  const result = helpers.groupBuildSimilar(items[0], items[1]);
+  check("11g 稳定字母值（带连字符）仍进组", /data-kind="search-result"/.test(result.css), true);
 }
 
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
