@@ -63,6 +63,26 @@ def test_browser_structure_rejects_malformed(css, needle):
     assert error is not None and needle in error, error
 
 
+def test_browser_flash_does_not_request_shot(monkeypatch):
+    """browser 校验要走 WAAPI 闪烁；want_shot 会切到 700ms 静态截图框，闪烁被掐掉。"""
+    import rpa_core.capture.verification as verification
+
+    seen: list[dict] = []
+
+    def fake_verify(_draft, **kwargs):
+        seen.append(kwargs)
+        return verification.VerificationResult(count=1)
+
+    monkeypatch.setattr(verification, "verify_element", fake_verify)
+
+    browser = ec.check_draft({"kind": "browser"}, "div.result > a", kind="browser")
+    assert browser.success is True
+    ec.check_draft(DESKTOP_DOC, DESKTOP_SEL)
+
+    # 桌面腿仍要截图预览，不能顺手一起关掉。
+    assert [kw["want_shot"] for kw in seen] == [False, True]
+
+
 def test_desktop_structure_uses_the_model_as_authority():
     # 空 locator / 缺身份字段都被模型挡下，报错应是中文而不抛异常
     assert "空的" in ec.check_structure("desktop", {"locator": {}})

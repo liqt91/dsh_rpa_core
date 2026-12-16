@@ -297,9 +297,14 @@ def check_draft(
 
     from rpa_core.capture.verification import verify_element
 
+    # ★ browser 校验不能要截图：want_shot=True 会让扩展走「静态黄框 700ms 自清」
+    # （content.js::flashForShot），把 2.8s / 5 下的 WAAPI 闪烁整段掐掉。
+    # 浏览器截图本就不由 verify 回传（M47.12 起 host 另走桌面坐标截屏），关掉
+    # 不影响桌面腿的截图预览。
+    effective_want_shot = False if resolved_kind == "browser" else want_shot
     try:
         result = verify_element(
-            draft, mode="flash", want_shot=want_shot, desktop_verifier=verifier
+            draft, mode="flash", want_shot=effective_want_shot, desktop_verifier=verifier
         )
     except Exception as exc:  # noqa: BLE001 - 校验通道炸了也不能把编辑框打死
         return EditCheckResult(

@@ -826,6 +826,16 @@
       "id": "adr-0027-s6-group-failure-reopen-editor",
       "title": "ADR 0027 §F 相似成组失败回编辑框提示：重开首样本框、原因写 F7 同款结果条/框内提示条，浮窗仅兜底",
       "passes": true
+    },
+    {
+      "id": "adr-0027-s7-web-flash-longer-than-editor-hide",
+      "title": "ADR 0027 §D/§E 网页闪烁长于编辑窗隐藏：黄框 2.8s/主动闪 2.5s 对编辑窗 2.3s，扩展 0.17.3",
+      "passes": true
+    },
+    {
+      "id": "adr-0027-s8-browser-verify-blink",
+      "title": "ADR 0027 §D 修复：browser 校验关掉 want_shot，避免走 700ms 静态截图框掐掉闪烁",
+      "passes": true
     }
   ]
 }

@@ -107,3 +107,13 @@ Status: `done`
 3. `check_verify.mjs`：V5 期望 `2800 / 5×500`；H1 拆成数值口径 + H1b 关系断言
    （网页总展示、主动闪烁都 > 编辑窗隐藏）。
 4. 验收：负向回退总展示 / 闪烁次数均精确红并 md5 还原，全量 `FULL GATE PASSED`。
+
+## 10. 续篇 S8（2026-12-16，browser 校验别走截图驻留分支）
+
+真机：「点校验元素后网页只黄框框一下，没闪烁，约 0.5s 消失」。
+
+1. `edit_check.py`：browser 分支 `want_shot=False`，桌面仍按调用方的 `want_shot`。
+   `check_draft` 默认 True 会让扩展走 `flashForShot`（静态框 700ms 自清），掐掉 WAAPI 闪烁。
+2. `test_edit_check.py`：同一替身断言 browser/desktop 的 `want_shot` 依次为 `[False, True]`。
+3. `check_verify.mjs` H4：钉住 `effective_want_shot` 收口。
+4. 验收：还原旧写法精确红后 md5 还原，全量 `FULL GATE PASSED`。

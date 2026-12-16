@@ -211,3 +211,21 @@ H3（worker 等待）、`check_element_pick_ui.mjs` 契约下标（`flashed`→�
 
 负向验证：网页总展示与主动闪烁分别回退到 `2300` / `4` 次，H1b 均精确红，
 md5 逐字节还原；H2/H3 等待链路不变，无需重注入。
+
+## 11. §D 再修订（2026-12-16，browser 校验别走截图驻留分支）
+
+真机反馈：「点校验元素后网页只黄框框一下，没有闪烁，约 0.5s 就没了」。
+链路追到 `edit_check.py::check_draft` 默认 `want_shot=True`：**browser** 校验也申请截图，
+扩展据此走 `flashForShot`——静态框 + 700ms 自清，把刚落地的 2.8s / 5 下闪烁整段掐掉
+（这与 web 编辑器弹回时机无关，前端等待 2.3s 是对的）。
+
+落地：
+
+1. `edit_check.py`：按 kind 收口 `effective_want_shot = False if browser else want_shot`，
+   `verify_element(..., want_shot=effective_want_shot)`。浏览器截图本就不由 verify 回传
+   （M47.12 起 host 另走桌面坐标截屏），所以关掉不影响预览；桌面腿保持 True。
+2. `test_edit_check.py`：同一替身连续跑 browser / desktop，断言 `want_shot` 依次为
+   `[False, True]`——修 browser 时不能顺手把桌面截图预览也关掉。
+3. `check_verify.mjs` H4：钉住 `effective_want_shot` 这层收口，防止再被默认 True 吃掉。
+
+负向验证：还原成 `want_shot=want_shot` 时 H4 与 browser 单测都应红，md5 逐字节还原。

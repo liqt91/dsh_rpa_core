@@ -578,6 +578,10 @@ check("H1 展示期口径：网页 2800ms / Web 编辑器隐藏 2300ms / 编辑�
 check("H1b 网页比编辑窗藏得更久：总展示 2800 > 2300ms，主动闪烁 2500 > 2300ms",
   webFlashMs > editorHideMs
     && helpers.VERIFY_BLINK_MS * helpers.VERIFY_BLINK_ITERATIONS > editorHideMs, true);
+check("H4 browser 校验不申请截图驻留：want_shot 会让扩展走 700ms 静态框掐掉闪烁",
+  /effective_want_shot = False if resolved_kind == "browser" else want_shot/
+    .test(editCheckPy)
+    && /want_shot=effective_want_shot/.test(editCheckPy), true);
 check("H2 Web 校验：拿到结果后按 flashed 等剩余闪烁期，再在 finally 放回编辑层",
   /res = await ppx\.call\('rpa\.verifyDraft', args\)[\s\S]*?if \(res && res\.flashed\) \{[\s\S]*?setTimeout\(resolve, remaining\)[\s\S]*?\} finally \{[\s\S]*?classList\.remove\('checking'\)/
     .test(guiMain), true);
