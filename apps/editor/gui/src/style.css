@@ -975,6 +975,25 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .aiDraftRow.remove small { color: var(--danger); }
 .aiDraftUnresolved { color: var(--warn); }
 
+/* 对话式审阅：消息流（用户气泡 + 助手审阅卡片）+ 底部补充输入。 */
+.aiChatLog {
+  display: flex; flex-direction: column; gap: 10px;
+  max-height: min(50vh, 440px); overflow-y: auto; padding: 2px;
+}
+.aiChatMsg { display: flex; }
+.aiChatMsg.user { justify-content: flex-end; }
+.aiChatMsg.assistant { justify-content: flex-start; }
+.aiChatMsg.assistant .aiDraftReview { flex: 1 1 auto; max-height: none; overflow: visible; }
+.aiChatBubble {
+  max-width: 85%; padding: 8px 12px; border-radius: 10px;
+  background: var(--sunken); border: 1px solid var(--border);
+  font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.aiDraftChatRow { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.aiDraftMessage { min-height: 54px; padding: 8px 10px; resize: vertical; }
+.aiDraftChatButtons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aiDraftChatTip { color: var(--muted); font-size: 12px; }
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {

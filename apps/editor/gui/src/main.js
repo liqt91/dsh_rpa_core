@@ -81,6 +81,10 @@ const el = {
   aiDraftCancel: document.querySelector('#aiDraftCancel'),
   aiDraftNote: document.querySelector('#aiDraftNote'),
   aiDraftReview: document.querySelector('#aiDraftReview'),
+  aiChatLog: document.querySelector('#aiChatLog'),
+  aiDraftMessage: document.querySelector('#aiDraftMessage'),
+  aiDraftSend: document.querySelector('#aiDraftSend'),
+  aiDraftRevalidate: document.querySelector('#aiDraftRevalidate'),
   run: document.querySelector('#runBtn'),
   stop: document.querySelector('#stopBtn'),
   runBox: document.querySelector('#runBox'),
@@ -3328,50 +3332,72 @@ function aiTextList(items, empty = '（无）') {
 }
 
 function renderAiReview(review) {
-  if (!el.aiDraftReview) return
+  if (!el.aiDraftReview || !el.aiChatLog) return
+  const hadReview = el.aiDraftReview.dataset.hasReview === '1'
   if (!review) {
-    el.aiDraftReview.replaceChildren(
-      aiRow('还没有草稿。填写目标后点「生成草稿」。', 'aiDraftEmpty'),
+    // 新对话/重置：清空消息流，只留当前审阅卡片的空状态。
+    el.aiChatLog.replaceChildren(el.aiDraftReview)
+    delete el.aiDraftReview.dataset.hasReview
+  } else if (hadReview) {
+    // 上一轮真实审阅原样留作历史卡片，再复用 #aiDraftReview 渲染最新一轮。
+    const history = mk('div', 'aiChatMsg assistant')
+    const historyBody = mk('div', 'aiDraftReview history')
+    historyBody.replaceChildren(...el.aiDraftReview.children)
+    history.append(historyBody)
+    el.aiChatLog.append(history)
+  }
+  // 当前审阅卡片始终在消息流末尾；用户气泡插入在它之前。
+  el.aiChatLog.append(el.aiDraftReview)
+  if (!review) {
+    el.aiDraftReview.replaceChildren(aiRow('还没有对话。填写目标后点「生成草稿」。', 'aiDraftEmpty'))
+  } else {
+    const spec = review.goal_spec || {}
+    const badge = mk(
+      'span',
+      `aiDraftBadge ${review.status === 'ready' ? 'ready' : 'blocked'}`,
+      AI_STATUS_LABEL[review.status] || review.status,
     )
-    if (el.aiDraftApply) el.aiDraftApply.disabled = true
-    return
+    const changes = (review.changes || []).map((change) => {
+      const label = change.command || change.kind || change.node_id
+      const detail = change.detail ? ` · ${change.detail}` : ''
+      return aiRow(`${label}（${change.node_id}）${detail}`, change.op)
+    })
+    const blocks = [
+      badge,
+      aiBlock('目标', [
+        aiRow(spec.goal || ''),
+        aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
+        aiRow(`输出字段：${aiTextList(spec.fields)}`),
+        aiRow(`展开后采集：${spec.expand_before_extract ? '是' : '否'} · 保存格式：${spec.output_format || 'json'}`),
+      ]),
+      aiBlock('验收条件', (review.acceptance_spec || []).map((rule) =>
+        aiRow(`${rule.target || rule.predicate} · ${rule.predicate}${rule.required ? '' : '（可选）'}`),
+      )),
+      aiBlock('中文元素', (review.element_requests || []).map((item) =>
+        aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`),
+      )),
+      aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
+    ]
+    // 未决项分组：capture: 元素靠捕获+本地重校验清除；其余业务问题靠对话回答清除。
+    const captureItems = (review.unresolved || []).filter((item) => String(item).startsWith('capture:'))
+    const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
+    if (captureItems.length) {
+      blocks.push(aiBlock('待捕获元素（捕获后点「补完元素后重校验」）',
+        captureItems.map((item) => aiRow(String(item).slice('capture:'.length), 'aiDraftUnresolved'))))
+    }
+    if (otherItems.length) {
+      blocks.push(aiBlock('待确认信息（在下方回答后点「发送补充」）',
+        otherItems.map((item) => aiRow(item, 'aiDraftUnresolved'))))
+    }
+    el.aiDraftReview.replaceChildren(...blocks)
+    el.aiDraftReview.dataset.hasReview = '1'
   }
-  const spec = review.goal_spec || {}
-  const badge = mk(
-    'span',
-    `aiDraftBadge ${review.status === 'ready' ? 'ready' : 'blocked'}`,
-    AI_STATUS_LABEL[review.status] || review.status,
-  )
-  const changes = (review.changes || []).map((change) => {
-    const label = change.command || change.kind || change.node_id
-    const detail = change.detail ? ` · ${change.detail}` : ''
-    return aiRow(`${label}（${change.node_id}）${detail}`, change.op)
-  })
-  const blocks = [
-    badge,
-    aiBlock('目标', [
-      aiRow(spec.goal || ''),
-      aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
-      aiRow(`输出字段：${aiTextList(spec.fields)}`),
-      aiRow(`展开后采集：${spec.expand_before_extract ? '是' : '否'} · 保存格式：${spec.output_format || 'json'}`),
-    ]),
-    aiBlock('验收条件', (review.acceptance_spec || []).map((rule) =>
-      aiRow(`${rule.target || rule.predicate} · ${rule.predicate}${rule.required ? '' : '（可选）'}`),
-    )),
-    aiBlock('中文元素', (review.element_requests || []).map((item) =>
-      aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`),
-    )),
-    aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
-  ]
-  if ((review.unresolved || []).length) {
-    blocks.push(aiBlock('未决项（清零后才能应用）', [
-      aiRow(aiTextList(review.unresolved), 'aiDraftUnresolved'),
-    ]))
-  }
-  el.aiDraftReview.replaceChildren(...blocks)
   if (el.aiDraftApply) {
-    el.aiDraftApply.disabled = review.status !== 'ready' || !AI_DRAFT.id
+    el.aiDraftApply.disabled = !review || review.status !== 'ready' || !AI_DRAFT.id
   }
+  if (el.aiDraftSend) el.aiDraftSend.disabled = !AI_DRAFT.id
+  if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = !AI_DRAFT.id
+  el.aiDraftReview.scrollIntoView({ block: 'nearest' })
 }
 
 function openAiDraftPanel() {
@@ -3396,6 +3422,7 @@ async function generateAiDraft() {
   AI_DRAFT.review = null
   AI_DRAFT.path = currentPath
   renderAiReview(null)
+  appendUserMessage(goal)
   aiSetNote('正在生成草稿…')
   if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = true
   try {
@@ -3419,6 +3446,79 @@ async function generateAiDraft() {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
   } finally {
     if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = false
+  }
+}
+
+function appendUserMessage(text) {
+  if (!el.aiChatLog || !el.aiDraftReview) return
+  const row = mk('div', 'aiChatMsg user')
+  row.append(mk('div', 'aiChatBubble', String(text ?? '')))
+  el.aiChatLog.append(row)
+  // 用户气泡始终在当前审阅卡片之前，保持「你问 → 模型答」的时间顺序。
+  el.aiChatLog.append(el.aiDraftReview)
+  row.scrollIntoView({ block: 'nearest' })
+}
+
+async function sendAiDraftMessage() {
+  if (!AI_DRAFT.id) return
+  const text = String(el.aiDraftMessage?.value || '').trim()
+  if (!text) {
+    aiSetNote('先输入补充说明或回答。', 'error')
+    return
+  }
+  appendUserMessage(text)
+  el.aiDraftMessage.value = ''
+  aiSetNote('正在根据补充重新生成…')
+  if (el.aiDraftSend) el.aiDraftSend.disabled = true
+  try {
+    const res = await ppx.call('rpa.aiDraftMessage', {
+      draft_id: AI_DRAFT.id,
+      path: AI_DRAFT.path,
+      message: text,
+      provider: el.aiDraftProvider?.value || 'deepseek',
+      config_path: '',
+    })
+    if (!res || !res.ok) {
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '生成失败'}`, 'error')
+      return
+    }
+    AI_DRAFT.review = res.review
+    renderAiReview(res.review)
+    const label = `${res.review.provider}/${res.review.model}`
+    aiSetNote(`草稿已更新 · ${label} · ${res.ms ?? 0} ms`, res.review.status === 'ready' ? 'ok' : 'warn')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  } finally {
+    if (el.aiDraftSend) el.aiDraftSend.disabled = !AI_DRAFT.id
+  }
+}
+
+async function revalidateAiDraft() {
+  if (!AI_DRAFT.id) return
+  aiSetNote('正在本地重校验（不调用模型）…')
+  if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = true
+  try {
+    const res = await ppx.call('rpa.aiDraftRevalidate', {
+      draft_id: AI_DRAFT.id,
+      path: AI_DRAFT.path,
+    })
+    if (!res || !res.ok) {
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '重校验失败'}`, 'error')
+      return
+    }
+    AI_DRAFT.review = res.review
+    renderAiReview(res.review)
+    const cleared = res.cleared || []
+    aiSetNote(
+      cleared.length
+        ? `已清除 ${cleared.length} 个待捕获项 · ${res.review.status === 'ready' ? '可以应用了' : '仍有未决项'}`
+        : '没有可清除的捕获项：请先按未决项的中文名捕获元素',
+      cleared.length && res.review.status === 'ready' ? 'ok' : 'warn',
+    )
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  } finally {
+    if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = !AI_DRAFT.id
   }
 }
 
@@ -5726,6 +5826,8 @@ el.aiDraftClose?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftCancel?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftGenerate?.addEventListener('click', generateAiDraft)
 el.aiDraftApply?.addEventListener('click', applyAiDraft)
+el.aiDraftSend?.addEventListener('click', sendAiDraftMessage)
+el.aiDraftRevalidate?.addEventListener('click', revalidateAiDraft)
 
 /* ---- 运行 ---------------------------------------------------------------
  * 执行不在页面线程里：后端 spawn `rpa-core run` 子进程，这里只轮询事件流。

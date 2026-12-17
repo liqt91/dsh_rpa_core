@@ -143,7 +143,7 @@
       <div id="compileOut" class="compileOut"></div>
     </section>
     <!-- 设计期 AI 草稿审阅（S3）：模型输出只停在审阅面，人工确认后才原子替换流程。
-         目标/验收/元素/节点差异分块展示；未决项不清零时「应用到流程」保持禁用。 -->
+         对话式：模型把未决项列出来，用户在下方逐条回答；补完元素可本地重校验，未决清零才能应用。 -->
     <div id="aiDraftPanel" class="modal" hidden>
       <div class="modalBox aiDraftBox" role="dialog" aria-modal="true" aria-labelledby="aiDraftTitle">
         <div class="modalHead">
@@ -151,7 +151,7 @@
           <button type="button" id="aiDraftClose" class="modalClose" aria-label="关闭">×</button>
         </div>
         <div class="modalBody">
-          <div class="aiDraftHint">草稿只在设计期生成。审阅目标、验收条件和中文元素后再决定是否应用；未决项未清零不能保存。</div>
+          <div class="aiDraftHint">草稿只在设计期生成。像对话一样补齐信息：模型列出未决项，你逐条回答后点「发送补充」；元素捕获后点「补完元素后重校验」（不调用模型）。未决项清零才能应用。</div>
           <label class="modalField">
             <span class="modalLabel">模型提供方（密钥只从本地配置/环境变量读取，不会写进流程）</span>
             <select id="aiDraftProvider" class="modalInput">
@@ -167,8 +167,18 @@
             <button type="button" id="aiDraftGenerate" class="primary">生成草稿</button>
             <span id="aiDraftNote" class="modalNote"></span>
           </div>
-          <div id="aiDraftReview" class="aiDraftReview" aria-live="polite">
-            <div class="aiDraftEmpty">还没有草稿。填写目标后点「生成草稿」。</div>
+          <div id="aiChatLog" class="aiChatLog" aria-live="polite">
+            <div id="aiDraftReview" class="aiDraftReview">
+              <div class="aiDraftEmpty">还没有对话。填写目标后点「生成草稿」。</div>
+            </div>
+          </div>
+          <div class="aiDraftChatRow">
+            <textarea id="aiDraftMessage" class="modalInput aiDraftMessage" rows="2" placeholder="回答上面的问题，或补充起始页/关键词/保存路径等；发送后按全部补充重新生成"></textarea>
+            <div class="aiDraftChatButtons">
+              <button type="button" id="aiDraftSend" disabled>发送补充</button>
+              <button type="button" id="aiDraftRevalidate" disabled>补完元素后重校验</button>
+              <span class="aiDraftChatTip">重校验不调用模型，只清除已捕获元素的未决项</span>
+            </div>
           </div>
         </div>
         <div class="modalBar">

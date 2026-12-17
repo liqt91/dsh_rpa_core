@@ -67,6 +67,7 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
     }
     facts = {
         "goal": request.goal,
+        "conversation_notes": request.notes,
         "mode": request.mode,
         "repair_round": request.repair_round,
         "validation_errors": request.validation_errors,
@@ -118,6 +119,9 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
         "输出必须是符合 draft_schema 的单个 JSON 对象，不要 Markdown。"
         "workflow 字段必须严格遵循 workflow_shape 与 workflow_shape_rules。"
         "缺少起始页、元素或业务口径时写入 unresolved，不得假装已经具备。"
+        "conversation_notes 是用户逐轮补充的真实信息：必须优先采用，"
+        "与最初 goal 冲突时以后补充为准；notes 里已明确的信息不得再写入 unresolved，"
+        "仍不确定的事项才保留为未决项，并尽量写成具体可回答的问题。"
     )
     return [
         {"role": "system", "content": system},

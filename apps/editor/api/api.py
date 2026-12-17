@@ -2516,6 +2516,47 @@ def _ai_failure(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "code": str(code), "error": str(exc)}
 
 
+def _ai_generate_review(
+    path: str,
+    goal: str,
+    notes: list[str],
+    provider: str,
+    config_path: str,
+    draft_id: str,
+) -> tuple[Any, bytes]:
+    """按当前流程快照 + 原目标 + 全部对话补充生成审阅面（模型只在这一步被调用）。"""
+    target = _flow_path(path)
+    document, raw = _read_document(target)
+    Workflow.model_validate(document)
+    catalog = _catalog_snapshot()
+    current_commands = {
+        str(node.get("command"))
+        for node in _walk_nodes(document.get("root") or {})
+        if node.get("type") == "action" and node.get("command")
+    }
+    allowed = sorted((set(_AI_ALLOWED_COMMANDS) | current_commands) & set(catalog))
+    package = build_capability_package(
+        catalog,
+        allowed_commands=allowed,
+        element_param_keys=element_capable_keys(),
+        existing_elements=_present_elements(path),
+        environment={"platform": sys.platform},
+    )
+    model, provider_name, model_name = _ai_provider(provider, config_path)
+    result = build_review(
+        GenerationRequest(
+            goal=goal, mode="create", package=package, notes=list(notes),
+        ),
+        model,
+        catalog,
+        draft_id=draft_id,
+        provider_name=provider_name,
+        model_name=model_name,
+        base_workflow=document,
+    )
+    return result, raw
+
+
 @api_method("rpa.aiDraftPreview")
 def ai_draft_preview(
     path: str,
@@ -2528,40 +2569,18 @@ def ai_draft_preview(
     target_text = (goal or "").strip()
     if not target_text:
         return {"ok": False, "code": "EMPTY_GOAL", "error": "请先说明要用自然语言做什么"}
+    draft_id = uuid.uuid4().hex
     try:
-        target = _flow_path(path)
-        document, raw = _read_document(target)
-        Workflow.model_validate(document)
-        catalog = _catalog_snapshot()
-        current_commands = {
-            str(node.get("command"))
-            for node in _walk_nodes(document.get("root") or {})
-            if node.get("type") == "action" and node.get("command")
-        }
-        allowed = sorted((set(_AI_ALLOWED_COMMANDS) | current_commands) & set(catalog))
-        package = build_capability_package(
-            catalog,
-            allowed_commands=allowed,
-            element_param_keys=element_capable_keys(),
-            existing_elements=_present_elements(path),
-            environment={"platform": sys.platform},
-        )
-        model, provider_name, model_name = _ai_provider(provider, config_path)
-        draft_id = uuid.uuid4().hex
-        result = build_review(
-            GenerationRequest(goal=target_text, mode="create", package=package),
-            model,
-            catalog,
-            draft_id=draft_id,
-            provider_name=provider_name,
-            model_name=model_name,
-            base_workflow=document,
+        result, raw = _ai_generate_review(
+            path, target_text, [], provider, config_path, draft_id,
         )
     except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
         return _ai_failure(exc)
 
     _AI_DRAFTS[draft_id] = {
         "path": path,
+        "goal": target_text,
+        "messages": [],
         "sha": _sha256(raw),
         "review": result.review,
         "draft": result.draft,
@@ -2571,6 +2590,106 @@ def ai_draft_preview(
         "ok": True,
         "draft_id": draft_id,
         "review": result.review.model_dump(mode="json"),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.aiDraftMessage")
+def ai_draft_message(
+    draft_id: str,
+    path: str,
+    message: str,
+    provider: str = "deepseek",
+    config_path: str = "",
+) -> dict[str, Any]:
+    """对话式补充：沿用原目标 + 全部补充重新生成，同一 draft_id 就地更新。"""
+    started = time.perf_counter()
+    entry = _AI_DRAFTS.get(draft_id)
+    if entry is None:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+    if entry["path"] != path:
+        return {
+            "ok": False,
+            "code": "DRAFT_PATH_MISMATCH",
+            "error": "草稿绑定的流程与当前流程不一致",
+        }
+    if entry["applied"]:
+        return {
+            "ok": False,
+            "code": "DRAFT_ALREADY_APPLIED",
+            "error": "这份草稿已经保存过，请新开对话",
+        }
+    text = (message or "").strip()
+    if not text:
+        return {"ok": False, "code": "EMPTY_MESSAGE", "error": "请先输入补充说明或回答"}
+    notes = [*entry.get("messages", []), text]
+    try:
+        result, raw = _ai_generate_review(
+            path, entry["goal"], notes, provider, config_path, draft_id,
+        )
+    except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
+        return _ai_failure(exc)
+    entry.update({
+        "messages": notes,
+        "review": result.review,
+        "draft": result.draft,
+        "sha": _sha256(raw),
+    })
+    return {
+        "ok": True,
+        "draft_id": draft_id,
+        "review": result.review.model_dump(mode="json"),
+        "messages": notes,
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.aiDraftRevalidate")
+def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
+    """本地重校验（不调用模型）：只清掉已捕获元素的 capture: 未决项。"""
+    started = time.perf_counter()
+    entry = _AI_DRAFTS.get(draft_id)
+    if entry is None:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+    if entry["path"] != path:
+        return {
+            "ok": False,
+            "code": "DRAFT_PATH_MISMATCH",
+            "error": "草稿绑定的流程与当前流程不一致",
+        }
+    if entry["applied"]:
+        return {"ok": False, "code": "DRAFT_ALREADY_APPLIED", "error": "这份草稿已经保存过"}
+    known = _present_elements(path)
+    unresolved: list[str] = []
+    cleared: list[str] = []
+    for item in entry["review"].unresolved:
+        name = item[len("capture:"):].strip() if item.startswith("capture:") else ""
+        if name and name in known:
+            cleared.append(item)
+        else:
+            unresolved.append(item)
+    if any(item.startswith("clarify:") for item in unresolved):
+        status = "needs_clarification"
+    elif unresolved:
+        status = "needs_capture"
+    else:
+        status = "ready"
+    review = entry["review"].model_copy(update={
+        "unresolved": unresolved,
+        "status": status,
+        "validation": {
+            "ok": True,
+            "status": status,
+            "repair_rounds": entry["review"].validation.get("repair_rounds", 0),
+            "revalidated": True,
+        },
+    })
+    entry["review"] = review
+    return {
+        "ok": True,
+        "draft_id": draft_id,
+        "review": review.model_dump(mode="json"),
+        "cleared": cleared,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
 

@@ -257,6 +257,32 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - 仍欠：真网站页面横幅肉眼核对；雪球/小红书实机业务验收（需登录态）；Kimi 未配 key；
   全门禁外层安全拦截；AST 模板/录制/漂移巡检未开工。
 
+## S3 对话式编排切片（2026-12-17）
+
+- 起因：审阅弹层把 `capture:` 元素与「起始页/关键词/保存路径/排序入口/滚动策略/登录态」等业务问题
+  混成一整段未决项，用户只能重写目标重跑，低效。改为**对话式收敛**：模型列问题，用户逐条回答。
+- 后端：
+  - `GenerationRequest.notes`（对话补充）；`build_prompt_messages` 注入 `conversation_notes`，system
+    约束「优先采用后补充、已答信息不得再进 unresolved、未决项写成具体可回答的问题」。
+  - `rpa.aiDraftMessage`：沿用原 goal + 全部 notes 重新生成，同一 draft_id 就地更新（messages/review/
+    sha 同步）；空消息/未知草稿/路径不符/已应用分别报 `EMPTY_MESSAGE`/`DRAFT_NOT_FOUND`/
+    `DRAFT_PATH_MISMATCH`/`DRAFT_ALREADY_APPLIED`。
+  - `rpa.aiDraftRevalidate`：**不调用模型**，只清「已捕获元素的 capture: 未决项」；非 capture 的
+    澄清/业务项一律保留；返回 cleared 与新状态。
+- 前端（对话式面板）：
+  - 消息流：用户目标/补充为用户气泡，审阅为助手卡片；上一轮真实审阅保留为历史卡片，
+    `#aiDraftReview` 复用渲染最新一轮。
+  - 底部补充输入 +「发送补充」（aiDraftMessage）+「补完元素后重校验」（aiDraftRevalidate，不调模型）。
+  - 未决项分两组：「待捕获元素」（去 capture: 前缀、按中文名列出，提示重校验）与「待确认信息」
+    （提示在下方回答）。应用到流程仍只在 ready 且 draft_id 存在时可用；模型输出仍全部 textContent。
+- 测试：后端新增 4 条（notes 累积且同 draft、守卫、重校验只清 capture 项且零模型调用、非 capture 项
+  保留并继续拦截应用）；Provider 新增 1 条 prompt notes 契约；`check_ai_draft_ui.mjs` 5→7 条
+  （对话补充→重新生成→历史卡片→空补充不发模型；本地重校验→清捕获项→解锁应用）。
+  三刀负向：重校验清掉全部未决项→1 红；丢历史 notes→1 红；发送按钮恒禁用→UI 1 红；均 md5 还原。
+  vite dist 已重建；ruff/架构/相关判据绿。
+- 仍欠：重校验目前只看 `elements/` 资产是否存在，不做活体命中验证；真实站点「现场搭建/探索」入口
+  仍未接 GUI；实机业务验收与全门禁外层拦截问题不变。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

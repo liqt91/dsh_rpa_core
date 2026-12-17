@@ -91,6 +91,9 @@ class WorkflowDraft(ContractModel):
 class GenerationRequest(ContractModel):
     mode: Literal["create", "edit", "repair"] = "create"
     goal: str = Field(min_length=1)
+    # 对话式编排：用户逐轮补充的真实信息（不是模型输出）；模型必须优先采用，
+    # 已明确的信息不得再写入 unresolved（见 real_provider 的提示词约束）。
+    notes: list[str] = Field(default_factory=list)
     repair_round: int = Field(default=0, ge=0, le=2)
     validation_errors: list[str] = Field(default_factory=list)
     package: CapabilityPackage

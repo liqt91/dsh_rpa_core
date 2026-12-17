@@ -65,6 +65,21 @@ def test_prompt_contains_allowed_capabilities_schema_and_safe_environment() -> N
     assert "must-not-be-sent" not in messages[1]["content"]
 
 
+def test_prompt_contains_conversation_notes_and_answered_items_rule() -> None:
+    """对话式编排：notes 必须进 prompt，且约束「已答信息不再进 unresolved」。"""
+    request = make_request().model_copy(update={
+        "notes": ["起始页是 https://demo.test/list", "保存到 _sandbox/out.json"],
+    })
+    messages = build_prompt_messages(request)
+    facts = json.loads(messages[1]["content"])
+    assert facts["conversation_notes"] == [
+        "起始页是 https://demo.test/list", "保存到 _sandbox/out.json",
+    ]
+    system = messages[0]["content"]
+    assert "conversation_notes" in system
+    assert "不得再写入 unresolved" in system
+
+
 def test_prompt_contains_ast_shape_and_reference_rules() -> None:
     """真实模型现场探索暴露：只给 draft_schema 会让模型自造非法 workflow 形状。
 

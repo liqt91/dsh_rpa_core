@@ -1300,6 +1300,9 @@
     **重载后真机复核双过**：扩展 0.18.0 时 live_observe_probe 以 MutationObserver 取证，
     横幅含流程/节点/元素/会话且只在目标 tab、命令后清除；后台 A 截图中心红页、B 保持前台。
     live_build_probe 回归 5 证据；DeepSeek 复测 check-provider ok、现场探索 needs_capture。
+    **对话式编排**：aiDraftMessage 累积补充重生成（同 draft 就地更新）、aiDraftRevalidate 本地
+    清捕获项（不调模型）；审阅面板改消息流、未决项分「待捕获元素/待确认信息」，应用到流程仍
+    只在 ready 可用；后端 4+Provider 1 条、UI 判据 7 条、三刀负向还原，vite dist 已重建。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；

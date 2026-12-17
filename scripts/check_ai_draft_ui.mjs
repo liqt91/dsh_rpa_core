@@ -45,11 +45,14 @@ check('结构层：入口、审阅面与两个 RPC 都在，模型输出不走 i
   for (const id of [
     'aiDraftBtn', 'aiDraftPanel', 'aiDraftProvider', 'aiDraftGoal',
     'aiDraftGenerate', 'aiDraftApply', 'aiDraftNote', 'aiDraftReview',
+    'aiChatLog', 'aiDraftMessage', 'aiDraftSend', 'aiDraftRevalidate',
   ]) {
     assert(html.includes(`id="${id}"`), `editor.html 缺 #${id}`)
   }
   assert(mainSrc.includes("ppx.call('rpa.aiDraftPreview'"), '没有预览 RPC')
   assert(mainSrc.includes("ppx.call('rpa.aiDraftApply'"), '没有应用 RPC')
+  assert(mainSrc.includes("ppx.call('rpa.aiDraftMessage'"), '没有对话补充 RPC')
+  assert(mainSrc.includes("ppx.call('rpa.aiDraftRevalidate'"), '没有本地重校验 RPC')
   const from = mainSrc.indexOf('/* ---- 设计期 AI 草稿审阅')
   const to = mainSrc.indexOf('/* ---- 流程与编译', from)
   assert(from > 0 && to > from, 'AI 草稿审阅代码块边界找不到')
@@ -148,6 +151,8 @@ const doc = {
 const calls = []
 let previewResponse = null
 let applyResponse = null
+let messageResponse = null
+let revalidateResponse = null
 const sandbox = {
   document: doc,
   ppx: {
@@ -158,6 +163,8 @@ const sandbox = {
       }
       if (name === 'rpa.aiDraftPreview') return previewResponse
       if (name === 'rpa.aiDraftApply') return applyResponse
+      if (name === 'rpa.aiDraftMessage') return messageResponse
+      if (name === 'rpa.aiDraftRevalidate') return revalidateResponse
       if (name === 'rpa.openFlow') {
         return { name: 'probe', path: args.path, sha: 'abc', cards: [], inputs: {} }
       }
@@ -243,6 +250,46 @@ await checkAsync('校验通过后可应用，写盘后重开流程并关闭审�
   assert(applied && applied.args.draft_id === 'd2', '应用 RPC 参数不对')
   assert(calls.some((c) => c.name === 'rpa.openFlow'), '保存后没有重开流程')
   assert(nodeById('aiDraftPanel').hidden === true, '应用成功后审阅面没关')
+})
+
+await checkAsync('对话补充：发送后按补充重新生成，旧审阅保留为历史卡片', async () => {
+  previewResponse = { ok: true, draft_id: 'd3', review: blockedReview, ms: 1 }
+  messageResponse = { ok: true, draft_id: 'd3', review: readyReview, messages: ['补充：保存到 out.json'], ms: 3 }
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  assert(nodeById('aiDraftApply').disabled === true, '未决草稿竟然可应用')
+  assert(nodeById('aiDraftSend').disabled === false, '生成后发送补充仍禁用')
+  assert(nodeById('aiDraftRevalidate').disabled === false, '生成后重校验仍禁用')
+  assert(allText(nodeById('aiDraftReview')).includes('待捕获元素'), '未决项没按待捕获元素分组')
+  nodeById('aiDraftMessage').value = '补充：保存到 out.json'
+  await nodeById('aiDraftSend').click()
+  await settle()
+  const sent = calls.find((c) => c.name === 'rpa.aiDraftMessage')
+  assert(sent && sent.args.draft_id === 'd3' && sent.args.message === '补充：保存到 out.json', '补充 RPC 参数不对')
+  assert(nodeById('aiDraftApply').disabled === false, '补充后 ready 仍不可应用')
+  const log = nodeById('aiChatLog')
+  assert(allText(log).includes('补充：保存到 out.json'), '用户补充没有进入消息流')
+  const history = log.children.filter((c) => hasClass(c, 'aiChatMsg') && hasClass(c, 'assistant'))
+  assert(history.length >= 1, '旧审阅没有保留为历史卡片')
+  // 空补充不发模型请求
+  const before = calls.filter((c) => c.name === 'rpa.aiDraftMessage').length
+  nodeById('aiDraftMessage').value = '   '
+  await nodeById('aiDraftSend').click()
+  await settle()
+  assert(calls.filter((c) => c.name === 'rpa.aiDraftMessage').length === before, '空补充竟然调用了模型')
+})
+
+await checkAsync('补完元素后本地重校验，只清捕获项并解锁应用', async () => {
+  previewResponse = { ok: true, draft_id: 'd4', review: blockedReview, ms: 1 }
+  revalidateResponse = { ok: true, draft_id: 'd4', review: readyReview, cleared: ['capture:帖子列表'], ms: 1 }
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  await nodeById('aiDraftRevalidate').click()
+  await settle()
+  const call = calls.find((c) => c.name === 'rpa.aiDraftRevalidate')
+  assert(call && call.args.draft_id === 'd4', '重校验 RPC 参数不对')
+  assert(nodeById('aiDraftApply').disabled === false, '重校验后 ready 仍不可应用')
+  assert(allText(nodeById('aiDraftNote')).includes('已清除'), '重校验没有清除提示')
 })
 
 await checkAsync('模型错误回执显示错误码且不误应用', async () => {

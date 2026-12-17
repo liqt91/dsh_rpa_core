@@ -232,3 +232,92 @@ def test_missing_provider_config_returns_structured_error(editor, monkeypatch) -
     )
     assert result["ok"] is False and result["code"] == "missing_credentials"
     assert "api_key" in result["error"] and "sk-" not in result["error"]
+
+
+def test_message_turn_accumulates_notes_and_regenerates_same_draft(editor) -> None:
+    rel = _make_flow(editor)
+    preview = _preview(editor, rel)
+    provider = editor._AI_TEST_PROVIDER
+    before = len(provider.calls)
+    result = editor.ai_draft_message(
+        preview["draft_id"], rel, "保存到 _sandbox/out.json", provider="fake",
+    )
+    assert result["ok"] is True, result
+    assert result["draft_id"] == preview["draft_id"]
+    assert result["messages"] == ["保存到 _sandbox/out.json"]
+    # 同一草稿就地更新，模型仍拿到原目标 + 全部补充，不丢对话上下文。
+    assert len(provider.calls) == before + 1
+    last = provider.calls[-1]
+    assert last.goal == GOAL
+    assert last.notes == ["保存到 _sandbox/out.json"]
+    assert result["review"]["status"] == "ready"
+    entry = editor._AI_DRAFTS[preview["draft_id"]]
+    assert entry["messages"] == ["保存到 _sandbox/out.json"]
+
+    # 第二轮补充继续累积（不覆盖第一轮）。
+    editor.ai_draft_message(preview["draft_id"], rel, "最多保留 5 条", provider="fake")
+    assert provider.calls[-1].notes == ["保存到 _sandbox/out.json", "最多保留 5 条"]
+
+
+def test_message_turn_guards_missing_draft_empty_message_and_path(editor) -> None:
+    rel = _make_flow(editor)
+    preview = _preview(editor, rel)
+    missing = editor.ai_draft_message("no-such-draft", rel, "补充", provider="fake")
+    assert missing["ok"] is False and missing["code"] == "DRAFT_NOT_FOUND"
+    empty = editor.ai_draft_message(preview["draft_id"], rel, "   ", provider="fake")
+    assert empty["ok"] is False and empty["code"] == "EMPTY_MESSAGE"
+    other = editor.ai_draft_message(
+        preview["draft_id"], "workflows/other/workflow.json", "补充", provider="fake",
+    )
+    assert other["ok"] is False and other["code"] == "DRAFT_PATH_MISMATCH"
+
+
+def test_revalidate_clears_capture_items_without_calling_model(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    preview = _preview(editor, rel)
+    assert preview["review"]["status"] == "needs_capture"
+    provider = editor._AI_TEST_PROVIDER
+    before = len(provider.calls)
+
+    # 只捕获了「雪球搜索框」、但草稿实际引用的是「帖子列表」——不应被清掉。
+    result = editor.ai_draft_revalidate(preview["draft_id"], rel)
+    assert result["ok"] is True
+    assert result["review"]["status"] == "needs_capture"
+    assert result["cleared"] == []
+
+    elements = (editor.WORKSPACE / rel).parent / "elements"
+    elements.mkdir(exist_ok=True)
+    (elements / "帖子列表.json").write_text(
+        json.dumps({"kind": "browser", "selector": {"css": "#probe"}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    result = editor.ai_draft_revalidate(preview["draft_id"], rel)
+    assert result["review"]["status"] == "ready"
+    assert result["review"]["unresolved"] == []
+    assert result["cleared"] == ["capture:帖子列表"]
+    # 重校验完全不调模型。
+    assert len(provider.calls) == before
+
+
+def test_revalidate_keeps_non_capture_unresolved(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    document["unresolved"] = ["clarify:保存路径未明确"]
+    _use_fake(editor, document)
+    preview = editor.ai_draft_preview(rel, GOAL, provider="fake")
+    assert preview["review"]["status"] == "needs_clarification"
+
+    elements = (editor.WORKSPACE / rel).parent / "elements"
+    elements.mkdir(exist_ok=True)
+    (elements / "帖子列表.json").write_text(
+        json.dumps({"kind": "browser", "selector": {"css": "#probe"}}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    result = editor.ai_draft_revalidate(preview["draft_id"], rel)
+    assert result["review"]["status"] == "needs_clarification"
+    assert result["review"]["unresolved"] == ["clarify:保存路径未明确"]
+    assert result["cleared"] == ["capture:帖子列表"]
+    # 业务澄清项没被重校验误清，应用仍应被拦。
+    applied = editor.ai_draft_apply(preview["draft_id"], rel)
+    assert applied["ok"] is False and applied["code"] == "DRAFT_UNRESOLVED"
