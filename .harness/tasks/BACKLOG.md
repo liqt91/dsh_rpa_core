@@ -1305,6 +1305,8 @@
     只在 ready 可用；后端 4+Provider 1 条、UI 判据 7 条、三刀负向还原，vite dist 已重建。
     **对话 Agent 化**：助手卡片头、等待状态卡（阶段+耗时+动态圆点）、逐条「回复这条」预填、
     回车发送；提示词未决项收敛为最多 6 条可答问题；UI 判据 9 条、两刀负向还原。
+    **纯对话形态（chat-demo）**：单一输入框 sendAiChat（首轮 preview/后续 message）、自然语言
+    摘要+折叠详情、新对话按钮、应用后自动 resetAiChat；UI 判据 9 条、两刀负向还原。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；

@@ -75,8 +75,6 @@ const el = {
   aiDraftPanel: document.querySelector('#aiDraftPanel'),
   aiDraftClose: document.querySelector('#aiDraftClose'),
   aiDraftProvider: document.querySelector('#aiDraftProvider'),
-  aiDraftGoal: document.querySelector('#aiDraftGoal'),
-  aiDraftGenerate: document.querySelector('#aiDraftGenerate'),
   aiDraftApply: document.querySelector('#aiDraftApply'),
   aiDraftCancel: document.querySelector('#aiDraftCancel'),
   aiDraftNote: document.querySelector('#aiDraftNote'),
@@ -85,6 +83,7 @@ const el = {
   aiDraftMessage: document.querySelector('#aiDraftMessage'),
   aiDraftSend: document.querySelector('#aiDraftSend'),
   aiDraftRevalidate: document.querySelector('#aiDraftRevalidate'),
+  aiDraftNew: document.querySelector('#aiDraftNew'),
   run: document.querySelector('#runBtn'),
   stop: document.querySelector('#stopBtn'),
   runBox: document.querySelector('#runBox'),
@@ -3392,15 +3391,46 @@ function aiQuestionRow(text) {
   return row
 }
 
+function aiSummaryParts(review, captureItems, otherItems) {
+  const added = (review.changes || []).filter((change) => change.op === 'add').length
+  if (review.status === 'ready') {
+    return [
+      `这版草稿已经通过校验（新增 ${added} 个节点），可以保存了。`,
+      '确认后点下方「应用到流程」，我会原子替换当前流程。',
+    ]
+  }
+  const parts = [`我按你的目标起草了一版流程（新增 ${added} 个节点），但还不能直接保存。`]
+  if (otherItems.length) {
+    parts.push(`还有 ${otherItems.length} 个信息要你确认，点「回复这条」逐条告诉我，或直接补充。`)
+  }
+  if (captureItems.length) {
+    parts.push(`有 ${captureItems.length} 个元素还没捕获，捕获后点「补完元素后重校验」，不用重新生成。`)
+  }
+  return parts
+}
+
 function renderAiReview(review) {
-  if (!el.aiDraftReview || !el.aiChatLog) return
+  if (!el.aiChatLog) return
+  // #aiDraftReview 始终指向最新一条助手气泡；旧气泡保留为对话历史。
+  const previous = document.querySelector('#aiDraftReview')
+  if (previous) previous.removeAttribute('id')
+  if (!review) el.aiChatLog.replaceChildren()
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+
   if (!review) {
-    // 新对话/重置：清空消息流，只留当前审阅卡片的空状态。
-    el.aiChatLog.replaceChildren(el.aiDraftReview)
-    delete el.aiDraftReview.dataset.hasReview
-    el.aiDraftReview.replaceChildren(aiRow('还没有对话。填写目标后点「生成草稿」。', 'aiDraftEmpty'))
+    bubble.replaceChildren(mk(
+      'div', 'aiDraftEmpty',
+      '我是流程助手。先用一句话描述要做的流程，比如「打开头条，按最新排序抓 30 条标题存成 JSON」。有信息缺口我会逐条问你，元素缺失会告诉你去捕获什么。',
+    ))
   } else {
     const spec = review.goal_spec || {}
+    const captureItems = (review.unresolved || []).filter((item) => String(item).startsWith('capture:'))
+    const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
     const badge = mk(
       'span',
       `aiDraftBadge ${review.status === 'ready' ? 'ready' : 'blocked'}`,
@@ -3412,13 +3442,25 @@ function renderAiReview(review) {
       badge,
       mk('span', 'aiDraftModel', `${review.provider || ''}/${review.model || ''}`),
     )
+    const blocks = [head]
+    for (const part of aiSummaryParts(review, captureItems, otherItems)) {
+      blocks.push(mk('p', 'aiDraftParagraph', part))
+    }
+    if (otherItems.length) {
+      blocks.push(aiBlock('需要你确认', otherItems.map((item) => aiQuestionRow(item))))
+    }
+    if (captureItems.length) {
+      blocks.push(aiBlock('待捕获元素',
+        captureItems.map((item) => aiRow(String(item).slice('capture:'.length), 'aiDraftUnresolved'))))
+    }
     const changes = (review.changes || []).map((change) => {
       const label = change.command || change.kind || change.node_id
       const detail = change.detail ? ` · ${change.detail}` : ''
       return aiRow(`${label}（${change.node_id}）${detail}`, change.op)
     })
-    const blocks = [
-      head,
+    const details = mk('details', 'aiDraftDetails')
+    details.append(mk('summary', 'aiDraftDetailsSummary', '草稿详情（目标 / 验收 / 元素 / 差异）'))
+    details.append(
       aiBlock('目标', [
         aiRow(spec.goal || ''),
         aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
@@ -3432,29 +3474,25 @@ function renderAiReview(review) {
         aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`),
       )),
       aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
-    ]
-    // 未决项分组：capture: 元素靠捕获+本地重校验清除；其余业务问题靠对话回答清除。
-    const captureItems = (review.unresolved || []).filter((item) => String(item).startsWith('capture:'))
-    const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
-    if (captureItems.length) {
-      blocks.push(aiBlock('待捕获元素（捕获后点「补完元素后重校验」）',
-        captureItems.map((item) => aiRow(String(item).slice('capture:'.length), 'aiDraftUnresolved'))))
-    }
-    if (otherItems.length) {
-      blocks.push(aiBlock('待确认信息（可点「回复这条」逐条回答）',
-        otherItems.map((item) => aiQuestionRow(item))))
-    }
-    el.aiDraftReview.replaceChildren(...blocks)
-    el.aiDraftReview.dataset.hasReview = '1'
+    )
+    blocks.push(details)
+    bubble.replaceChildren(...blocks)
   }
-  // 当前审阅卡片始终在消息流末尾；用户气泡插入在它之前。
-  el.aiChatLog.append(el.aiDraftReview)
   if (el.aiDraftApply) {
     el.aiDraftApply.disabled = !review || review.status !== 'ready' || !AI_DRAFT.id
   }
-  if (el.aiDraftSend) el.aiDraftSend.disabled = !AI_DRAFT.id
+  // 发送按钮始终可用（首轮是目标，后续是补充）；重校验只在有草稿时可用。
+  if (el.aiDraftSend) el.aiDraftSend.disabled = false
   if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = !AI_DRAFT.id
-  el.aiDraftReview.scrollIntoView({ block: 'nearest' })
+  card.scrollIntoView({ block: 'nearest' })
+}
+
+function resetAiChat() {
+  endAiPending()
+  AI_DRAFT.id = ''
+  AI_DRAFT.review = null
+  AI_DRAFT.path = currentPath || ''
+  renderAiReview(null)
 }
 
 function openAiDraftPanel() {
@@ -3468,101 +3506,59 @@ function closeAiDraftPanel() {
   if (el.aiDraftPanel) el.aiDraftPanel.hidden = true
 }
 
-async function generateAiDraft() {
-  if (!currentPath || !el.aiDraftGoal) return
-  const goal = String(el.aiDraftGoal.value || '').trim()
-  if (!goal) {
-    aiSetNote('先用一句话说明要生成什么流程。', 'error')
+function appendUserMessage(text) {
+  if (!el.aiChatLog) return
+  const row = mk('div', 'aiChatMsg user')
+  const bubble = mk('div', 'aiChatBubble')
+  aiFillText(bubble, text)
+  row.append(bubble)
+  el.aiChatLog.append(row)
+  row.scrollIntoView({ block: 'nearest' })
+}
+
+// 与真实聊天一致：同一个输入框，首轮是目标、后续是补充/回答；空输入不发请求。
+async function sendAiChat() {
+  const text = String(el.aiDraftMessage?.value || '').trim()
+  if (!text) {
+    aiSetNote(AI_DRAFT.id ? '先输入补充或回答。' : '先用一句话描述要做的流程。', 'error')
     return
   }
-  AI_DRAFT.id = ''
-  AI_DRAFT.review = null
-  AI_DRAFT.path = currentPath
-  renderAiReview(null)
-  appendUserMessage(goal)
-  beginAiPending('正在生成草稿（模型调用中）…')
-  aiSetNote('正在生成草稿…')
-  if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = true
+  if (!currentPath) {
+    aiSetNote('请先打开一个流程，再开始对话。', 'error')
+    return
+  }
+  const isFirst = !AI_DRAFT.id
+  if (isFirst) {
+    AI_DRAFT.path = currentPath
+    AI_DRAFT.review = null
+  }
+  appendUserMessage(text)
+  el.aiDraftMessage.value = ''
+  beginAiPending(isFirst ? '正在生成草稿（模型调用中）…' : '正在根据补充重新生成…')
+  aiSetNote(isFirst ? '正在生成草稿…' : '正在根据补充重新生成…')
+  if (el.aiDraftSend) el.aiDraftSend.disabled = true
   try {
-    const res = await ppx.call('rpa.aiDraftPreview', {
-      path: currentPath,
-      goal,
-      provider: el.aiDraftProvider?.value || 'deepseek',
-      config_path: '',
-    })
+    const provider = el.aiDraftProvider?.value || 'deepseek'
+    const res = await ppx.call(isFirst ? 'rpa.aiDraftPreview' : 'rpa.aiDraftMessage', isFirst
+      ? { path: currentPath, goal: text, provider, config_path: '' }
+      : { draft_id: AI_DRAFT.id, path: AI_DRAFT.path, message: text, provider, config_path: '' })
     if (!res || !res.ok) {
-      const code = res?.code || 'AI_ERROR'
-      aiSetNote(`${code}: ${res?.error || '生成失败'}`, 'error')
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '生成失败'}`, 'error')
       return
     }
     AI_DRAFT.id = res.draft_id
     AI_DRAFT.review = res.review
     renderAiReview(res.review)
     const label = `${res.review.provider}/${res.review.model}`
-    aiSetNote(`草稿已生成 · ${label} · ${res.ms ?? 0} ms`, res.review.status === 'ready' ? 'ok' : 'warn')
+    aiSetNote(
+      `${isFirst ? '草稿已生成' : '草稿已更新'} · ${label} · ${res.ms ?? 0} ms`,
+      res.review.status === 'ready' ? 'ok' : 'warn',
+    )
   } catch (error) {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
   } finally {
     endAiPending()
-    if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = false
-  }
-}
-
-function archiveAiReview() {
-  if (!el.aiDraftReview || el.aiDraftReview.dataset.hasReview !== '1') return
-  const history = mk('div', 'aiChatMsg assistant')
-  const historyBody = mk('div', 'aiDraftReview history')
-  historyBody.replaceChildren(...el.aiDraftReview.children)
-  history.append(historyBody)
-  el.aiChatLog.append(history)
-  el.aiDraftReview.replaceChildren()
-  delete el.aiDraftReview.dataset.hasReview
-}
-
-function appendUserMessage(text) {
-  if (!el.aiChatLog || !el.aiDraftReview) return
-  const row = mk('div', 'aiChatMsg user')
-  row.append(mk('div', 'aiChatBubble', String(text ?? '')))
-  el.aiChatLog.append(row)
-  // 用户气泡始终在当前审阅卡片之前，保持「你问 → 模型答」的时间顺序。
-  el.aiChatLog.append(el.aiDraftReview)
-  row.scrollIntoView({ block: 'nearest' })
-}
-
-async function sendAiDraftMessage() {
-  if (!AI_DRAFT.id) return
-  const text = String(el.aiDraftMessage?.value || '').trim()
-  if (!text) {
-    aiSetNote('先输入补充说明或回答。', 'error')
-    return
-  }
-  archiveAiReview()
-  appendUserMessage(text)
-  el.aiDraftMessage.value = ''
-  beginAiPending('正在根据补充重新生成…')
-  aiSetNote('正在根据补充重新生成…')
-  if (el.aiDraftSend) el.aiDraftSend.disabled = true
-  try {
-    const res = await ppx.call('rpa.aiDraftMessage', {
-      draft_id: AI_DRAFT.id,
-      path: AI_DRAFT.path,
-      message: text,
-      provider: el.aiDraftProvider?.value || 'deepseek',
-      config_path: '',
-    })
-    if (!res || !res.ok) {
-      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '生成失败'}`, 'error')
-      return
-    }
-    AI_DRAFT.review = res.review
-    renderAiReview(res.review)
-    const label = `${res.review.provider}/${res.review.model}`
-    aiSetNote(`草稿已更新 · ${label} · ${res.ms ?? 0} ms`, res.review.status === 'ready' ? 'ok' : 'warn')
-  } catch (error) {
-    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
-  } finally {
-    endAiPending()
-    if (el.aiDraftSend) el.aiDraftSend.disabled = !AI_DRAFT.id
+    if (el.aiDraftSend) el.aiDraftSend.disabled = false
   }
 }
 
@@ -3614,6 +3610,8 @@ async function applyAiDraft() {
     await openFlow(currentPath)
     aiSetNote('已原子保存并重新打开流程。', 'ok')
     closeAiDraftPanel()
+    // 应用成功后开启新一轮对话，避免下一句目标落到「已应用」的旧草稿上。
+    resetAiChat()
   } catch (error) {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
     if (el.aiDraftApply) el.aiDraftApply.disabled = false
@@ -5899,15 +5897,15 @@ el.compile.addEventListener('click', async () => {
 el.aiDraft?.addEventListener('click', openAiDraftPanel)
 el.aiDraftClose?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftCancel?.addEventListener('click', closeAiDraftPanel)
-el.aiDraftGenerate?.addEventListener('click', generateAiDraft)
+el.aiDraftNew?.addEventListener('click', resetAiChat)
+el.aiDraftSend?.addEventListener('click', sendAiChat)
 el.aiDraftApply?.addEventListener('click', applyAiDraft)
-el.aiDraftSend?.addEventListener('click', sendAiDraftMessage)
 el.aiDraftRevalidate?.addEventListener('click', revalidateAiDraft)
 el.aiDraftMessage?.addEventListener('keydown', (event) => {
   // 与真实 AI 对话一致：Enter 发送，Shift+Enter 换行。
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
     event.preventDefault()
-    sendAiDraftMessage()
+    sendAiChat()
   }
 })
 

@@ -43,16 +43,16 @@ const css = fs.readFileSync(CSS, 'utf8')
 // ---- 结构层 --------------------------------------------------------------
 check('结构层：入口、审阅面与两个 RPC 都在，模型输出不走 innerHTML', () => {
   for (const id of [
-    'aiDraftBtn', 'aiDraftPanel', 'aiDraftProvider', 'aiDraftGoal',
-    'aiDraftGenerate', 'aiDraftApply', 'aiDraftNote', 'aiDraftReview',
-    'aiChatLog', 'aiDraftMessage', 'aiDraftSend', 'aiDraftRevalidate',
+    'aiDraftBtn', 'aiDraftPanel', 'aiDraftProvider',
+    'aiDraftApply', 'aiDraftNote', 'aiDraftReview',
+    'aiChatLog', 'aiDraftMessage', 'aiDraftSend', 'aiDraftRevalidate', 'aiDraftNew',
   ]) {
     assert(html.includes(`id="${id}"`), `editor.html 缺 #${id}`)
   }
-  assert(mainSrc.includes("ppx.call('rpa.aiDraftPreview'"), '没有预览 RPC')
-  assert(mainSrc.includes("ppx.call('rpa.aiDraftApply'"), '没有应用 RPC')
-  assert(mainSrc.includes("ppx.call('rpa.aiDraftMessage'"), '没有对话补充 RPC')
-  assert(mainSrc.includes("ppx.call('rpa.aiDraftRevalidate'"), '没有本地重校验 RPC')
+  assert(mainSrc.includes("'rpa.aiDraftPreview'"), '没有预览 RPC')
+  assert(mainSrc.includes("'rpa.aiDraftApply'"), '没有应用 RPC')
+  assert(mainSrc.includes("'rpa.aiDraftMessage'"), '没有对话补充 RPC')
+  assert(mainSrc.includes("'rpa.aiDraftRevalidate'"), '没有本地重校验 RPC')
   const from = mainSrc.indexOf('/* ---- 设计期 AI 草稿审阅')
   const to = mainSrc.indexOf('/* ---- 流程与编译', from)
   assert(from > 0 && to > from, 'AI 草稿审阅代码块边界找不到')
@@ -76,6 +76,7 @@ class El {
     this.hidden = false
     this.open = false
     this.disabled = false
+    this._id = ''
     this.style = { setProperty() {} }
     const self = this
     this.classList = {
@@ -92,6 +93,22 @@ class El {
       },
     }
   }
+  set id(value) {
+    this._id = String(value || '')
+    if (this._id) byId.set(this._id, this)
+  }
+  get id() { return this._id }
+  setAttribute(key, value) {
+    this.attributes[key] = value
+    if (key === 'id') this.id = value
+  }
+  removeAttribute(key) {
+    delete this.attributes[key]
+    if (key === 'id') {
+      if (byId.get(this._id) === this) byId.delete(this._id)
+      this._id = ''
+    }
+  }
   append(...nodes) {
     for (const node of nodes) {
       if (node.parent) node.parent.children = node.parent.children.filter((x) => x !== node)
@@ -104,7 +121,6 @@ class El {
     this.children = []
     this.append(...nodes)
   }
-  setAttribute(key, value) { this.attributes[key] = value }
   remove() {
     if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this)
     this.parent = null
@@ -224,19 +240,20 @@ await checkAsync('入口可点，空目标不会调模型', async () => {
   run('currentPath = "workflows/probe/workflow.json"')
   await nodeById('aiDraftBtn').click()
   assert(nodeById('aiDraftPanel').hidden === false, '点入口没打开审阅面')
-  nodeById('aiDraftGoal').value = ''
+  nodeById('aiDraftMessage').value = ''
   const before = calls.filter((c) => c.name === 'rpa.aiDraftPreview').length
-  await nodeById('aiDraftGenerate').click()
+  await nodeById('aiDraftSend').click()
   await settle()
   assert(calls.filter((c) => c.name === 'rpa.aiDraftPreview').length === before, '空目标竟然调用了模型')
   assert(allText(nodeById('aiDraftNote')).includes('一句话'), '空目标没有可操作提示')
 })
 
 await checkAsync('生成后展示目标/验收/元素/差异，未决草稿不能应用', async () => {
+  await nodeById('aiDraftNew').click()
   previewResponse = { ok: true, draft_id: 'd1', review: blockedReview, ms: 1 }
-  nodeById('aiDraftGoal').value = '抓取最新帖子的作者和正文'
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
   nodeById('aiDraftProvider').value = 'fake'
-  await nodeById('aiDraftGenerate').click()
+  await nodeById('aiDraftSend').click()
   await settle()
   const preview = calls.find((c) => c.name === 'rpa.aiDraftPreview')
   assert(preview && preview.args.goal === previewResponse.review.goal_spec.goal, '预览参数串了')
@@ -252,9 +269,11 @@ await checkAsync('生成后展示目标/验收/元素/差异，未决草稿不�
 })
 
 await checkAsync('校验通过后可应用，写盘后重开流程并关闭审阅面', async () => {
+  await nodeById('aiDraftNew').click()
   previewResponse = { ok: true, draft_id: 'd2', review: readyReview, ms: 2 }
   applyResponse = { ok: true, saved: true, sha: 'deadbeef' }
-  await nodeById('aiDraftGenerate').click()
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
+  await nodeById('aiDraftSend').click()
   await settle()
   assert(nodeById('aiDraftApply').disabled === false, '可应用草稿的按钮仍是禁用')
   await nodeById('aiDraftApply').click()
@@ -263,12 +282,15 @@ await checkAsync('校验通过后可应用，写盘后重开流程并关闭审�
   assert(applied && applied.args.draft_id === 'd2', '应用 RPC 参数不对')
   assert(calls.some((c) => c.name === 'rpa.openFlow'), '保存后没有重开流程')
   assert(nodeById('aiDraftPanel').hidden === true, '应用成功后审阅面没关')
+  assert(run('AI_DRAFT.id') === '', '应用成功后没有开启新对话')
 })
 
 await checkAsync('对话补充：发送后按补充重新生成，旧审阅保留为历史卡片', async () => {
+  await nodeById('aiDraftNew').click()
   previewResponse = { ok: true, draft_id: 'd3', review: blockedReview, ms: 1 }
   messageResponse = { ok: true, draft_id: 'd3', review: readyReview, messages: ['补充：保存到 out.json'], ms: 3 }
-  await nodeById('aiDraftGenerate').click()
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
+  await nodeById('aiDraftSend').click()
   await settle()
   assert(nodeById('aiDraftApply').disabled === true, '未决草稿竟然可应用')
   assert(nodeById('aiDraftSend').disabled === false, '生成后发送补充仍禁用')
@@ -282,8 +304,9 @@ await checkAsync('对话补充：发送后按补充重新生成，旧审阅保�
   assert(nodeById('aiDraftApply').disabled === false, '补充后 ready 仍不可应用')
   const log = nodeById('aiChatLog')
   assert(allText(log).includes('补充：保存到 out.json'), '用户补充没有进入消息流')
-  const history = log.children.filter((c) => hasClass(c, 'aiChatMsg') && hasClass(c, 'assistant'))
-  assert(history.length >= 1, '旧审阅没有保留为历史卡片')
+  const assistants = log.children.filter((c) => hasClass(c, 'aiChatMsg') && hasClass(c, 'assistant'))
+  assert(assistants.length >= 2, '旧回复没有保留为历史消息')
+  assert(allText(log).includes('待捕获元素'), '旧回复内容没有保留')
   // 空补充不发模型请求
   const before = calls.filter((c) => c.name === 'rpa.aiDraftMessage').length
   nodeById('aiDraftMessage').value = '   '
@@ -293,9 +316,11 @@ await checkAsync('对话补充：发送后按补充重新生成，旧审阅保�
 })
 
 await checkAsync('补完元素后本地重校验，只清捕获项并解锁应用', async () => {
+  await nodeById('aiDraftNew').click()
   previewResponse = { ok: true, draft_id: 'd4', review: blockedReview, ms: 1 }
   revalidateResponse = { ok: true, draft_id: 'd4', review: readyReview, cleared: ['capture:帖子列表'], ms: 1 }
-  await nodeById('aiDraftGenerate').click()
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
+  await nodeById('aiDraftSend').click()
   await settle()
   await nodeById('aiDraftRevalidate').click()
   await settle()
@@ -306,9 +331,10 @@ await checkAsync('补完元素后本地重校验，只清捕获项并解锁应�
 })
 
 await checkAsync('生成中有等待状态卡，完成后移除并显示助手卡片头', async () => {
+  await nodeById('aiDraftNew').click()
   previewDeferred = deferred()
-  nodeById('aiDraftGoal').value = '抓取最新帖子的作者和正文'
-  const clickPromise = nodeById('aiDraftGenerate').click()
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
+  const clickPromise = nodeById('aiDraftSend').click()
   await settle()
   const pendingText = allText(nodeById('aiChatLog'))
   assert(pendingText.includes('正在生成草稿'), '没有显示生成中状态')
@@ -328,7 +354,9 @@ await checkAsync('待确认信息可点「回复这条」预填，回车直接�
     review: { ...blockedReview, unresolved: ['capture:帖子列表', '保存路径未明确'] }, ms: 1,
   }
   messageResponse = { ok: true, draft_id: 'd6', review: readyReview, messages: ['关于「保存路径未明确」：out.json'], ms: 2 }
-  await nodeById('aiDraftGenerate').click()
+  await nodeById('aiDraftNew').click()
+  nodeById('aiDraftMessage').value = '抓取最新帖子的作者和正文'
+  await nodeById('aiDraftSend').click()
   await settle()
   const replyButtons = []
   const walk = (node) => {
@@ -350,8 +378,11 @@ await checkAsync('待确认信息可点「回复这条」预填，回车直接�
 })
 
 await checkAsync('模型错误回执显示错误码且不误应用', async () => {
+  // 开新对话，避免上一轮的草稿 id 让错误用例走成「补充」而不是「首轮生成」。
+  await nodeById('aiDraftNew').click()
   previewResponse = { ok: false, code: 'missing_credentials', error: '缺少模型配置' }
-  await nodeById('aiDraftGenerate').click()
+  nodeById('aiDraftMessage').value = '重新生成一版'
+  await nodeById('aiDraftSend').click()
   await settle()
   const note = allText(nodeById('aiDraftNote'))
   assert(note.includes('missing_credentials') && note.includes('缺少模型配置'), '错误被吞了')

@@ -984,11 +984,20 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .aiChatMsg.user { justify-content: flex-end; }
 .aiChatMsg.assistant { justify-content: flex-start; }
 .aiChatMsg.assistant .aiDraftReview { flex: 1 1 auto; max-height: none; overflow: visible; }
+.aiChatBody { display: flex; flex-direction: column; gap: 10px; }
+.aiDraftProvider { width: auto; min-width: 108px; margin-left: auto; }
 .aiChatBubble {
-  max-width: 85%; padding: 8px 12px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 8px;
+  max-width: 85%; padding: 10px 14px; border-radius: 12px;
   background: var(--sunken); border: 1px solid var(--border);
-  font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.aiAssistantBubble { max-width: 94%; }
+.aiDraftParagraph { margin: 0; }
+.aiDraftDetails { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--sunken); }
+.aiDraftDetailsSummary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.aiDraftDetails[open] .aiDraftDetailsSummary { margin-bottom: 8px; color: var(--text); }
+.aiDraftDetails > .aiDraftBlock { margin-top: 8px; }
 .aiDraftChatRow { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .aiDraftMessage { min-height: 54px; padding: 8px 10px; resize: vertical; }
 .aiDraftChatButtons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
