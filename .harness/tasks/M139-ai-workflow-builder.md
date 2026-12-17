@@ -237,6 +237,26 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - 仍欠：Kimi 真调（待密钥）；重载扩展后真机横幅/截图复核；真网站页面肉眼核对；
   雪球/小红书实机业务验收。后续 AST 模板、录制/演示、AI 修复与漂移巡检未开工。
 
+## S3 重载后真机复核与 DeepSeek 复测（2026-12-17）
+
+- 维护者重载扩展后 `status` 回显 `extVersion=0.18.0`（msedge，在线）。
+- `scripts/live_observe_probe.py` 改为「先挂 `MutationObserver` 记录 `#rpa-operation-hint` 变更、
+  执行后再回放日志」取证（命令会刷新横幅文案，命令间查询会被探针自身的 `page.eval` 覆盖——
+  前一版自污染已纠正）。实测 `banner_ok=true`、`screenshot_ok=true`：
+  - 横幅：带 opMeta 的 `page.call(click)` 在 A 页记录到
+    `RPA 正在操作此页面 · 点击 · 流程:现场横幅核对 · 节点:节点甲 · 元素:搜索框 · 会话:live-banner`，
+    命令结束后清除；B 页日志无流程元数据（只有探针自身 `page.eval` 文案）；点击实际生效
+    （`noop_clicks=1`、`matchedCount=1`）。
+  - 截图：B 在前台时按 tabId 截 A → 中心像素 `[220,40,40]`（红页），截 B `[40,40,220]`；
+    活跃标签仍为 B，未抢前台。报告 `_sandbox/live-observe-probe.json`。
+- `scripts/live_build_probe.py` 在重载后扩展上回归通过（5 条证据、0 失败、截图引用），报告
+  `_sandbox/live-build-probe-reloaded.json`。
+- DeepSeek 复测：`ai check-provider deepseek` ok；`scripts/real_model_live_explore.py --provider deepseek`
+  再跑通：`draft_accepted=true`、2 轮修复、`needs_capture`（2 个 capture 未决 + 保存口径未决）、
+  3 个无坐标候选，证据 `_sandbox/real-model-live-explore-v3.json`，无密钥/token 泄漏。
+- 仍欠：真网站页面横幅肉眼核对；雪球/小红书实机业务验收（需登录态）；Kimi 未配 key；
+  全门禁外层安全拦截；AST 模板/录制/漂移巡检未开工。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

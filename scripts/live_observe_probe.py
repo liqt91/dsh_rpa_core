@@ -30,27 +30,35 @@ PAGE_A = (
     "<!doctype html><meta charset='utf-8'><title>A</title>"
     "<style>html,body{margin:0;height:100%;background:rgb(220,40,40)}</style>"
     "<div>PAGE A</div>"
+    "<button id='noop' onclick='window.__noopClicks=(window.__noopClicks||0)+1'>noop</button>"
 )
 PAGE_B = (
     "<!doctype html><meta charset='utf-8'><title>B</title>"
     "<style>html,body{margin:0;height:100%;background:rgb(40,40,220)}</style>"
     "<div>PAGE B</div>"
 )
-BANNER_QUERY = (
-    "const el = document.getElementById('rpa-operation-hint');"
-    "return el ? el.textContent : '';"
+# 观测方式：命令执行会刷新横幅文案，因此不在命令之间查询横幅，而是在页面里预先挂
+# MutationObserver 记录 #rpa-operation-hint 的全部变化，之后回放日志——
+# 这样「横幅是否出现、文案是否含元数据、是否只落在目标页、结束后是否清除」都有据可查。
+OBSERVER_SCRIPT = (
+    "window.__bannerLog = window.__bannerLog || [];"
+    "if (!window.__bannerObserver) {"
+    "  window.__bannerObserver = new MutationObserver(() => {"
+    "    const el = document.getElementById('rpa-operation-hint');"
+    "    window.__bannerLog.push({ text: el ? el.textContent : '' });"
+    "  });"
+    "  window.__bannerObserver.observe(document.documentElement,"
+    "    { childList: true, subtree: true, characterData: true });"
+    "}"
+    "return 'armed';"
 )
-SLOW_DELAY_SECONDS = 1.5
+READ_LOG_SCRIPT = "return window.__bannerLog || [];"
+NOOP_CLICK_SCRIPT = "return window.__noopClicks || 0;"
 
 
 class _PageHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - http.server 接口
-        if self.path.startswith("/slow"):
-            # 导航在飞窗口：响应延迟期间旧页仍在，可观察横幅；到点后导航落定。
-            time.sleep(SLOW_DELAY_SECONDS)
-            body = PAGE_A.replace("PAGE A", "PAGE SLOW")
-        else:
-            body = PAGE_B if self.path.startswith("/b") else PAGE_A
+        body = PAGE_B if self.path.startswith("/b") else PAGE_A
         data = body.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -168,29 +176,22 @@ def main() -> int:
         obs.submit("tabs.activate", {"tabId": tab_b}, timeout_seconds=10.0)
         time.sleep(0.6)  # 等内容脚本注入（document_idle）
 
-        # --- 1. 横幅定向（慢导航让命令在飞 1.5s，期间旧页仍可读） ---
-        holder: dict[str, object] = {}
-
-        def slow_call() -> None:
-            try:
-                holder["slow"] = caller.submit(
-                    "tabs.navigate", {"tabId": tab_a, "url": origin + "/slow"},
-                    timeout_seconds=10.0,
-                )
-            except Exception as exc:  # noqa: BLE001 - 线程里收集错误供主线程断言
-                holder["slow_error"] = repr(exc)
-
-        thread = threading.Thread(target=slow_call)
-        thread.start()
-        time.sleep(0.5)
-        banner_a = _eval(obs, tab_a, BANNER_QUERY)
-        banner_b = _eval(obs, tab_b, BANNER_QUERY)
-        thread.join(timeout=15)
-        time.sleep(0.5)
-        banner_a_after = _eval(obs, tab_a, BANNER_QUERY)
-        slow_value = holder.get("slow")
-        slow_url = str(slow_value.get("url", "")) if isinstance(slow_value, dict) else ""
-        slow_result = "nav-done" if slow_url.endswith("/slow") else ""
+        # --- 1. 横幅定向：先挂 MutationObserver 记录横幅变更，再执行带 opMeta 的点击 ---
+        _eval(obs, tab_a, OBSERVER_SCRIPT)
+        _eval(obs, tab_b, OBSERVER_SCRIPT)
+        click = caller.submit(
+            "page.call", {"tabId": tab_a, "selector": "#noop", "method": "click", "args": {}},
+            timeout_seconds=10.0,
+        )
+        time.sleep(0.3)
+        noop_clicks = _eval(obs, tab_a, NOOP_CLICK_SCRIPT)
+        logs_a = _eval(obs, tab_a, READ_LOG_SCRIPT) or []
+        logs_b = _eval(obs, tab_b, READ_LOG_SCRIPT) or []
+        texts_a = [str(entry.get("text", "")) for entry in logs_a]
+        texts_b = [str(entry.get("text", "")) for entry in logs_b]
+        banner_text = next((t for t in texts_a if "流程:现场横幅核对" in t), "")
+        meta_index = texts_a.index(banner_text) if banner_text else -1
+        cleaned_after = bool(banner_text) and any(t == "" for t in texts_a[meta_index + 1:])
 
         # --- 2. 截图绑定（B 在前台，按 tabId 截 A） ---
         shot_a = obs.submit(
@@ -205,21 +206,23 @@ def main() -> int:
         rgb_a = png_center_rgb(str(shot_a))
         rgb_b = png_center_rgb(str(shot_b))
 
-        banner_text = str(banner_a or "")
         report = {
             "ok": True,
             "tab_a": tab_a,
             "tab_b": tab_b,
             "banner": {
                 "a_text": banner_text,
-                "b_text": str(banner_b or ""),
-                "a_after_command": str(banner_a_after or ""),
+                "a_texts": texts_a,
+                "b_texts": texts_b,
                 "has_flow": "流程:现场横幅核对" in banner_text,
                 "has_node": "节点:节点甲" in banner_text,
                 "has_element": "元素:搜索框" in banner_text,
                 "has_session": "会话:live-banner" in banner_text,
-                "b_has_banner": bool(banner_b),
-                "cleaned_after": not str(banner_a_after or ""),
+                "has_click_action": "点击" in banner_text,
+                "b_has_meta": any("流程:" in t for t in texts_b),
+                "cleaned_after": cleaned_after,
+                "noop_clicks": noop_clicks,
+                "matched_count": click.get("matchedCount"),
             },
             "screenshot": {
                 "a_center_rgb": list(rgb_a),
@@ -229,18 +232,16 @@ def main() -> int:
                 "active_tabs_after_capture_a": active_after_a,
                 "foreground_kept_b": active_after_a == [tab_b],
             },
-            "slow_url": slow_url,
-            "slow_result": slow_result,
-            "slow_error": holder.get("slow_error"),
         }
         banner_ok = all([
             report["banner"]["has_flow"],
             report["banner"]["has_node"],
             report["banner"]["has_element"],
             report["banner"]["has_session"],
-            not report["banner"]["b_has_banner"],
+            report["banner"]["has_click_action"],
+            not report["banner"]["b_has_meta"],
             report["banner"]["cleaned_after"],
-            report["slow_result"] == "nav-done",
+            report["banner"]["noop_clicks"] == 1,
         ])
         shot_ok = (
             rgb_a[0] > 180 and rgb_a[1] < 90 and rgb_a[2] < 90

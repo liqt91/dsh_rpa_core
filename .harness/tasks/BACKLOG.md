@@ -1297,6 +1297,9 @@
     真机观察探针复现「后台标签页 viewport 截图抓到前台页」真缺陷，已修 background CDP 视口截图
     （captureBeyondViewport+clip(scale=dpr)、扩展升 0.18.0、S14 判据与两刀负向）；横幅因浏览器内
     扩展是旧构建未重载未显形，重载 edge://extensions 后待复核。
+    **重载后真机复核双过**：扩展 0.18.0 时 live_observe_probe 以 MutationObserver 取证，
+    横幅含流程/节点/元素/会话且只在目标 tab、命令后清除；后台 A 截图中心红页、B 保持前台。
+    live_build_probe 回归 5 证据；DeepSeek 复测 check-provider ok、现场探索 needs_capture。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；

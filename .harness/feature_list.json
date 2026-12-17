@@ -941,6 +941,11 @@
       "id": "m139-s3-kimi-gate-recheck",
       "title": "M139 S3 收尾复核：check_all 重跑末尾 FULL GATE PASSED（外层仍报安全拦截），Kimi 缺 key 报 missing_credentials",
       "passes": true
+    },
+    {
+      "id": "m139-s3-reloaded-verify",
+      "title": "M139 S3 重载后真机复核：横幅含流程/节点/元素/会话且按 tab 定向，后台截图红页不抢前台；DeepSeek 复测 needs_capture",
+      "passes": true
     }
   ]
 }
