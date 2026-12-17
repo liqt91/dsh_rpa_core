@@ -1294,6 +1294,9 @@
     真实浏览器适配器 `LiveBrowser` 已落地（显式 tabId、语义名→selector.css、waitLoad 落定、
     错误归一，16 条测试+三刀负向还原），并在在线 msedge 通道对本地测试页新建/关闭独立标签页
     真跑通 open→input→click→read→screenshot（证据脱敏、无 token）；编辑器尚未接现场搭建/探索入口。
+    真机观察探针复现「后台标签页 viewport 截图抓到前台页」真缺陷，已修 background CDP 视口截图
+    （captureBeyondViewport+clip(scale=dpr)、扩展升 0.18.0、S14 判据与两刀负向）；横幅因浏览器内
+    扩展是旧构建未重载未显形，重载 edge://extensions 后待复核。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
     可复现步骤：装扩展→登录站点→`rpa-core run` 两流程→核对输出 JSON/截图/页内横幅绑定目标标签页。
     `check_all.py` 输出 FULL GATE PASSED（1846 passed/20 skipped/2 xfailed），外层工具仍报安全策略拦截。

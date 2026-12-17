@@ -931,6 +931,11 @@
       "id": "m139-s3-live-browser-adapter",
       "title": "M139 S3 真实浏览器适配器 LiveBrowser：显式 tabId/语义名解析/证据脱敏，16 测试+三刀负向还原+真机标签页探针",
       "passes": true
+    },
+    {
+      "id": "m139-s3-live-observe-shot-fix",
+      "title": "M139 S3 真机观察：复现后台视口截图抓前台页，CDP captureBeyondViewport+clip 修复、升 0.18.0、两刀负向还原",
+      "passes": true
     }
   ]
 }

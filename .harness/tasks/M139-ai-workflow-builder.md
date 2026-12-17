@@ -204,6 +204,28 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
   结束 `tabs.close` 关闭标签页；报告 `_sandbox/live-build-probe.json`。
 - 仍未做：编辑器 GUI 未接「现场搭建/探索」入口；`LiveBrowser` 尚未接进编辑器 RPC；实机验收与全门禁仍欠。
 
+## S3 真机观察与视口截图定向缺陷（2026-12-17）
+
+- 新增 `scripts/live_observe_probe.py`：本地测试页（A 红页 / B 蓝页 / `/slow` 延迟 1.5s）+ 在线
+  msedge 通道，同时验证「横幅按 tabId 定向」与「B 在前台时按 tabId 截 A」。
+- 真机取证（浏览器内扩展 0.17.9，早于提交 02c0a9e ⇒ 旧构建未重载）：
+  - **截图复现真缺陷**：B 在前台时 `screenshot(area=viewport, tabId=A)` 中心像素 `[40,40,220]`
+    （前台蓝页），字节数与截 B 相同；同条件 `area=fullPage`（带 captureBeyondViewport）得到
+    `[220,40,40]`（A 自身红页）且未抢前台。根因：CDP 默认 `Page.captureScreenshot` 对后台标签页
+    抓到窗口前台 surface。
+  - **横幅窗口内 `#rpa-operation-hint` 未出现**：横幅/opMeta 只在 02c0a9e 落入源码且 manifest
+    版本号仍 0.17.9，浏览器跑的是旧构建；须在 edge://extensions 点「重新加载」后重跑探针复核。
+- 源码修复：viewport 分支 CDP 前读取 `devicePixelRatio` 与 `Page.getLayoutMetrics`，以
+  `captureBeyondViewport: true` + `clip={pageX,pageY,clientWidth,clientHeight,scale:dpr}` 渲染目标页
+  自身并只裁视口；调试通道不可用时「先激活目标页再 captureVisibleTab」兜底不变。扩展版本三处同升
+  `0.18.0`（manifest/background/content）。
+- 判据：`check_capture_shot.mjs` S14 改为断言 `getLayoutMetrics → captureScreenshot` 顺序与
+  clip/scale 参数；两刀负向（删 `captureBeyondViewport`→S14 红；`scale:1` 写死→S14 红）md5 还原。
+  `check_capture_lifecycle`/`operation_meta`/`precheck_helpers`/`capture_broadcast` 与
+  `test_extension_build_marker` 绿。
+- 仍欠：重载扩展后真机复核（横幅含流程/节点/元素/会话、A 截图中心为红且不抢前台）；
+  真网站页面横幅肉眼核对；实机业务验收与全门禁。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

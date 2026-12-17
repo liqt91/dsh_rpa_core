@@ -15,7 +15,7 @@ const HOST_NAME = "com.rpa_core.ext_bridge";
 // 快照（2026-09-29 真机排障：仓库已修好「已开网页无红框」，但浏览器还跑着旧 background，
 // 表现成「修复无效」）。把标识随 ack/进度/结果回传，host 侧对账即可判「扩展过期」，
 // 不用再靠症状猜。
-const EXT_BUILD = "0.17.9";
+const EXT_BUILD = "0.18.0";
 const RECONNECT_MS = 3000;      // 断开后的重连退避
 const ALARM_NAME = "rpa-bridge-reconnect";  // SW 被回收时的兜底拉起（MV3 alarm 最小 30s）
 const PERMISSION_KEY = "rpaExecPermission";
@@ -1679,10 +1679,33 @@ async function executeCommand(cmd) {
       // 视口截图也必须绑定目标 tabId：captureVisibleTab 拍的是窗口前台页，
       // 直接用会在后台流程会话时拍到用户正在看的另一个页面。优先走 CDP 定向截图，
       // 不抢前台；调试通道不可用时才激活目标页作为兜底。
+      // 真机实测：默认 Page.captureScreenshot（fromSurface）在目标页处于后台时会截到
+      // 窗口的前台页（红页截出蓝页像素）。用 captureBeyondViewport + 当前视口 clip
+      // 强制渲染目标页自身、只裁视口；scale 取 devicePixelRatio 保持与旧图同像素尺寸。
       try {
         await cdpAttach(tabId, "screenshot");
         try {
-          const cdpRes = await cdpSend(tabId, "Page.captureScreenshot", { format });
+          const dprRes = await chrome.scripting.executeScript({
+            target: { tabId },
+            world: "MAIN",
+            func: () => Number(window.devicePixelRatio || 1),
+          });
+          const dpr = Math.max(1, Number((dprRes && dprRes[0] && dprRes[0].result) || 1));
+          const metrics = await cdpSend(tabId, "Page.getLayoutMetrics");
+          const view = (metrics && (metrics.cssVisualViewport || metrics.visualViewport)) || {};
+          const width = Math.max(1, Math.ceil(Number(view.clientWidth || 0)));
+          const height = Math.max(1, Math.ceil(Number(view.clientHeight || 0)));
+          const cdpRes = await cdpSend(tabId, "Page.captureScreenshot", {
+            format,
+            captureBeyondViewport: true,
+            clip: {
+              x: Number(view.pageX || 0),
+              y: Number(view.pageY || 0),
+              width,
+              height,
+              scale: dpr,
+            },
+          });
           if (cdpRes && cdpRes.data) {
             return { dataUrl: `data:image/${format};base64,${cdpRes.data}` };
           }
