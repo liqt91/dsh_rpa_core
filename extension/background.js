@@ -1230,7 +1230,80 @@ async function assertAllowed(cmd) {
   throw new Error(`unknown permission mode ${perm.mode}`);
 }
 
+const OPERATION_COUNTS = new Map(); // tabId -> 正在执行的命令数
+const OPERATION_LABELS = {
+  click: "点击",
+  input: "输入",
+  getText: "读取文本",
+  queryAll: "读取列表",
+  dataScraping: "采集数据",
+  waitFor: "等待元素",
+};
+
+// [operation-meta:start]
+// 执行横幅的真实运行元数据（S3 接线）：host 在命令信封上带 opMeta，
+// background 按 tabId 定向转发给 content 显示「谁在跑、跑到哪个节点/元素」。
+// 纯函数区（scripts/check_operation_meta.mjs 按锚点切片求值），不引用外部变量。
+// 硬约束：只收白名单字段、限长、剥控制字符、拒绝 URL / 密钥样片段——
+// 横幅是给用户看的任何页面的浮层，不能成为 URL/token 的泄漏面。
+const OPERATION_META_FIELDS = ["flow", "node", "element", "session"];
+const OPERATION_META_MAX = 40;
+const OPERATION_META_LABELS = {
+  flow: "流程", node: "节点", element: "元素", session: "会话",
+};
+const OPERATION_META_UNSAFE = /(?:[a-z][a-z0-9+.-]*:\/\/|[?&]|(?:api[_-]?key|token|secret|password|authorization)\s*=|bearer\s+)/i;
+const sanitizeOperationMeta = (meta) => {
+  const out = {};
+  if (!meta || typeof meta !== "object") return out;
+  for (const key of OPERATION_META_FIELDS) {
+    const raw = meta[key];
+    if (typeof raw !== "string" && typeof raw !== "number") continue;
+    const cleaned = String(raw).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, OPERATION_META_MAX);
+    if (!cleaned || OPERATION_META_UNSAFE.test(cleaned)) continue;
+    out[key] = cleaned;
+  }
+  return out;
+};
+const operationMetaText = (meta) => {
+  const safe = sanitizeOperationMeta(meta);
+  return OPERATION_META_FIELDS
+    .filter((key) => safe[key])
+    .map((key) => `${OPERATION_META_LABELS[key]}:${safe[key]}`)
+    .join(" · ");
+};
+// [operation-meta:end]
+
+function operationText(cmd) {
+  const args = cmd.args || {};
+  // 无元数据时保持历史文案，既有判据与用户习惯不变；有元数据时附在动作之后。
+  const meta = operationMetaText(cmd.opMeta);
+  const suffix = meta ? ` · ${meta}` : "";
+  if (cmd.op === "page.call") {
+    const action = OPERATION_LABELS[args.method] || String(args.method || "执行页面命令");
+    return `RPA 正在操作此页面 · ${action}${suffix}`;
+  }
+  if (cmd.op === "screenshot") return `RPA 正在截取此页面${suffix}`;
+  return `RPA 正在操作此页面 · ${cmd.op}${suffix}`;
+}
+
+async function updateOperationHint(cmd, delta) {
+  const tabId = Number((cmd.args || {}).tabId);
+  if (!tabId) return;
+  const next = Math.max(0, (OPERATION_COUNTS.get(tabId) || 0) + delta);
+  if (next) OPERATION_COUNTS.set(tabId, next);
+  else OPERATION_COUNTS.delete(tabId);
+  // 只在「开始一条」和「最后一条结束」时发消息；中间计数变化不刷新，
+  // 否则第二条结束会把第一条仍在执行的提示无意义地重画一次。
+  if (delta <= 0 && next > 0) return;
+  await chrome.tabs.sendMessage(tabId, {
+    type: "rpa-operation-hint",
+    active: next > 0,
+    text: next > 0 ? operationText(cmd) : "",
+  }).catch(() => { /* 页面正在导航或脚本尚未就绪：不影响命令本身 */ });
+}
+
 async function runCommand(cmd) {
+  await updateOperationHint(cmd, 1);
   let payload;
   try {
     await assertAllowed(cmd);
@@ -1255,6 +1328,8 @@ async function runCommand(cmd) {
       ok: false,
       error: { code: errorCode(err), message: String(err && err.message || err) },
     };
+  } finally {
+    await updateOperationHint(cmd, -1);
   }
   post(payload);
 }
@@ -1601,6 +1676,21 @@ async function executeCommand(cmd) {
           viewportHeight: vpH,
         };
       }
+      // 视口截图也必须绑定目标 tabId：captureVisibleTab 拍的是窗口前台页，
+      // 直接用会在后台流程会话时拍到用户正在看的另一个页面。优先走 CDP 定向截图，
+      // 不抢前台；调试通道不可用时才激活目标页作为兜底。
+      try {
+        await cdpAttach(tabId, "screenshot");
+        try {
+          const cdpRes = await cdpSend(tabId, "Page.captureScreenshot", { format });
+          if (cdpRes && cdpRes.data) {
+            return { dataUrl: `data:image/${format};base64,${cdpRes.data}` };
+          }
+        } finally {
+          await cdpDetach(tabId, "screenshot");
+        }
+      } catch { /* 调试器不可用：回退到激活目标页后拍视口 */ }
+      if (!tab.active) await chrome.tabs.update(tabId, { active: true });
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format });
       return { dataUrl: dataUrl || "" };
     }

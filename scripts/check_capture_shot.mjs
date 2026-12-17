@@ -207,6 +207,65 @@ const makeBackground = ({ shot, throwOnShot = false } = {}) => {
   check("S13 取图：超时在 1 秒内触发", waited >= 700 && waited < 2000, true);
 }
 
+// 11. browser.screenshot 的视口分支必须绑定目标 tabId，不能拍窗口里的另一个前台页。
+// 直接执行 screenshot case：CDP 成功时不抢前台；CDP 不可用时先激活目标页再 captureVisibleTab。
+const viewportStart = backgroundSrc.indexOf('case "screenshot": {');
+const viewportEnd = backgroundSrc.indexOf('case "page.call":', viewportStart);
+check("S14 定位 browser.screenshot 分支", viewportStart >= 0 && viewportEnd > viewportStart, true);
+const viewportCase = backgroundSrc.slice(viewportStart, viewportEnd).trim();
+const viewportBody = viewportCase
+  .replace(/^case "screenshot": \{/, "")
+  .trim()
+  .slice(0, -1);
+const makeViewportShot = ({ cdpAvailable, targetActive = false }) => {
+  const calls = { updates: [], visible: [], send: [], detach: [] };
+  const chrome = {
+    tabs: {
+      get: async () => ({ windowId: 90, active: targetActive }),
+      update: async (tabId, options) => {
+        calls.updates.push([tabId, options]);
+        return { windowId: 90, active: true };
+      },
+      captureVisibleTab: async (windowId) => {
+        calls.visible.push(windowId);
+        return "data:image/png;base64,ZkFMTA==";
+      },
+    },
+    scripting: { executeScript: async () => { throw new Error("视口分支不应读取 DOM"); } },
+  };
+  const run = new Function(
+    "chrome", "cdpAttach", "cdpSend", "cdpDetach",
+    `return async (args) => { ${viewportBody} }`,
+  )(
+    chrome,
+    async () => {
+      if (!cdpAvailable) throw new Error("debugger unavailable");
+    },
+    async (tabId, method) => {
+      calls.send.push([tabId, method]);
+      return { data: "Q0RQ" };
+    },
+    async (tabId, holder) => { calls.detach.push([tabId, holder]); },
+  );
+  return { run: () => run({ tabId: 7, area: "viewport", format: "png" }), calls };
+};
+{
+  const { run, calls } = makeViewportShot({ cdpAvailable: true });
+  const result = await run();
+  check("S14 CDP 视口截图使用目标 tabId", calls.send, [[7, "Page.captureScreenshot"]]);
+  check("S14 CDP 成功时返回定向截图", result.dataUrl, "data:image/png;base64,Q0RQ");
+  check("S14 CDP 成功时不抢前台、不走 captureVisibleTab",
+    { updates: calls.updates, visible: calls.visible }, { updates: [], visible: [] });
+  check("S14 CDP 截图后释放对应 holder", calls.detach, [[7, "screenshot"]]);
+}
+{
+  const { run, calls } = makeViewportShot({ cdpAvailable: false });
+  const result = await run();
+  check("S15 调试通道不可用时先激活目标标签页", calls.updates, [[7, { active: true }]]);
+  check("S15 兜底只拍目标窗口视口", calls.visible, [90]);
+  check("S15 兜底返回真实视口图", result.dataUrl, "data:image/png;base64,ZkFMTA==");
+}
+
 if (failed) {
   console.error(`\n${failed} 条判据未通过`);
   process.exit(1);

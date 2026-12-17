@@ -1,0 +1,132 @@
+# ADR 0028：设计期 AI 工作流编排（受限生成与交互补全）
+
+状态：**定案（2026-12-17 维护者按序推进）**
+日期：2026-12-17
+关联：ADR 0016（GUI 主力）、ADR 0021（PPX 编辑器）、ADR-002（元素 ref-only）、
+`docs/computer-use-x-rpa-strategy.md`、`.harness/tasks/M139-ai-workflow-builder.md`
+
+## 0. 拍板与问题
+
+维护者要求按序推进 AI 编排，并明确四项通用要求：普通搭建动作不反复授权；生成前对齐展开、
+字段等关键行为；操作页提示与截图必须绑定目标页面；元素生成时使用中文语义名。
+
+本 ADR 解决的是**自然语言 → 草稿 → 补全 → 审阅 → 确定性运行**。雪球、小红书仅是验收样例，
+不是引擎特判或需求边界。
+
+## 1. 分层与依赖
+
+新增 `src/rpa_core/ai_assist/`：
+
+- 可依赖 `model`、`catalog`、`compiler`；不得依赖 runtime、executors、apps/editor 或模型厂商 SDK。
+- Provider 协议、草稿、授权、搭建状态机与校验实现放在此包；真实厂商适配只在后续切片接入。
+- `apps/editor` 与 CLI 后续经薄 RPC/入口消费，依赖方向须同步架构文档与门禁。
+- **runtime 不依赖 ai_assist**。正式运行仍只有 workflow AST、catalog snapshot 和现有执行器。
+
+S1/S2 只用通用假 Provider、假页面和假时钟；它们属于测试夹具，不是每个业务流程的生成规则。
+真实模型质量评测与实机验收属于后续切片。
+
+## 2. 核心契约
+
+### 2.1 GoalSpec / AcceptanceSpec
+
+GoalSpec 至少表达：原始目标、输入、输出字段、过滤/排序、是否展开、分页/去重、保存格式和假设。
+AcceptanceSpec 至少表达：前置/后置谓词、输出结构、必要证据和不可降级条件。
+
+「命令跑完」不等于目标达成。展开正文、选中最新、采集列齐等业务条件必须在生成时进入验收契约。
+
+### 2.2 CapabilityPackage
+
+每次生成时现算，包含 catalog digest、按任务裁剪的 agent_view 卡片、当前 AST/符号、元素摘要、
+环境可用性、本次授权和输出契约。系统能力与本次授权分开；提示词不是安全边界。
+
+### 2.3 WorkflowDraft / WorkflowPatch / ElementRequest
+
+- 新建返回 `WorkflowDraft`，修改后续返回有限 `WorkflowPatch`；携带 catalog digest，Patch 另带 base hash。
+- 草稿含 GoalSpec、AcceptanceSpec、workflow、element_requests 和未决项；未决项未清零不得运行。
+- ElementRequest 生成时即使用中文语义名，区分单元素/组，记录用途、角色/文本线索和 `capture_after`。
+- 不生成任意 JS/Python/坐标，不编造命令、参数、元素名、selector 或引用路径。
+
+### 2.3.1 探索产物必须转为受控定位：拒绝未经模板化的截图定位
+
+DeepSeek 等厂商的 Computer Use Agent（看屏幕 → 输出屏幕坐标点击）只允许出现在**设计期探索**，
+用于页面陌生、尚无选择器时产出"这里有某控件"的线索；不得进入正式流程，也不直接落库。
+
+从视觉线索到可入库的定位，只有两条受控路径：
+
+- **DOM 可达（优先）**：把线索翻译成语义选择器（CSS/role/文本/祖先链），写入 `ElementRequest`，
+  通过 `elements verify` 验证命中后才入库。元素资产里的 `screenshot` 只是给人看的缩略图，从不参与定位。
+- **DOM 不可达**（canvas、图片按钮、无 UIA 控件的桌面界面）：把线索区域的局部截图作为**模板素材**，
+  按项目既有的图像 locator 契约（`desktop.image` / `ImageTarget`）**重新捕获**入库，而不是直接把截图塞进流程。
+
+图像模板匹配是已落地的确定性能力——它在新画面里重新搜索同一模板，与"记死一个像素点"的坐标点击不是一回事。
+放宽边界时须完整满足其契约：
+
+- 显式 `driver=image` 才走图像层；语义定位空命中绝不自动降级到图像（ADR 0003 红线）。
+- 模板为 V2 且带 DPI provenance；V1 旧模板缺 DPI 信息时明确要求重捕获，不猜。
+- 运行期用 `cv2.matchTemplate`（TM_CCOEFF_NORMED）在**当前画面重新搜索**并做多尺度重采样，
+  要求唯一命中；多处匹配报 `ELEMENT_AMBIGUOUS`，宁停不猜。落点取匹配矩形内（center/random），
+  并记录 `usedScale / matchedCount / rect / point` 证据。
+- 图像元素能力受限：只支持 click；getText/input/select 显式失败，不假装成功。
+
+**硬约束**：拒绝的是**未经模板化的截图定位**——把截图或 CUA 现场输出的 `(x, y)` 坐标直接作为 locator
+落到流程，或运行期把截图交给模型每次现场定点。这类定位无元素身份、随滚动/缩放/DPI/改版失效，
+不可复现、无命中数、无自愈，不得因模型更新或图省事开这个后门。运行期不调用 CUA、不读模型现场截图
+定位；正式流程只消费语义 AST 或已入库并通过上述契约的图像模板。
+
+### 2.4 BuildGrant / RunScope
+
+BuildGrant 一次授权站点、动作类别、预算和时限。打开已知页面、捕获、普通导航/筛选/展开、读取和
+本地保存不逐次确认；发布、评论、点赞、关注、提交、跨域、下载上传、关闭页面等默认拒绝或单独授权。
+
+RunScope 显式绑定 sessionId、tabId、allowed_origins。提示、截图、捕获和证据不得退化为当前活动页。
+
+## 3. 搭建状态机
+
+`needs_start_page / needs_capture / needs_rehearsal / needs_exploration / needs_clarification / ready`。
+
+- 缺元素：按 `capture_after` 分阶段捕获，验证唯一/可见/可操作或组命中。
+- 已知步骤：试走一次并检查后置状态。
+- 未知路径：每轮基于最新快照只提一个候选，固定谓词验证、预算有限、无进展停止、效果未知不重试。
+- 业务歧义才问人；模型记忆只能当候选线索，不能当页面事实。
+
+## 4. 校验与审阅
+
+顺序：原始文本解析 → Draft Schema → digest/base hash → Grant 白名单 → Workflow 模型 →
+参数/元素/引用补充检查 → 既有 compiler → AcceptanceSpec 检查 → GUI diff 与原子保存。
+
+假 Provider 只返回原文或异常；真实解析、授权、状态机和校验负责判断。未知场景或超出剧本必须硬失败。
+负向验证必须精确证明「谁报了错」，不能用任意异常一律算通过。
+
+## 5. 运行反馈与证据
+
+页内提示按 tabId 显示流程/节点/目标元素（后续补全元数据），命令结束和失败均清理。
+截图优先按 tabId 定向获取；记录 run、workflow、node、tab、URL 和证据引用。
+模型版本、prompt 模板、catalog digest、生成/修复原因和人工确认均留痕，敏感值不进日志。
+
+## 6. 切片与有意不做
+
+- S1：契约、能力包、Draft/ElementRequest、假 Provider、真实解析与校验。
+- S2：BuildGrant、RunScope、搭建状态机、假页面、分阶段捕获与试走。
+- S3：真实 Provider、GUI 审阅、有界探索和运行证据。
+- 后续：AST 模板、录制/演示、AI 修复、漂移巡检。
+
+不做运行期自由 Agent、站点特判、数据库、FastAPI、MCP、Web 编辑器复兴、每流程手写假模型。
+CUA 仅作设计期探索候选（见 §2.3.1），不接 Harness/MCP 驱动；其视觉线索只能转成语义选择器或
+符合既有图像 locator 契约的 V2 模板后才可入库，拒绝未经模板化的截图/坐标定位。
+如将来实现该探索链路，另立 ADR 定义截图→语义元素或图像模板的转换与审批。
+
+## 7. 当前验证欠账
+
+本 ADR 创建前，通用截图/提示改动已有定向单测和负向证据，但全门禁被安全策略拦截且未跑成。
+S1/S2 不得把那次门禁记为通过；每片仍须跑相关检查，并在可用时补全 `FULL GATE PASSED`。
+
+2026-12-17 补记：S3 的 GUI 草稿审阅与原子保存已落地（PPX 编辑器 + `rpa.aiDraftPreview` /
+`rpa.aiDraftApply`）。`check_all.py` 本次跑到末尾打印 `FULL GATE PASSED`
+（1846 passed / 20 skipped / 2 xfailed），但外层工具仍报安全策略拦截、未拿到干净退出码。
+2026-12-17 再补记：扩展横幅接真实运行元数据已落地——`CommandInvocation` 带流程/节点名，
+扩展通道白名单限长透传 `opMeta`，background 纯函数脱敏后按 tabId 定向显示、content 用 `textContent`
+渲染；新增 JS 判据与 pytest、三刀负向还原。真实模型现场探索亦已用真 DeepSeek 跑通，
+并暴露「只给 draft_schema 会让模型自造非法 workflow 形状/引用」这一假模型脚本绕过的真实缺口，
+现已在 prompt 补 AST 骨架与引用文法并加契约用例锁住；证据脱敏落 `_sandbox`，未发真实网站写操作。
+**仍未完成**：雪球/小红书实机验收需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，
+不在此记为完成；全量门禁外层仍报安全策略拦截、未拿干净退出码，按分段 exit=0 记账。

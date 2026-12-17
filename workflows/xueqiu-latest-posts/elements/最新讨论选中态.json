@@ -1,0 +1,187 @@
+{
+  "kind": "browser",
+  "elementKind": "element",
+  "selector": {
+    "css": "div.container > div[class*=\"search\"] > div.search__main > div.profiles__timeline__hd > div.search__tab__tags__lt > a:nth-of-type(2).active",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [
+          "browser"
+        ],
+        "usedClasses": [
+          "browser"
+        ],
+        "nthOfType": null,
+        "fragment": "html.browser",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "body",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "app",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#app",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "container"
+        ],
+        "usedClasses": [
+          "container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.container",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__container"
+        ],
+        "usedClasses": [
+          "search__container"
+        ],
+        "nthOfType": null,
+        "fragment": "div[class*=\"search\"]",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__main"
+        ],
+        "usedClasses": [
+          "search__main"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search__main",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "profiles__timeline__hd"
+        ],
+        "usedClasses": [
+          "profiles__timeline__hd"
+        ],
+        "nthOfType": null,
+        "fragment": "div.profiles__timeline__hd",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__tab__tags__lt"
+        ],
+        "usedClasses": [
+          "search__tab__tags__lt"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search__tab__tags__lt",
+        "inCss": true
+      },
+      {
+        "tag": "a",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": 2,
+        "fragment": "a:nth-of-type(2)",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "attribute",
+        "selector": "a[title=\"2\"]",
+        "matchedCount": 1,
+        "penalty": 6
+      },
+      {
+        "kind": "path",
+        "selector": "div.profiles__timeline__hd > div.search__tab__tags__lt > a:nth-of-type(2)",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.profiles__timeline__hd > div.search__tab__tags__lt > a",
+        "matchedCount": 3,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.search__tab__tags__lt > a:nth-of-type(2)",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.search__tab__tags__lt > a",
+        "matchedCount": 3,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "a:nth-of-type(2)",
+        "matchedCount": 52,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "a",
+        "matchedCount": 323,
+        "penalty": 20
+      }
+    ]
+  },
+  "verifyCount": 1,
+  "name": null,
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": null,
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "a",
+    "id": null,
+    "classes": [],
+    "text": "最新讨论",
+    "rect": {
+      "left": 385,
+      "top": 151,
+      "width": 80,
+      "height": 32
+    },
+    "role": "link",
+    "accessibleName": "最新讨论",
+    "placeholder": null,
+    "label": null,
+    "containerText": "默认排序最新讨论讨论最多",
+    "url": "https://www.xueqiu.com/k?q=AI#/timeline",
+    "title": "AI - 搜索结果 - 雪球"
+  },
+  "capturedAt": "2026-12-17T02:40:46.112640Z"
+}

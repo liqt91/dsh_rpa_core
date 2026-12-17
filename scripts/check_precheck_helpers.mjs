@@ -341,6 +341,63 @@ for (const code of ["ELEMENT_COVERED", "ELEMENT_DISABLED", "ELEMENT_NOT_VISIBLE"
   }
 }
 
+// ---- 执行提示按 tabId 定向，并按同页命令计数清理 ----
+const operationStart = source.indexOf("const OPERATION_COUNTS");
+const operationEnd = source.indexOf("// 预检/通道的稳定错误码白名单", operationStart);
+check("定位执行提示与 runCommand 源码", operationStart >= 0 && operationEnd > operationStart, true);
+const operationSlice = source.slice(operationStart, operationEnd);
+const makeOperationRunner = (executeImpl) => {
+  const sent = [];
+  const posted = [];
+  const chrome = {
+    tabs: {
+      sendMessage: async (tabId, msg) => { sent.push({ tabId, msg }); },
+    },
+  };
+  const runCommand = new Function(
+    "chrome", "assertAllowed", "executeCommand", "post", "errorCode",
+    `${operationSlice}\nreturn runCommand;`,
+  )(
+    chrome,
+    async () => {},
+    executeImpl,
+    (payload) => { posted.push(payload); },
+    () => "EXECUTOR_FAILED",
+  );
+  return { runCommand, sent, posted };
+};
+const operationTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+{
+  let releaseSlow;
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+  const { runCommand, sent } = makeOperationRunner(async (cmd) => {
+    if (cmd.id === "slow") return slowGate;
+    return {};
+  });
+  const slow = runCommand({ id: "slow", op: "page.call", args: { tabId: 7, method: "click" } });
+  await operationTick();
+  const fast = runCommand({ id: "fast", op: "page.call", args: { tabId: 7, method: "input" } });
+  await fast;
+  check("同页第二条命令结束时第一条仍在执行，不能提前清提示",
+    sent.map((item) => item.msg.active), [true, true]);
+  check("提示文案来自真实 method",
+    sent.map((item) => item.msg.text),
+    ["RPA 正在操作此页面 · 点击", "RPA 正在操作此页面 · 输入"]);
+  releaseSlow({});
+  await slow;
+  check("同页最后一条命令结束后才清除提示",
+    sent.map((item) => item.msg.active), [true, true, false]);
+  check("提示只发送到命令绑定的 tabId", [...new Set(sent.map((item) => item.tabId))], [7]);
+}
+{
+  const { runCommand, sent, posted } = makeOperationRunner(async () => {
+    throw new Error("boom");
+  });
+  await runCommand({ id: "bad", op: "page.call", args: { tabId: 9, method: "click" } });
+  check("命令失败也清除执行提示", sent.map((item) => item.msg.active), [true, false]);
+  check("清理不改变原命令失败结果", posted[0] && posted[0].ok, false);
+}
+
 if (failed) {
   console.error(`\n执行前预检纯函数校验失败：${failed} 项`);
   process.exit(1);

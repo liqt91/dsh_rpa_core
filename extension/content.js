@@ -1520,6 +1520,7 @@
     if (!live) return;
     live = false;
     hideOverlay();
+    setOperationHint("");
     clearCaptureCursor();
     for (const [target, type, handler, options] of bound.splice(0)) {
       try {
@@ -1852,7 +1853,32 @@
     };
   };
 
+  // 执行通道的页内提示：只提示，不遮挡页面交互，也不与捕获红框/校验黄框共用节点。
+  // background 按 tabId 定向发送，因此后台标签页被执行时不会把提示写到用户当前前台页。
+  let operationHint = null;
+  const setOperationHint = (text) => {
+    if (operationHint) {
+      operationHint.remove();
+      operationHint = null;
+    }
+    if (!text) return;
+    operationHint = document.createElement("div");
+    operationHint.id = "rpa-operation-hint";
+    operationHint.style.cssText = "position:fixed;z-index:2147483645;pointer-events:none;"
+      + "top:8px;left:50%;transform:translateX(-50%);max-width:min(760px,calc(100vw - 24px));"
+      + "box-sizing:border-box;padding:7px 14px;border-radius:6px;"
+      + "font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+      + "color:#fff;background:#1565c0;white-space:pre-wrap;text-align:center;"
+      + "box-shadow:0 2px 10px rgba(0,0,0,.25)";
+    operationHint.textContent = String(text);
+    document.documentElement.appendChild(operationHint);
+  };
+
   const onRuntimeMessage = (msg, _sender, sendResponse) => {
+    if (msg && msg.type === "rpa-operation-hint") {
+      setOperationHint(msg.active === true ? String(msg.text || "RPA 正在操作此页面") : "");
+      return false;
+    }
     if (msg && msg.type === "rpa-capture-verify") {
       // 同步应答：querySelectorAll 是同步的，无需 return true（那是异步应答的写法）
       sendResponse({

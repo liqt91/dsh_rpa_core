@@ -1,0 +1,118 @@
+"""设计期 AI 编排能力；runtime 不得依赖本包。"""
+
+from .build import (
+    BuildController,
+    BuildError,
+    BuildGrant,
+    BuildResult,
+    BuildStep,
+    FakeBrowser,
+    FakeElement,
+    FakePage,
+    RunScope,
+)
+from .config import (
+    DEFAULT_CONFIG_PATH,
+    LocalSettings,
+    ProviderSettings,
+    load_settings,
+    probe,
+    resolve_provider,
+)
+from .contracts import (
+    AcceptanceRule,
+    CapabilityPackage,
+    DraftValidationResult,
+    ElementRequest,
+    GenerationRequest,
+    GoalSpec,
+    WorkflowDraft,
+)
+from .evidence import (
+    EvidenceLog,
+    ExecutionEvidence,
+    redact_url,
+)
+from .explore import (
+    ExplorationBudget,
+    ExplorationCandidate,
+    ExplorationController,
+    ExplorationError,
+    ExplorationResult,
+)
+from .generator import (
+    DraftValidationError,
+    build_capability_package,
+    generate_draft,
+    validate_draft,
+)
+from .provider import FakeModelError, FakeModelProvider, FakeReply, ModelProvider
+from .real_provider import (
+    OpenAICompatibleProvider,
+    ProviderConfig,
+    ProviderError,
+    build_prompt_messages,
+    provider_from_env,
+)
+from .review import (
+    DraftChange,
+    DraftReview,
+    ReviewError,
+    ReviewResult,
+    build_review,
+    diff_workflows,
+    referenced_elements,
+)
+
+__all__ = [
+    "AcceptanceRule",
+    "BuildController",
+    "BuildError",
+    "BuildGrant",
+    "BuildResult",
+    "BuildStep",
+    "DEFAULT_CONFIG_PATH",
+    "LocalSettings",
+    "ProviderSettings",
+    "load_settings",
+    "probe",
+    "resolve_provider",
+    "FakeBrowser",
+    "FakeElement",
+    "FakePage",
+    "RunScope",
+    "CapabilityPackage",
+    "DraftChange",
+    "DraftReview",
+    "ReviewError",
+    "ReviewResult",
+    "DraftValidationError",
+    "DraftValidationResult",
+    "ElementRequest",
+    "EvidenceLog",
+    "ExecutionEvidence",
+    "redact_url",
+    "ExplorationBudget",
+    "ExplorationCandidate",
+    "ExplorationController",
+    "ExplorationError",
+    "ExplorationResult",
+    "FakeModelError",
+    "FakeModelProvider",
+    "FakeReply",
+    "GenerationRequest",
+    "GoalSpec",
+    "ModelProvider",
+    "OpenAICompatibleProvider",
+    "ProviderConfig",
+    "ProviderError",
+    "WorkflowDraft",
+    "build_capability_package",
+    "build_prompt_messages",
+    "build_review",
+    "diff_workflows",
+    "referenced_elements",
+    "generate_draft",
+    "provider_from_env",
+    "validate_draft",
+]

@@ -1,0 +1,26 @@
+{
+  "kind": "browser",
+  "elementKind": "group",
+  "selector": {
+    "css": "article.timeline__item a.timeline__expand__control",
+    "candidates": []
+  },
+  "verifyCount": 1,
+  "name": "展开正文按钮组",
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": null,
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "a",
+    "classes": ["timeline__expand__control"],
+    "text": "展开",
+    "role": "link",
+    "accessibleName": "展开",
+    "url": "https://www.xueqiu.com/k?q=AI#/timeline",
+    "title": "AI - 搜索结果 - 雪球"
+  }
+}

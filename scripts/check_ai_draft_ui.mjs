@@ -1,0 +1,265 @@
+// 设计期 AI 草稿审阅的 UI 判据（S3，进默认门禁）。
+//
+// 两层：
+//   1. 结构层：editor.html 有入口/审阅面，main.js 真的接了两个 RPC，
+//      且审阅面没有 innerHTML（模型输出只能 textContent 写入）；
+//   2. 行为层：最小 DOM shim 真跑 main.js 的绑定，驱动「生成→审阅→拒绝未决→应用」，
+//      证明按钮不是摆设、未决草稿点不出保存、错误回执会显示且不误应用。
+import fs from 'node:fs'
+import vm from 'node:vm'
+import path from 'node:path'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const GUI = path.join(ROOT, 'apps/editor/gui')
+const MAIN = path.join(GUI, 'src/main.js')
+const HTML = path.join(GUI, 'editor.html')
+const CSS = path.join(GUI, 'src/style.css')
+
+const results = []
+function check(name, fn) {
+  try {
+    fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error.message || error) })
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn()
+    results.push({ name, ok: true })
+  } catch (error) {
+    results.push({ name, ok: false, detail: String(error.message || error) })
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg)
+}
+
+const mainSrc = fs.readFileSync(MAIN, 'utf8')
+const html = fs.readFileSync(HTML, 'utf8')
+const css = fs.readFileSync(CSS, 'utf8')
+
+// ---- 结构层 --------------------------------------------------------------
+check('结构层：入口、审阅面与两个 RPC 都在，模型输出不走 innerHTML', () => {
+  for (const id of [
+    'aiDraftBtn', 'aiDraftPanel', 'aiDraftProvider', 'aiDraftGoal',
+    'aiDraftGenerate', 'aiDraftApply', 'aiDraftNote', 'aiDraftReview',
+  ]) {
+    assert(html.includes(`id="${id}"`), `editor.html 缺 #${id}`)
+  }
+  assert(mainSrc.includes("ppx.call('rpa.aiDraftPreview'"), '没有预览 RPC')
+  assert(mainSrc.includes("ppx.call('rpa.aiDraftApply'"), '没有应用 RPC')
+  const from = mainSrc.indexOf('/* ---- 设计期 AI 草稿审阅')
+  const to = mainSrc.indexOf('/* ---- 流程与编译', from)
+  assert(from > 0 && to > from, 'AI 草稿审阅代码块边界找不到')
+  const block = mainSrc.slice(from, to)
+  assert(!block.includes('innerHTML'), '审阅面用了 innerHTML：模型输出会变成 XSS 入口')
+  assert(/\.aiDraftBadge\.ready\s*\{/.test(css), '审阅面没有可应用的视觉状态')
+})
+
+// ---- 行为层：带最小 DOM shim 真跑 main.js -------------------------------
+class El {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase()
+    this.children = []
+    this.parent = null
+    this.className = ''
+    this.attributes = {}
+    this.dataset = {}
+    this.handlers = {}
+    this.textContent = ''
+    this.value = ''
+    this.hidden = false
+    this.open = false
+    this.disabled = false
+    this.style = { setProperty() {} }
+    const self = this
+    this.classList = {
+      add(c) {
+        const set = new Set(self.className.split(/\s+/).filter(Boolean))
+        set.add(c)
+        self.className = [...set].join(' ')
+      },
+      remove(c) {
+        self.className = self.className.split(/\s+/).filter((x) => x && x !== c).join(' ')
+      },
+      contains(c) {
+        return self.className.split(/\s+/).includes(c)
+      },
+    }
+  }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node.parent) node.parent.children = node.parent.children.filter((x) => x !== node)
+      node.parent = this
+      this.children.push(node)
+    }
+  }
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parent = null
+    this.children = []
+    this.append(...nodes)
+  }
+  setAttribute(key, value) { this.attributes[key] = value }
+  addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
+  async click() {
+    for (const fn of this.handlers.click || []) await fn({ type: 'click', preventDefault() {} })
+  }
+  contains(node) {
+    return node === this || (this.children || []).some((child) => child.contains?.(node))
+  }
+  querySelector() { return null }
+  querySelectorAll() { return [] }
+  focus() {}
+  scrollIntoView() {}
+}
+const hasClass = (node, name) => String(node.className).split(/\s+/).includes(name)
+const byId = new Map()
+function make(tag, id, cls) {
+  const node = new El(tag)
+  if (id) { node.id = id; byId.set(id, node) }
+  if (cls) node.className = cls
+  return node
+}
+function nodeById(id) {
+  if (!byId.has(id)) byId.set(id, make('div', id, ''))
+  return byId.get(id)
+}
+function allText(node) {
+  return [node.textContent || '', ...(node.children || []).map(allText)].join('\n')
+}
+
+const head = new El('head')
+const doc = {
+  head,
+  createElement: (tag) => new El(tag),
+  querySelector: (sel) => {
+    if (sel === 'head') return head
+    if (sel.startsWith('#')) return nodeById(sel.slice(1))
+    return null
+  },
+  querySelectorAll: () => [],
+  addEventListener() {},
+  removeEventListener() {},
+  activeElement: null,
+}
+
+const calls = []
+let previewResponse = null
+let applyResponse = null
+const sandbox = {
+  document: doc,
+  ppx: {
+    call: async (name, args) => {
+      calls.push({ name, args })
+      if (name === 'rpa.bootstrap') {
+        return { commands: [], flows: [], catalogDigest: '', python: '', catalogMs: 0 }
+      }
+      if (name === 'rpa.aiDraftPreview') return previewResponse
+      if (name === 'rpa.aiDraftApply') return applyResponse
+      if (name === 'rpa.openFlow') {
+        return { name: 'probe', path: args.path, sha: 'abc', cards: [], inputs: {} }
+      }
+      return { ok: true, missing: [], resolved: [], elements: [] }
+    },
+  },
+  console,
+  performance: { now: () => 0 },
+  setInterval: () => 0,
+  clearInterval: () => {},
+  setTimeout: () => 0,
+  clearTimeout: () => {},
+  window: { confirm: () => true, addEventListener() {}, innerWidth: 1280, innerHeight: 900 },
+  CSS: { escape: (s) => s },
+  URL,
+  Date, Math, JSON, String, Number, Array, Object, Set, Map, Promise, RegExp, Error,
+}
+const src = mainSrc.replace(/^import .*$/gm, '')
+const ctx = vm.createContext(sandbox)
+vm.runInContext(src, ctx, { filename: 'main.js' })
+const run = (expr) => vm.runInContext(expr, ctx)
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+await settle()
+
+const blockedReview = {
+  status: 'needs_capture',
+  provider: 'fake',
+  model: 'fake-draft',
+  goal_spec: {
+    goal: '抓取最新帖子的作者和正文',
+    inputs: { keyword: 'AI' },
+    fields: ['作者', '正文'],
+    expand_before_extract: true,
+    output_format: 'json',
+  },
+  acceptance_spec: [{ predicate: 'rows_match_output_schema', target: '帖子列表', required: true }],
+  element_requests: [{ name: '帖子列表', element_kind: 'group', purpose: '抓正文' }],
+  changes: [{ op: 'add', node_id: 'n1', kind: 'action', command: 'browser.navigate' }],
+  unresolved: ['capture:帖子列表'],
+}
+const readyReview = { ...blockedReview, status: 'ready', unresolved: [] }
+
+await checkAsync('入口可点，空目标不会调模型', async () => {
+  run('currentPath = "workflows/probe/workflow.json"')
+  await nodeById('aiDraftBtn').click()
+  assert(nodeById('aiDraftPanel').hidden === false, '点入口没打开审阅面')
+  nodeById('aiDraftGoal').value = ''
+  const before = calls.filter((c) => c.name === 'rpa.aiDraftPreview').length
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  assert(calls.filter((c) => c.name === 'rpa.aiDraftPreview').length === before, '空目标竟然调用了模型')
+  assert(allText(nodeById('aiDraftNote')).includes('一句话'), '空目标没有可操作提示')
+})
+
+await checkAsync('生成后展示目标/验收/元素/差异，未决草稿不能应用', async () => {
+  previewResponse = { ok: true, draft_id: 'd1', review: blockedReview, ms: 1 }
+  nodeById('aiDraftGoal').value = '抓取最新帖子的作者和正文'
+  nodeById('aiDraftProvider').value = 'fake'
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  const preview = calls.find((c) => c.name === 'rpa.aiDraftPreview')
+  assert(preview && preview.args.goal === previewResponse.review.goal_spec.goal, '预览参数串了')
+  const shown = allText(nodeById('aiDraftReview'))
+  for (const snippet of ['抓取最新帖子的作者和正文', '帖子列表', 'browser.navigate', '待补齐元素']) {
+    assert(shown.includes(snippet), `审阅面缺 ${snippet}`)
+  }
+  assert(nodeById('aiDraftApply').disabled === true, '未决草稿竟然可以应用')
+  const before = calls.filter((c) => c.name === 'rpa.aiDraftApply').length
+  await run('applyAiDraft()')
+  await settle()
+  assert(calls.filter((c) => c.name === 'rpa.aiDraftApply').length === before, '未决草稿走了应用 RPC')
+})
+
+await checkAsync('校验通过后可应用，写盘后重开流程并关闭审阅面', async () => {
+  previewResponse = { ok: true, draft_id: 'd2', review: readyReview, ms: 2 }
+  applyResponse = { ok: true, saved: true, sha: 'deadbeef' }
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  assert(nodeById('aiDraftApply').disabled === false, '可应用草稿的按钮仍是禁用')
+  await nodeById('aiDraftApply').click()
+  await settle()
+  const applied = calls.find((c) => c.name === 'rpa.aiDraftApply')
+  assert(applied && applied.args.draft_id === 'd2', '应用 RPC 参数不对')
+  assert(calls.some((c) => c.name === 'rpa.openFlow'), '保存后没有重开流程')
+  assert(nodeById('aiDraftPanel').hidden === true, '应用成功后审阅面没关')
+})
+
+await checkAsync('模型错误回执显示错误码且不误应用', async () => {
+  previewResponse = { ok: false, code: 'missing_credentials', error: '缺少模型配置' }
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  const note = allText(nodeById('aiDraftNote'))
+  assert(note.includes('missing_credentials') && note.includes('缺少模型配置'), '错误被吞了')
+  assert(nodeById('aiDraftApply').disabled === true, '失败后应用按钮没有回到禁用')
+})
+
+const failed = results.filter((item) => !item.ok)
+for (const item of results) {
+  console.log(`${item.ok ? 'PASS' : 'FAIL'} ${item.name}${item.ok ? '' : ` :: ${item.detail}`}`)
+}
+if (failed.length) {
+  console.error(`check_ai_draft_ui: ${failed.length}/${results.length} 失败`)
+  process.exit(1)
+}
+console.log(`check_ai_draft_ui: ${results.length}/${results.length} 通过`)

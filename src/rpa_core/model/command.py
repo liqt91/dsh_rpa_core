@@ -311,3 +311,7 @@ class CommandInvocation(BaseModel):
     attempt: int = Field(default=1, ge=1)
     inputs: dict[str, Any]
     deadline_monotonic: float | None = None
+    # S3 横幅元数据：仅供扩展页内提示展示「谁在跑、跑到哪个节点」。
+    # 不进命令参数、不进 schema 校验、不影响编译；缺省时保持历史行为。
+    flow_name: str = ""
+    node_name: str = ""

@@ -1,0 +1,14 @@
+{
+  "_说明": "复制本文件为 ai_assist.local.json 后填写；ai_assist.local.json 已加入 .gitignore，不会入库。api_key 只放本地，不要提交或发给他人。",
+  "_优先级": "环境变量 > 本文件 > 预设默认地址。任一字段留空表示用更低一级的值。",
+  "kimi": {
+    "api_key": "",
+    "model": "",
+    "base_url": ""
+  },
+  "deepseek": {
+    "api_key": "",
+    "model": "",
+    "base_url": ""
+  }
+}

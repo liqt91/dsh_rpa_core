@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "id": "xueqiu-latest-posts",
+  "name": "雪球搜索关键词最新帖子",
+  "inputs": {
+    "keyword": "AI",
+    "limit": 20,
+    "workspace": "run_artifacts"
+  },
+  "root": {
+    "type": "sequence",
+    "id": "root",
+    "children": [
+      {
+        "type": "action",
+        "id": "open",
+        "command": "browser.navigate",
+        "with": {
+          "browserType": "msedge",
+          "url": "https://xueqiu.com/",
+          "action": "goto",
+          "timeoutMs": 30000,
+          "onTimeout": "error"
+        },
+        "output_aliases": {
+          "sessionId": "webpage"
+        }
+      },
+      {
+        "type": "action",
+        "id": "search",
+        "command": "browser.input",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "text": "{{inputs.keyword}}",
+          "mode": "fill",
+          "pressEnter": true,
+          "timeoutMs": 10000
+        },
+        "elementRefs": {
+          "selector": "雪球搜索框"
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitResults",
+        "command": "browser.waitLoad",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 30000
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitDiscussionTab",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "state": "visible",
+          "timeoutMs": 15000
+        },
+        "elementRefs": {
+          "selector": "讨论标签"
+        }
+      },
+      {
+        "type": "action",
+        "id": "openDiscussion",
+        "command": "browser.click",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 10000
+        },
+        "elementRefs": {
+          "selector": "讨论标签"
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitLatestOption",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "state": "visible",
+          "timeoutMs": 15000
+        },
+        "elementRefs": {
+          "selector": "最新讨论"
+        }
+      },
+      {
+        "type": "action",
+        "id": "selectLatest",
+        "command": "browser.click",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "timeoutMs": 10000
+        },
+        "elementRefs": {
+          "selector": "最新讨论"
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitLatestActive",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "state": "visible",
+          "timeoutMs": 15000
+        },
+        "elementRefs": {
+          "selector": "最新讨论选中态"
+        }
+      },
+      {
+        "type": "action",
+        "id": "waitPosts",
+        "command": "browser.waitFor",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "state": "visible",
+          "timeoutMs": 20000
+        },
+        "elementRefs": {
+          "selector": "帖子正文组"
+        }
+      },
+      {
+        "type": "forEachElement",
+        "id": "expandAll",
+        "item_var": "expandButton",
+        "start_index": 0,
+        "end_index": -1,
+        "children": [
+          {
+            "type": "action",
+            "id": "expandOne",
+            "command": "browser.click",
+            "with": {
+              "sessionId": "{{webpage}}",
+              "element": "{{loop.expandButton}}",
+              "timeoutMs": 5000
+            }
+          }
+        ],
+        "elementRefs": {
+          "selector": "展开正文按钮组"
+        }
+      },
+      {
+        "type": "action",
+        "id": "scrape",
+        "command": "browser.dataScraping",
+        "with": {
+          "sessionId": "{{webpage}}",
+          "rowSelector": "article.timeline__item",
+          "colSelectors": [
+            "a.user-name",
+            "a.date-and-source",
+            "div.timeline__item__content > div.content > div"
+          ],
+          "maxRows": "{{inputs.limit}}",
+          "timeoutMs": 15000
+        },
+        "elementRefs": {
+          "selector": "帖子列表"
+        },
+        "output_aliases": {
+          "rows": "postRows"
+        }
+      },
+      {
+        "type": "action",
+        "id": "save",
+        "command": "data.writeJson",
+        "with": {
+          "workspace": "{{inputs.workspace}}",
+          "path": "xueqiu-latest-posts.json",
+          "data": "{{postRows}}"
+        }
+      }
+    ]
+  }
+}

@@ -99,6 +99,9 @@ PURE_FUNCTION_SCRIPTS = (
     # 版式在 style.css、行为在 main.js；只读源码证明不了三个 tab 真挂上去、
     # 原 details 真搬过去、全局参数真能保存 ⇒ 用最小 DOM shim 真跑一遍绑定与保存。
     "check_editor_bottom_dock.mjs",
+    # 设计期 AI 草稿审阅（S3）：Python 侧只证明 RPC 和校验正确，证明不了
+    # 「入口点得开、模型输出真渲染、未决草稿点不出保存」；用最小 DOM shim 真跑一遍。
+    "check_ai_draft_ui.mjs",
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",
@@ -138,6 +141,9 @@ PURE_FUNCTION_SCRIPTS = (
     "check_capture_broadcast.mjs",
     "check_input_helpers.mjs",
     "check_precheck_helpers.mjs",
+    # 执行横幅的真实运行元数据（S3）：opMeta 只收白名单四字段、限长、剥控制字符、
+    # 拒绝 URL/query/密钥样片段；纯函数切片求值，Python 桩测不到扩展侧的脱敏。
+    "check_operation_meta.mjs",
     # 元素对象按 index 取命中项（ADR 0026 S4）：默认取第 0 个、越界未命中不回退——
     # Python 桩测不到 domOp 里 `list[matchIndex]` 的真实取值与早退语义。
     "check_match_index.mjs",

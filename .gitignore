@@ -34,6 +34,13 @@ node_modules/
 # 本机扩展配对 token（TOFU 生成/采纳，含本机凭据，不应入库）
 .capture-extension-token
 
+# 设计期 AI 编排的本地模型密钥配置（仅本机填写，绝不入库；模板 example 文件入库）
+/ai_assist.local.json
+
+# 本地验证输出/取证日志（含 _sandbox 运行结果与临时测试输出，均不入库）
+/_sandbox/
+/.harness/_t.log
+
 # PySide6 GUI 可行性 demo 的离屏截图（仅本地预览，不入库）
 .harness/demo/*.png
 

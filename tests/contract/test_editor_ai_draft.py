@@ -1,0 +1,234 @@
+"""PPX 编辑器的 AI 草稿审阅 RPC（S3）：预览 / 原子保存 / 未决拦截。
+
+判据走真实 RPC handler（`ppx_py` 打桩），不读源码猜接线。模型用 FakeModelProvider
+注入，真实配置只验证「缺配置时报结构化错误且不回显密钥」。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+API = ROOT / "apps" / "editor" / "api" / "api.py"
+GOAL = "抓取最新帖子的作者、时间和完整正文"
+
+ELEMENTS = ("雪球搜索框", "帖子列表")
+
+
+def _load_api():
+    stub = types.ModuleType("ppx_py")
+
+    class BridgeError(Exception):
+        def __init__(self, code: str, message: str):
+            super().__init__(message)
+            self.code = code
+
+    def api_method(name: str):
+        def decorate(fn):
+            fn.__ppx_api_method__ = name
+            return fn
+
+        return decorate
+
+    stub.api_method = api_method
+    stub.BridgeError = BridgeError
+    sys.modules["ppx_py"] = stub
+    pkg = types.ModuleType("editor_api_ai_draft")
+    pkg.__path__ = [str(API.parent)]
+    sys.modules["editor_api_ai_draft"] = pkg
+    spec = importlib.util.spec_from_file_location("editor_api_ai_draft.api", API)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def valid_document() -> dict:
+    return {
+        "kind": "workflow_draft",
+        "catalog_digest": "",  # 由 fixture 填真实 digest
+        "goal_spec": {
+            "goal": GOAL,
+            "inputs": {"keyword": "AI", "workspace": "run_artifacts"},
+            "fields": ["author", "time", "content"],
+            "expand_before_extract": True,
+            "output_format": "json",
+        },
+        "acceptance_spec": [
+            {"predicate": "latest_selected", "target": "最新讨论选中态"},
+            {"predicate": "rows_match_output_schema", "target": "帖子列表"},
+        ],
+        "element_requests": [
+            {"name": "雪球搜索框", "purpose": "输入关键词"},
+            {"name": "帖子列表", "purpose": "采集作者、时间和完整正文"},
+        ],
+        "workflow": {
+            "schema_version": "1.0",
+            "id": "ai-draft",
+            "name": "AI 草稿",
+            "inputs": {"keyword": "AI", "workspace": "run_artifacts"},
+            "root": {
+                "type": "sequence",
+                "id": "root",
+                "children": [
+                    {
+                        "type": "action",
+                        "id": "open",
+                        "command": "browser.navigate",
+                        "with": {
+                            "browserType": "msedge",
+                            "url": "https://demo.test/",
+                            "action": "goto",
+                            "timeoutMs": 30000,
+                            "onTimeout": "error",
+                        },
+                        "output_aliases": {"sessionId": "webpage"},
+                    },
+                    {
+                        "type": "action",
+                        "id": "scrape",
+                        "command": "browser.dataScraping",
+                        "with": {
+                            "sessionId": "{{webpage}}",
+                            "rowSelector": "article.post",
+                            "colSelectors": ["a.author", "a.time", "div.content"],
+                            "maxRows": 20,
+                        },
+                        "elementRefs": {"selector": "帖子列表"},
+                        "output_aliases": {"rows": "postRows"},
+                    },
+                    {
+                        "type": "action",
+                        "id": "save",
+                        "command": "data.writeJson",
+                        "with": {
+                            "workspace": "{{inputs.workspace}}",
+                            "path": "posts.json",
+                            "data": "{{postRows}}",
+                        },
+                    },
+                ],
+            },
+        },
+        "unresolved": [],
+    }
+
+
+@pytest.fixture
+def editor(tmp_path, monkeypatch):
+    api = _load_api()
+    monkeypatch.setattr(api, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(api, "SANDBOX", tmp_path / "_sandbox")
+    monkeypatch.setattr(api, "_AI_TEST_PROVIDER", None)
+    api._flows.clear()
+    api._AI_DRAFTS.clear()
+    return api
+
+
+def _make_flow(api, *, with_elements: bool = True) -> str:
+    rel = "workflows/probe/workflow.json"
+    target = api.WORKSPACE / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    document = {
+        "schema_version": "1.0",
+        "id": "probe",
+        "name": "probe",
+        "inputs": {"keyword": "AI", "workspace": "run_artifacts"},
+        "root": {"type": "sequence", "id": "root", "children": []},
+    }
+    target.write_text(
+        json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    if with_elements:
+        elements = target.parent / "elements"
+        elements.mkdir(exist_ok=True)
+        for name in ELEMENTS:
+            (elements / f"{name}.json").write_text(
+                json.dumps({"kind": "browser", "selector": {"css": "#probe"}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+    api._flows.pop(rel, None)
+    return rel
+
+
+def _use_fake(editor, document: dict):
+    from rpa_core.ai_assist import FakeModelProvider, FakeReply
+
+    editor._AI_TEST_PROVIDER = FakeModelProvider({
+        ("create", GOAL): [FakeReply(raw=document)],
+    })
+    return editor._AI_TEST_PROVIDER
+
+
+def _preview(editor, rel: str) -> dict:
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    _use_fake(editor, document)
+    return editor.ai_draft_preview(rel, GOAL, provider="fake")
+
+
+def test_allowed_commands_are_real_catalog_ids(editor) -> None:
+    assert set(editor._AI_ALLOWED_COMMANDS) <= set(editor._catalog_snapshot())
+
+
+def test_preview_returns_review_and_never_echoes_credentials(editor) -> None:
+    rel = _make_flow(editor)
+    result = _preview(editor, rel)
+    assert result["ok"] is True, result
+    assert result["review"]["status"] == "ready"
+    assert result["review"]["provider"] == "fake"
+    assert [change["op"] for change in result["review"]["changes"]] == ["add"] * 3
+    assert "api_key" not in json.dumps(result, ensure_ascii=False)
+    assert editor._AI_DRAFTS[result["draft_id"]]["sha"]
+
+
+def test_apply_replaces_root_atomically_and_only_once(editor) -> None:
+    rel = _make_flow(editor)
+    preview = _preview(editor, rel)
+    applied = editor.ai_draft_apply(preview["draft_id"], rel)
+    assert applied["ok"] is True, applied
+    assert applied["compile"]["ok"] is True
+    saved = json.loads((editor.WORKSPACE / rel).read_text(encoding="utf-8"))
+    assert [node["id"] for node in saved["root"]["children"]] == ["open", "scrape", "save"]
+    assert applied["flow"]["path"] == rel
+    again = editor.ai_draft_apply(preview["draft_id"], rel)
+    assert again["ok"] is False and again["code"] == "DRAFT_ALREADY_APPLIED"
+
+
+def test_unresolved_draft_cannot_be_applied_without_writing(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    preview = _preview(editor, rel)
+    assert preview["review"]["status"] == "needs_capture"
+    before = (editor.WORKSPACE / rel).read_bytes()
+    applied = editor.ai_draft_apply(preview["draft_id"], rel)
+    assert applied["ok"] is False and applied["code"] == "DRAFT_UNRESOLVED"
+    assert "capture:帖子列表" in applied["unresolved"]
+    assert (editor.WORKSPACE / rel).read_bytes() == before
+
+
+def test_preview_rejects_file_changed_after_review(editor) -> None:
+    rel = _make_flow(editor)
+    preview = _preview(editor, rel)
+    target = editor.WORKSPACE / rel
+    target.write_text(target.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    applied = editor.ai_draft_apply(preview["draft_id"], rel)
+    assert applied["ok"] is False and applied["code"] == "FLOW_CHANGED"
+    assert target.read_text(encoding="utf-8").endswith("\n\n")
+
+
+def test_missing_provider_config_returns_structured_error(editor, monkeypatch) -> None:
+    rel = _make_flow(editor)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    result = editor.ai_draft_preview(
+        rel, GOAL, provider="deepseek",
+        config_path=str(editor.WORKSPACE / "missing.json"),
+    )
+    assert result["ok"] is False and result["code"] == "missing_credentials"
+    assert "api_key" in result["error"] and "sk-" not in result["error"]

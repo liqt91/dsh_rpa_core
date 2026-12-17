@@ -424,6 +424,9 @@ class Orchestrator:
         return_value: Any,
     ) -> RunResult:
         run_dir = events.run_dir
+        # S3 横幅元数据：流程中文名一次取好，供本 run 各节点 invocation 展示；
+        # 不进入命令参数/schema，也不写进产物。resume 路径同样经过这里。
+        self._flow_name = plan.workflow.name
         workflow_deadline = time.monotonic() + plan.workflow.timeout_seconds
         status = RunStatus.SUCCEEDED
         error: dict[str, Any] | None = None
@@ -1165,6 +1168,8 @@ class Orchestrator:
                 attempt=attempt,
                 inputs=command_inputs,
                 deadline_monotonic=attempt_deadline,
+                flow_name=getattr(self, "_flow_name", ""),
+                node_name=node.comment or node.id,
             )
             await events.append(
                 "stepAttemptStarted",

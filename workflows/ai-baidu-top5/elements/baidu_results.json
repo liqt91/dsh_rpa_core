@@ -1,0 +1,271 @@
+{
+  "kind": "browser",
+  "selector": {
+    "css": "#container",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "html",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [
+          "cos-pc",
+          "s-manhattan-index",
+          "home-index-middle",
+          "pc-fresh-wrapper",
+          "pc-fresh-wrapper-con",
+          "pc-fresh-title-con",
+          "pc-fresh-smooth",
+          "pc-fresh-smooth-page",
+          "pc-fresh-icon"
+        ],
+        "usedClasses": [
+          "cos-pc"
+        ],
+        "nthOfType": null,
+        "fragment": "body.cos-pc",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "wrapper",
+        "classes": [
+          "wrapper_new",
+          "pc-index-login",
+          "search-box-new",
+          "liuhe-brand-upgrade",
+          "smart_input_wrapper",
+          "hide_tab_icon",
+          "wrapper_l"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "wrapper_wrapper",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#wrapper_wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "container",
+        "classes": [
+          "sam_newgrid",
+          "container_l"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#container",
+        "inCss": true
+      }
+    ],
+    "candidates": [],
+    "editState": {
+      "levels": [
+        {
+          "tag": "html",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "body",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cos-pc",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s-manhattan-index",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "home-index-middle",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-wrapper-con",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-title-con",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-smooth",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-smooth-page",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-icon",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "wrapper_new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-index-login",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "search-box-new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "liuhe-brand-upgrade",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "smart_input_wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "hide_tab_icon",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "wrapper_l",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "wrapper_wrapper"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": true,
+            "value": "container"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "sam_newgrid",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "container_l",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        }
+      ]
+    }
+  },
+  "verifyCount": 1,
+  "name": "baidu_results",
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": "shots/94b7ef0ed0ad0c96.png",
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "div",
+    "id": "container",
+    "classes": [
+      "sam_newgrid",
+      "container_l"
+    ],
+    "text": "换一换热搜榜财经榜民生榜明年经济工作怎么干？这场会议划重点1中央定调股市和楼市2手机内存成本暴涨近4倍新3你的工作 也是宏观经济的大事4周迅：当下最想组",
+    "rect": {
+      "left": 150,
+      "top": 98,
+      "width": 1076,
+      "height": 2520
+    },
+    "role": null,
+    "accessibleName": "   换一换 热搜榜 财经榜 民生榜   明年经济工作怎么干？这场会议划重点 1 中央定调股市和楼市 2 手机内存成本暴涨近4倍 新 3 你的工作 也是宏观经济的大事 4 周迅：当下最想组建家庭 5 家长称女儿学号14不吉利举报老师 6 GTA6夺年度游戏等8大奖项 新 7 女子带小13岁男友购物被夸儿子真帅 8 《双人成行2》官宣2028年发售 9 内塔尼亚胡高喊：我发誓推翻你们 10 胡军和儿子康康逛中国航展 11 脑机接口能直接读取思想？科普 12 梁杰财案15岁嫌犯指控降为袭击未遂 热 13 甲亢哥深圳首播被女机器人整懵 14 男子路边嗑瓜子围观警察 突然被带走 15 第三方平台50元就能开会员？山姆回应 新 16 内塔尼亚胡下台 热 17 博主用AI续写《爱情公寓》关谷悠悠婚礼 新 18 宁波一厂房发生火灾致3死33伤 热 19 小波特被交易至鹈鹕 新 20 34年前钱学森写下新能源汽车神预言 21 加拿大重新调整对华关系 22 特朗普质问梁杰财案肇事者家长 23 15岁小将周苡竹首秀即夺冠 24 普通人买房先问3个问题 别只盯房价 25 黑人评论员呼吁梁杰财案嫌疑人判死刑 26 10岁女孩反复高烧确诊感染EB病毒 27 张凌赫给金靖儿子当舅舅 28 多名艺考生睫毛被剪 招考院回应 29 为啥超市都爱上了自有品牌 新 30 网约车司机清理后座时被针头扎伤 新 \n\t\t\n\n\t\n\t\n\n\n\t\t\t\t\n\n\n\n\n\n\n\n\n         .pop_over_tvv9E {\n  position: absolute;\n  z-index: 237;\n  background: #fff;\n  -webkit-transition: opacity 0.218s;\n  transition: opacity 0.218s;\n  padding: 5px 0;\n  box-shadow: 0 2px 10px 0 rgba(0, 0, 0, 0.1);\n  border-radius: 6px;\n  font-family: Arial, sans-serif;\n  font-size: 13px;\n  color: #333333;\n  line-height: 13px;\n  pointer-events: auto;\n}\n.pop_li_2U0Bb {\n  font-family: Arial, sans-serif;\n  font-size: 13px;\n  color: #333;\n}\n.pick_color_1rHmJ {\n  color: #333;\n}\n.pick_color_1rHmJ i {\n  color: #c4c7ce;\n}\n.hovering_1RCgm:hover {\n  color: #315efb !important;\n}\n.hovering_1RCgm:hover i {\n  color: #315efb !important;\n}\n.btn_1c-hv {\n  line-height: 13px;\n  background: #4e6ef2;\n  border-radius: 6px;\n  border: none;\n  font-family: Arial, sans-serif;\n  font-size: 13px;\n  color: #ffffff;\n  cursor: pointer;\n}\n.btn_1c-hv:hover {\n  background: #315efb;\n}\n.btn_1c-hv:active {\n  background: #4662d9;\n}\n.plain_color_37fHh {\n  color: #333;\n}\n.active_color_jxNnF {\n  color: #315efb !important;\n}\n.icon_3pH83 {\n  display: inline-block;\n  width: 15px;\n  height: 15px;\n  background-size: contain;\n  vertical-align: middle;\n  margin-left: 2px;\n}\n.input_1139k {\n  border: 1px solid #d7d9e0;\n  border-radius: 6px;\n  font-family: Arial, sans-serif;\n  font-size: 13px;\n  outline: none;\n}\n.inpt_disable_21jDv {\n  background: #f5f5f6 !important;\n  color: #333333 !important;\n}\n.c_font_2AD7M {\n  font-family: Arial, sans-serif;\n}\n.pointer_32dlN {\n  cursor: pointer;\n}\n.block_1kLUP {\n  display: block;\n}\n.relative_5Vbw9 {\n  position: relative;\n}\n.absolute_2ajt8 {\n  position: absolute;\n}\n.icons_2hrV4 {\n  margin: 0 4px;\n  width: 16px;\n  height: 16px;\n  line-height: 16px;\n  font-size: 16px;\n}\n.icon_size_3Jjg0 {\n  width: 16px;\n  height: 16px;\n}\n.err_color_1r1_s {\n  color: #f73131;\n}\n.clear_icon_1OYFR {\n  margin: 1px 4px 0 0;\n  width: 14px;\n  height: 14px;\n  line-height: 14px;\n  font-size: 14px;\n}\n.outer_wqJjM {\n  height: 35px;\n  pointer-events: none;\n  transition: height 160ms ease;\n  display: block;\n}\n.pc-fresh-wrapper .outer_wqJjM {\n  padding-top: 3px;\n  height: 26px;\n}\n.pc-fresh-wrapper .hovering_1RCgm:hover .new-icons_fmaS5 {\n  background-image: url('https://gips3.baidu.com/it/u=670613263,2466535185&fm=3028&app=3028&f=PNG&fmt=auto&q=75&size=f45_45');\n}\n.pc-fresh-wrapper .hovering_1RCgm:hover .new-clear-icons_2Wa3m {\n  background-image: url('https://gips1.baidu.com/it/u=1774615295,1280647586&fm=3028&app=3028&f=PNG&fmt=auto&q=100&size=f63_63');\n}\n.pc-fresh-wrapper .new-icons_fmaS5 {\n  display: inline-block;\n  background-size: cover;\n  background-repeat: no-repeat;\n  height: 15px;\n  transform: translateY(3px);\n  width: 15px;\n  background-image: url('https://gips0.baidu.com/it/u=1773267956,1517034147&fm=3028&app=3028&f=PNG&fmt=auto&q=75&size=f45_45');\n}\n.pc-fresh-wrapper .new-clear-icons_2Wa3m {\n  background-image: url('https://gips1.baidu.com/it/u=341746406,152539699&fm=3028&app=3028&f=PNG&fmt=auto&q=100&size=f63_63');\n}\n.pc-fresh-wrapper .pointer_32dlN .new-icons_fmaS5 {\n  margin: 0 6px;\n}\n.pc-fresh-wrapper .title_pos_2AOrh {\n  margin-left: 12px;\n}\n.pc-fresh-wrapper .title_pos_2AOrh .new-icons_fmaS5 {\n  margin-left: 3px;\n}\n.pc-fresh-wrapper .active_color_jxNnF {\n  color: #335BFF !important;\n}\n.pc-fresh-wrapper .active_color_jxNnF .icons_2hrV4 {\n  background-image: url('https://gips3.baidu.com/it/u=670613263,2466535185&fm=3028&app=3028&f=PNG&fmt=auto&q=75&size=f45_45');\n}\n.pc-fresh-wrapper .new-outer_1rAy8.outer_wqJjM {\n  margin-top: 0;\n  height: 0px;\n  display: none;\n}\n.pc-fresh-wrapper .new-outer_1rAy8.outer_wqJjM .new_wrapper_1YQab {\n  height: 0px;\n}\n.pc-fresh-wrapper .options_2Vntk {\n  color: #626675;\n}\n.tool_3HMbZ {\n  position: absolute;\n  right: 0;\n}\n.tool_3HMbZ:hover {\n  color: #315efb !important;\n}\n.new_wrapper_1YQab {\n  overflow: hidden;\n  height: 35px;\n  pointer-events: auto;\n}\n.options_2Vntk {\n  position: relative;\n  height: 41px;\n  width: 560px;\n  line-height: 39px;\n  font-size: 13px;\n  color: #9195a3;\n}\n.options_2Vntk i {\n  color: #c4c7ce;\n}\n.showTool_3hHYN {\n  top: -42px;\n}\n.tsn_inner_2vlfm {\n  transition: top 0.3s;\n}\n.closeTool_9GGjj {\n  top: 0px;\n}\n.close_wrapper_2yHC1 {\n  position: absolute;\n  right: 0;\n}\n.title_pos_2AOrh {\n  margin-left: 20px;\n}\n.child_pop_2LPeu {\n  margin-left: 23px;\n}\n.put_away_3xbs9:hover {\n  color: #315efb !important;\n}\n.hint_PIwZX {\n  line-height: 39px;\n  font-size: 13px;\n  color: #9195a3;\n}\n.pc-fresh-wrapper .outer_wqJjM {\n  margin: 0;\n} \n         时间不限 所有网页和文件 站点内检索 百度为您找到以下结果 \n        \n\n bds.comm.search_tool = {};\n\tbds.comm.search_tool.sl_lang = \"\";\n\tbds.comm.search_tool.st = \"\";\n\tbds.comm.search_tool.et = \"\";\n\tbds.comm.search_tool.stftype = \"\";\n\tbds.comm.search_tool.ft = \"\";\n\tbds.comm.search_tool.si = \"\";\n\tbds.comm.search_tool.exact = \"\";\n\tbds.comm.search_tool.oneDay = \"1796884664\";\n\tbds.comm.search_tool.oneWeek = \"1796366264\";\n\tbds.comm.search_tool.oneMonth = \"1794379064\";\n\tbds.comm.search_tool.oneYear = \"1765435064\";\n\tbds.comm.search_tool.thisDay = \"1796832000\";\n\tbds.comm.search_tool.thisWeek = \"1796313600\";\n\tbds.comm.search_tool.thisMonth = \"1794326400\";\n\tbds.comm.search_tool.thisYear = \"1765382400\";\n\tbds.comm.search_tool.actualResultLang = \"cn\"; \n\n\n\n\n\n\n\n\n\n\n 上升热点 听 ‌ 12月10日 ‌ ， ‌ 宁波北仑 ‌ 一工厂起火并传出 ‌ 爆燃声 ‌ 。涉事方为 ‌ 德业股份 ‌ 子公司 ‌ 宁波德业变频 ‌ 。目前 ‌ 火势已控 ‌ ，伤者 ‌ 送医 ‌ ，原因及损失正 ‌ 调查 ‌ ‌‌ 参考文档，单指双击即可执行 ‌‌ 参考文档，单指双击即可执行  现场细节与公司回应   ‌ 起火原因 ‌ ：街道办称系车辆起火引燃材料，现场传出爆燃声。‌‌ 参考文档，单指双击即可执行 \n ‌ 波及范围 ‌ ：起火点位于厂区交界处，隔壁厂区被引燃。‌‌ 参考文档，单指双击即可执行 ‌‌ 参考文档，单指双击即可执行 \n ‌ 损失评估 ‌ ：德业股份正核实具体损失及对生产经营的影响。‌‌ 参考文档，单指双击即可执行 \n    \n\t    \t\n\n\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                    \t        \n\t\t    \n\n\n                                        \n                                \n        \n         宁波德业股份工厂起火 的最新相关信息  宁波 北仑厂房火灾致3死33伤,涉事方包含上市公司 德业股份 子公司与...  12月10日14时52分,浙江宁波北仑区大碶街道宁波德业科技有限公司一车间和宁波睿诺包装材料有限公司起火。事故已造成3人死亡、33人受伤,涉事相关人员已被控制,起火原因仍在调查,德业股份此前公告称损失及经营影响尚在评估,当地同步启动安全生产专项排查整治。 据了解,12月10日14时52分,宁波北仑德业股份子公司厂区与相邻的宁波 东方财富网   14分钟前  \n             播报 \n          \n             暂停 宁波 北仑两企业 起火 已致3死33伤  新华社宁波12月11日电(记者方问禹、郑可意)记者从浙江省宁波市北仑区应急管理局获悉,12月10日14时52分,北仑区大碶街道宁波德业科技 股份 有限公司一车间和宁波睿诺包装材料有限公司起火,截至目前,火灾造成3人死亡、33人受伤,伤者正在医院接受救治。起火原因正在进一步调查核实中,已对相关企业涉事人员进行控制。 头像  新华网   1小时前  \n             播报 \n          \n             暂停 德业股份 浙江 宁波 一 工厂起火 !  德业股份浙江宁波一工厂起火! 12月11日早间,德业股份(66.810,-2.29,-3.31%)发布公告称,12月10日14点52分左右公司全资子公司宁波德业变频技术有限公司位于浙江省宁波市北仑区甬江南路厂区与隔壁厂区交界处发生火灾,火势在第一时间已扑灭,伤者已全部送往医院救治。 新浪   2小时前  \n             播报 \n          \n             暂停 查看更多 \n    \n\t    \t\n\n\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                    \t        \n\t\t    \n\n\n                                        \n                                \n        \n         12·10浙江省宁波市北仑区宁波德业科技有限公司、宁波睿诺包装材料有限公司厂房火灾事故(2026年宁波北仑两... - 百度百科        2026年12月10日14时52分，北仑区大碶街道 宁波德业 科技有限公司一车间和宁波睿诺包装材料有限公司 起火 。火灾现场为单层大跨度钢结构厂房，堆放珍珠棉等大量易燃可燃材料，燃烧蔓延快、处置难度大。经全力扑救，火情于2026年12月11日3时39分扑灭。截至2026年12月11日，火灾造成3人死亡、33人受伤，伤者正在医院接受救治。 起火 原因正在进一步调查核实中，已对相关企业涉事人员进行控制。北仑区已组织开展安全生产专项排查整治。   事故背景 事故经过 事故处置 事故调查  百度百科 \n    \n\t    \t\n\n\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         宁波 一厂房火灾3死33伤 \n        \n        \n        \n        \n        \n         2小时前     12月10日14时52分,北仑区大碶街道 宁波德业 科技有限公司一车间和宁波睿诺包装材料有限公司 起火 。火灾现场为单层大跨度钢结构厂房,堆放珍珠棉等大量易燃可燃材料,燃烧蔓延快、处置难度大。经全力扑救,火情于11日3时39分扑灭。截至目前,火灾造成3人死亡、33人受伤,伤者正在医院接受救治。起火原因正在进一步调查核实中,已... \n                \n                 baijiahao.baidu.com/s?id... \n        \n        \n        \n        \n        \n        \n        \n          \n             播报 \n          \n             暂停 \n\t\t\t\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         一辆车,三具遗体,三十三个伤者: 宁波 那间堆满珍珠棉的厂房,烧了将近13个小时 \n        \n        \n        \n        \n        \n         2小时前     起火 的,是 宁波德业 科技 股份 有限公司的一间车间,和紧挨着的宁波睿诺包装材料有限公司。火从睿诺烧向德业,从下午烧到深夜,从深夜烧到第二天凌晨。3时39分,明火扑灭。距离第一声爆燃,过去了将近13个小时。 官方通报的数字是:3人死亡,33人受伤。伤者被分送到北仑区人民医院等机构,有伤者转院,有人至今联系不上。 ... \n                \n                 头像  了了观观 \n        \n        \n        \n        \n        \n        \n        \n          \n             播报 \n          \n             暂停 \n\t\t\t\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                    \t        \n\t\t    \n\n\n                                        \n                                \n        \n         大家还在搜 宁波德业有限公司 德业官网 德业股份全资子公司宁波德业发生火灾 热 宁波德业高管信息 宁波德业股票605117 德业股份张栋业 宁波德业股份董事长是谁 宁波德业张何君个人简历 \n    \n\t    \t\n\n\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         德业股份 (605117.SH)全资子公司 发生火灾 _新浪财经 \n        \n        \n        \n        \n        \n         7小时前     德业股份 (605117.SH)全资子公司 发生火灾  智通财经APP讯,德业股份(605117.SH)发布公告,2026年12月10日14点52分左右公司全资子公司 宁波德业 变频技术有限公司位于宁波市北仑区甬江南路厂区与隔壁厂区交界处发生火灾,火势在第一时间已扑灭,伤者已全部送往医院救治。 火灾发生后,公司立即启动突发事件应急预案,迅速采取措施疏... \n                \n                 新浪·财经头条 \n        \n        \n        \n        \n        \n        \n        \n          \n             播报 \n          \n             暂停 \n\t\t\t\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                    \t        \n\t\t    \n\n\n                                        \n                                \n        \n         宁波德业股份工厂起火  - 视频大全 - 高清在线观看     00:18 \n       \n     百家号 \n         1小时前 00:16 \n       \n     哔哩哔哩 \n         1小时前 00:26 \n       \n     新华社 \n         57分钟前 00:06 \n       \n     百家号 \n         1小时前 查看更多 \n    \n\t    \t\n\n\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         宁波 北仑厂房大火已致3死33伤,现场堆大量易燃珍珠棉,烧了十几个小时才扑灭!-企查查 \n        \n        \n        \n        \n        \n         32分钟前     大火从10日下午一直烧到11日凌晨三点三十九分,明火才彻底灭掉。根据最新官方通报,这场火灾已经造成3人不幸遇难,还有33个人受伤,所有伤者都在医院接受治疗。涉事企业相关责任人已经被控制起来, 起火 的真正原因,还在仔细调查核实。  德业股份 之后也发了公告,起火位置在它全资子公司 宁波德业 变频厂区和隔壁厂的交界地方。火灾... \n                \n                 企查查 \n        \n        \n        \n        \n        \n        \n        \n          \n             播报 \n          \n             暂停 \n\t\t\t\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         德业股份 一主要子公司突发火灾 上半年贡献其6成利润 \n        \n        \n        \n         德业股份 一主要子公司突发火灾 上半年贡献其6成利润 德业股份公告,其全资子公司 宁波德业 变频技术有限公司位于宁波市北仑区甬江南路厂区与隔壁厂区交界处 发生火灾 ,火势在第一时间已扑灭,伤者已全部送往医院救治。 该公司还称,对于本次火灾造成的具体损失情况及对公司生产经营造成的影响正在核实评估。 \n        \n        \n        \n        \n        \n        \n        \n        \n         微博 \n\t\t\t\t\t        \n\t\t\t\t\t\t\t\t\n\t\t\n\t\t\t\t\t\t\n\t        \n        \n\t\t\n\n\t\t\t\t\t\t\t\t\n\n\t\t\n\t\t                                                                                                            \n                                                                                                                                                                                                                                                                                                \n                                                                        \t\t\t\t\t\t\t\n        \n         储能 工厂 火灾? 德业股份 最新回应 \n        \n        \n        \n        \n        \n         4小时前     昨日，网传宁波储能龙头厂区 起火 ，现场画面指向 德业股份 （605117）。今日，德业股份发布公告回应。公告显示，11日，子公司位于 宁波市 北仑区甬江南路厂区与隔壁厂区交界处 发生火灾 ，目前火势已扑灭，伤者已全部送往医院救治，具体受损情况及影响仍在评估核实中，起火原因暂未披露。根据公告及公开网络资料，此次起火的厂房位于... \n                \n                 头像  行家说储能 \n        \n        \n        \n        \n        \n        \n        \n          \n             播报 \n          \n             暂停 \n\n\t\n          \n\t    \n        \n        \n         /* 适老化配色 */\n.darkmode.dark .rs-link_2DE3Q {\n  background: #292930;\n}\n.darkmode.dark .rs-link_2DE3Q:hover {\n  background: #3B3B45;\n  color: #FFF762;\n}\n.darkmode.dark .pictxt-link_30HNK:hover {\n  color: #FFF762;\n  background: #3B3B45;\n}\n.darkmode.dark .pictxt-link_30HNK:hover .pictxt-icon_2RNRK {\n  color: #FFF762;\n}\n.darkmode.dark .pictxt-link_30HNK:hover .pictxt-img_1JaOC {\n  border-color: #3B3B45;\n  background: #3B3B45;\n}\n.darkmode.dark .pictxt-img_1JaOC {\n  border-color: #292930;\n  background: #292930;\n}\n.darkmode.blue .rs-link_2DE3Q {\n  background: #1C295C;\n}\n.darkmode.blue .rs-link_2DE3Q:hover {\n  background: #273A80;\n  color: #FFF762;\n}\n.darkmode.blue .pictxt-link_30HNK:hover {\n  color: #FFF762;\n  background: #273A80;\n}\n.darkmode.blue .pictxt-link_30HNK:hover .pictxt-icon_2RNRK {\n  color: #FFF762;\n}\n.darkmode.blue .pictxt-link_30HNK:hover .pictxt-img_1JaOC {\n  border-color: #273A80;\n  background: #273A80;\n}\n.darkmode.blue .pictxt-img_1JaOC {\n  border-color: #1C295C;\n  background: #1C295C;\n}\n/* 适老化配色 */\n.rs-normal-width_2T91A {\n  margin: 0 0 30px 0;\n  width: 704px;\n}\n.rs-table_3RiQc {\n  margin-top: -3px;\n}\n.rs-label_ihUhK {\n  font-size: 18px;\n  line-height: 18px;\n  margin-bottom: -4px;\n  font-weight: 500;\n}\n.rs-col_8Qlx- {\n  padding: 6px 8px;\n}\n.rs-col_8Qlx-:last-child {\n  padding-right: 0;\n}\n.rs-col_8Qlx-:first-child {\n  padding-left: 0;\n}\n.rs-link_2DE3Q {\n  display: inline-block;\n  padding: 10px 12px;\n  margin-bottom: -10px;\n  background: #F5F5F6;\n  font-size: 14px;\n  height: 14px;\n  border-radius: 6px;\n  text-align: left;\n  width: 224px;\n}\n.rs-link_2DE3Q:hover {\n  text-decoration: none;\n  color: #315EFB;\n  background: #F0F3FD;\n}\n.rs-link_2DE3Q:visited {\n  color: #771DAA;\n}\n.rs-text_3K5mR {\n  display: inline-block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  margin-bottom: -2px;\n}\n.rs-text-len_1wv3h {\n  max-width: 224px;\n}\n.rs-text-len-samll_1-5oC {\n  max-width: 202px;\n}\n.rs-img-text-len_2Kmgn {\n  max-width: 210px;\n}\n.rs-img-text-len-samll_1nTr_ {\n  max-width: 188px;\n}\n.pictxt-table_2Jwps {\n  margin-top: -4px;\n}\n.pictxt-col_2EoTB {\n  padding: 7px 8px;\n}\n.pictxt-img_1JaOC {\n  position: absolute;\n  top: 0;\n  left: 0;\n  width: 32px;\n  height: 32px;\n  border: 1px solid #F5F5F6;\n  border-radius: 8px;\n  background: #F5F5F6;\n  z-index: 10;\n  display: inline-block;\n}\n.pictxt-link_30HNK {\n  position: relative;\n  width: 210px;\n  border-radius: 8px;\n  padding: 10px 20px 10px 42px;\n}\n.pictxt-link_30HNK .pictxt-icon_2RNRK {\n  position: absolute;\n  top: 10px;\n  left: 12px;\n  font-size: 14px;\n  color: #9195A3;\n  z-index: 1;\n  transition: transform 0.3s ease;\n}\n.pictxt-link_30HNK:hover {\n  text-decoration: none;\n  color: #315EFB;\n  background: #F0F3FD;\n}\n.pictxt-link_30HNK:hover .pictxt-icon_2RNRK {\n  color: #315EFB;\n  -ms-transform: scale(1.14285714);\n  -webkit-transform: scale(1.14285714);\n  transform: scale(1.14285714);\n  -ms-transform-origin: center;\n  -webkit-transform-origin: center;\n  transform-origin: center;\n}\n.pictxt-link_30HNK:hover .pictxt-img_1JaOC {\n  border-color: #F0F3FD;\n  background: #F0F3FD;\n}\n.rs_l_base_1HSQt {\n  margin-left: 6px;\n}\n.rs_lable-hot_3LG5E {\n  background: #FF6600;\n}\n.rs_lable-new_2MQDl {\n  background: #FF4267;\n}\n.rs_lable-boil_13eqj {\n  background: #FF3300;\n}\n.rs_lable-boom_37DFR {\n  background: #D0094C;\n}\n.pc-rs-upgrade_3SRoo {\n  /* 普通 RS 行的链接内边距。必须带 .rs-row 作用域：\n       图文样式（pictxt）分支的 <tr> 没有 rs-row 类，缩小作用域会连带改到它\n       （它的缩略图靠 padding-left:42px 让位）。 */\n}\n.pc-rs-upgrade_3SRoo .rs-link_2DE3Q {\n  width: 248px;\n  border-radius: 9px;\n  padding: 11px 12px;\n  font-size: var(--cos-text-subtitle-sm, 14px);\n  color: var(--cos-color-text, #333333);\n  background: var(--cos-color-bg-dent, #F5F6F9);\n  font-family: PingFang SC, sans-serif;\n  align-items: center;\n  display: inline-flex;\n}\n.pc-rs-upgrade_3SRoo .rs-link_2DE3Q:hover {\n  background-color: #4E6EF20F;\n  color: var(--cos-color-text-primary, #4E6EF2);\n  font-family: PingFang SC, sans-serif;\n}\n.pc-rs-upgrade_3SRoo .rs-link_2DE3Q:hover .rs-icon_2G4l- {\n  color: var(--cos-color-text-primary, #4E6EF2);\n  background-image: url(\"https://gips0.baidu.com/it/u=837208242,3555265853&fm=3028&app=3028&f=PNG&fmt=auto&q=75&size=f42_42\");\n}\n.pc-rs-upgrade_3SRoo .rs-label_ihUhK {\n  line-height: 24px;\n  margin-bottom: 8px;\n}\n.pc-rs-upgrade_3SRoo .rs-icon_2G4l- {\n  display: inline-block;\n  background-image: url(\"https://psstatic.cdn.bcebos.com/basics/recommend/rs-icon_1730789535000.svg\");\n  background-size: 100% 100%;\n  background-repeat: no-repeat;\n  background-position: 0 0;\n  width: 14px;\n  height: 14px;\n  margin-right: var(--cos-space-xxs, 6px);\n  color: var(--cos-color-text-link, #2440B3);\n}\n.pc-rs-upgrade_3SRoo .rs-icon-ai_1OTGS {\n  display: inline-block;\n  background-image: url(\"https://gips3.baidu.com/it/u=1052696518,2333522631&fm=3028&app=3028&f=PNG&fmt=auto&q=75&size=f48_48\");\n  background-size: 100% 100%;\n  background-repeat: no-repeat;\n  background-position: 0 0;\n  width: 14px;\n  height: 14px;\n  margin-right: var(--cos-space-xxs, 6px);\n  color: var(--cos-color-text-link, #2440B3);\n}\n.pc-rs-upgrade_3SRoo .rs-text_3K5mR {\n  margin-bottom: 0;\n}\n.pc-rs-upgrade_3SRoo .rs-row_3MUyW {\n  margin-bottom: 9px;\n  margin-bottom: var(--cos-space-xs, 9px);\n  display: block;\n  height: 40px;\n}\n.pc-rs-upgrade_3SRoo .rs-row_3MUyW:last-child {\n  margin-bottom: 0;\n}\n.pc-rs-upgrade_3SRoo .rs-row_3MUyW .rs-link_2DE3Q {\n  padding: 13px 12px;\n}\n.pc-rs-upgrade_3SRoo .rs-col_8Qlx- {\n  padding: 0 8px;\n}\n.pc-rs-upgrade_3SRoo .rs-col_8Qlx-:last-child {\n  padding-right: 0;\n}\n.pc-rs-upgrade_3SRoo .rs-col_8Qlx-:first-child {\n  padding-left: 0;\n}\n.pc-rs-upgrade_3SRoo .rs-table_3RiQc {\n  margin-top: 0;\n}\n.pc-fresh-wrapper .rs-link_2DE3Q {\n  width: calc(((var(--left-container-width) - var(--pc-col-gap)) / 2) - 24px);\n}\n.pc-fresh-wrapper .rs-col_8Qlx- {\n  padding-right: calc(var(--pc-col-gap) / 2);\n  padding-left: calc(var(--pc-col-gap) / 2);\n}\n.pc-fresh-wrapper .rs-col_8Qlx-:last-child {\n  padding-right: 0;\n}\n.pc-fresh-wrapper .rs-col_8Qlx-:first-child {\n  padding-left: 0;\n} \n         相关搜索 宁波德业有限公司   德业股份最新消息今天 德业官网   德业股份全资子公司宁波德业发生火灾 热 宁波德业高管信息   德业股份张栋业 宁波德业股票605117   宁波德业科技离职率怎么样 宁波德业有多少员工   宁波德业股份董事长是谁",
+    "placeholder": null,
+    "label": null,
+    "containerText": " 换一换 热搜榜财经榜民生榜  明年经济工作怎么干？这场会议划重点 1 中央定调股市和楼市 2 手机内存成本暴涨近4倍新 3 你的工作 也是宏观经济的大事 4 周迅：当下最想组建家庭 5 家长称女儿学号14不吉利举报老师 6 GTA6夺年度游戏等8大奖项新 7 女子带小13岁男友购物被夸儿子真帅 8 《双人成行2》官宣2028年发售 9 内塔尼亚胡高喊：我发誓推翻你们 10 胡军和儿子康康",
+    "url": "https://www.baidu.com/s?wd=%E5%AE%81%E6%B3%A2%E5%BE%B7%E4%B8%9A%E8%82%A1%E4%BB%BD%E5%B7%A5%E5%8E%82%E8%B5%B7%E7%81%AB&rsv_spt=1&rsv_iqid=0x9021ae0200286c6c&issp=1&f=8&rsv_bp=1&rsv_idx=2&ie=utf-8&tn=baiduhome_pg&rsv_dl=tb_pre&rsv_enter=1&rsv_btype=i&inputT=19169",
+    "title": "宁波德业股份工厂起火_百度搜索"
+  },
+  "capturedAt": "2026-12-11T06:39:48.723206Z"
+}

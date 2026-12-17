@@ -1,0 +1,163 @@
+{
+  "kind": "browser",
+  "elementKind": "element",
+  "selector": {
+    "css": "input[name=\"q\"]",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [
+          "browser"
+        ],
+        "usedClasses": [
+          "browser"
+        ],
+        "nthOfType": null,
+        "fragment": "html.browser",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "body",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "app",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#app",
+        "inCss": true
+      },
+      {
+        "tag": "nav",
+        "id": null,
+        "classes": [
+          "nav",
+          "stickyFixed"
+        ],
+        "usedClasses": [
+          "nav"
+        ],
+        "nthOfType": null,
+        "fragment": "nav.nav",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "container"
+        ],
+        "usedClasses": [
+          "container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.container",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "navr"
+        ],
+        "usedClasses": [
+          "navr"
+        ],
+        "nthOfType": null,
+        "fragment": "div.navr",
+        "inCss": true
+      },
+      {
+        "tag": "form",
+        "id": null,
+        "classes": [
+          "nav__search"
+        ],
+        "usedClasses": [
+          "nav__search"
+        ],
+        "nthOfType": null,
+        "fragment": "form[class*=\"nav\"]",
+        "inCss": true
+      },
+      {
+        "tag": "input",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "input",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "attribute",
+        "selector": "input[name=\"q\"]",
+        "matchedCount": 1,
+        "penalty": 3
+      },
+      {
+        "kind": "attribute",
+        "selector": "input[placeholder=\"搜索\"]",
+        "matchedCount": 1,
+        "penalty": 5
+      },
+      {
+        "kind": "path",
+        "selector": "div.navr > form[class*=\"nav\"] > input",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "form[class*=\"nav\"] > input",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "input",
+        "matchedCount": 69,
+        "penalty": 20
+      }
+    ]
+  },
+  "verifyCount": 1,
+  "name": null,
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": null,
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "input",
+    "id": null,
+    "classes": [],
+    "text": "",
+    "rect": {
+      "left": 695,
+      "top": 16,
+      "width": 176,
+      "height": 24
+    },
+    "role": "textbox",
+    "accessibleName": "搜索",
+    "placeholder": "搜索",
+    "label": null,
+    "containerText": "",
+    "url": "https://www.xueqiu.com/",
+    "title": "我的首页 - 雪球"
+  },
+  "capturedAt": "2026-12-17T02:34:21.001956Z"
+}

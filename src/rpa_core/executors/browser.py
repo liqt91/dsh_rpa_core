@@ -578,10 +578,33 @@ class PlaywrightExecutor(CommandExecutor):
         metrics = _session_metrics(self._ext)
         if metrics is not None:
             metrics.reset()
+        # S3 横幅元数据：把「谁在跑、跑到哪个节点」挂到扩展通道，页内浮层展示。
+        # 只放中文流程名/节点名与 run_id，不放 URL/选择器；测试桩无 client 时跳过。
+        client = getattr(self._ext, "client", None)
+        op_meta = {
+            "flow": invocation.flow_name,
+            "node": invocation.node_name,
+            "session": invocation.run_id,
+        }
+        had_meta = hasattr(client, "op_meta") if client is not None else False
+        previous_meta = getattr(client, "op_meta", None) if had_meta else None
+        if client is not None:
+            client.op_meta = op_meta
         # perf_counter（非 monotonic）：Windows 上 monotonic 的粒度约 15.6ms，比一步
         # 命令还粗——用它计时会把常见命令记成 0ms，度量直接失去意义。
         started = time.perf_counter()
-        result = await self._execute_command(invocation, cancellation)
+        try:
+            result = await self._execute_command(invocation, cancellation)
+        finally:
+            # 无论成败都还原，避免后续步骤借用本步的元数据。
+            if client is not None:
+                if had_meta:
+                    client.op_meta = previous_meta
+                else:
+                    try:
+                        del client.op_meta
+                    except AttributeError:
+                        pass
         if metrics is None or not metrics.round_trips:
             return result
         step_ms = (time.perf_counter() - started) * 1000.0

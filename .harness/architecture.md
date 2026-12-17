@@ -9,6 +9,7 @@ model
   |-- executors
   |-- compiler <- catalog
   |-- runtime   <- compiler + catalog + executors
+  |-- ai_assist <- compiler + catalog
   |-- apps/editor <- compiler + catalog (PPX UI 经 RPC 薄层消费能力层，ADR 0021)
   `-- cli       <- runtime + compiler + catalog + executors
 
@@ -24,6 +25,7 @@ Allowed package dependencies:
 | `compiler` | `model`, `catalog` |
 | `executors` | `model` |
 | `runtime` | `model`, `catalog`, `compiler`, `executors` |
+| `ai_assist` | `model`, `catalog`, `compiler` |
 | `apps/editor` | `model`, `catalog`, `compiler`, `capture_kit`（不 import `PySide6` / Qt GUI） |
 | `workers` | `model` |
 | `cli` | all public packages |

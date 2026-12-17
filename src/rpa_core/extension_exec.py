@@ -396,6 +396,15 @@ class ExtensionExecClient:
             "args": args or {},
             "timeoutSeconds": max(0.1, timeout_seconds),
         }
+        # S3 横幅元数据：执行器在本步开始前把 opMeta 挂到会话上，submit 统一透传。
+        # 只取白名单四字段、限长，避免把命令参数里的 URL/选择器/密钥带进页内浮层。
+        op_meta = getattr(self, "op_meta", None)
+        if isinstance(op_meta, dict) and op_meta:
+            payload["opMeta"] = {
+                key: str(op_meta[key])[:40]
+                for key in ("flow", "node", "element", "session")
+                if key in op_meta and op_meta[key] not in (None, "")
+            }
         last_error: ExtensionChannelError | None = None
         for index, endpoint in enumerate(targets):
             started = time.perf_counter()

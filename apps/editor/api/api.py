@@ -102,6 +102,17 @@ from rpa_core.capture_kit import (  # noqa: E402
     validate_selector,
     MaximizedAwareHost,
 )
+from rpa_core.ai_assist import (  # noqa: E402
+    DEFAULT_CONFIG_PATH,
+    DraftValidationError,
+    FakeModelError,
+    GenerationRequest,
+    ProviderError,
+    ReviewError,
+    build_capability_package,
+    build_review,
+    resolve_provider,
+)
 from rpa_core.catalog import load_catalog  # noqa: E402
 from rpa_core.compiler.compiler import (  # noqa: E402
     RESERVED_ALIAS_ROOTS,
@@ -258,6 +269,33 @@ _BOOT = time.perf_counter()
 _catalog = None
 _labels: dict[str, str] | None = None
 _flows: dict[str, dict[str, Any]] = {}
+
+# 设计期 AI 草稿：预览在进程内留一份已校验草稿，确认后才原子写盘。
+# 不放临时文件：草稿里可能有未决元素，落盘就变成「看起来能跑」的半成品。
+_AI_DRAFTS: dict[str, dict[str, Any]] = {}
+_AI_TEST_PROVIDER: Any = None  # 只在契约测试里注入；真机永远走 resolve_provider。
+# 本次生成允许的命令白名单：只读/普通搭建动作，危险动作（下载、脚本、系统命令、桌面控制）不在内。
+# 当前流程里已有的命令会并入白名单（改自己的流程不该先被白名单卡住），但仍与 catalog 取交集。
+_AI_ALLOWED_COMMANDS = (
+    "browser.navigate",
+    "browser.input",
+    "browser.click",
+    "browser.waitFor",
+    "browser.getText",
+    "browser.queryAll",
+    "browser.dataScraping",
+    "browser.screenshot",
+    "data.limit",
+    "data.format",
+    "data.setVar",
+    "data.log",
+    "data.writeJson",
+    "data.writeText",
+    "text.extract",
+    "text.join",
+    "list.dedupe",
+)
+
 # 保存试验台：复制一份样例进来改，绝不碰 examples/ 与 workflows/ 里的既有流程。
 # 放工作区里而不是包内：_MEIPASS 每次启动都是新的临时目录，存那儿等于存到垃圾桶。
 SANDBOX = WORKSPACE / "_sandbox"
@@ -2447,6 +2485,156 @@ def compile_check(path: str) -> dict[str, Any]:
     result = _compile(data)
     result["ms"] = round((time.perf_counter() - started) * 1000, 1)
     return result
+
+
+# ---------------------------------------------------------------------------
+# 设计期 AI 草稿：预览 → 人工审阅 → 原子保存（S3）
+#
+# 模型只在预览阶段被调用；保存阶段只消费已校验草稿，不重新调用模型。
+# 审阅面带 base_sha，保存前重查，避免「看的是 A，存的是别人改过的 B」。
+# ---------------------------------------------------------------------------
+
+
+def _ai_config_path(value: str) -> Path:
+    path = Path(value).expanduser() if value.strip() else Path(DEFAULT_CONFIG_PATH)
+    return path if path.is_absolute() else WORKSPACE / path
+
+
+def _ai_provider(name: str, config_path: str) -> tuple[Any, str, str]:
+    key = (name or "").strip().lower()
+    if key == "fake":
+        if _AI_TEST_PROVIDER is None:
+            raise ProviderError("missing_credentials", "未注入测试 Provider，不能使用 fake")
+        return _AI_TEST_PROVIDER, "fake", "fake"
+    provider = resolve_provider(key, config_path=_ai_config_path(config_path))
+    return provider, key, provider.config.model
+
+
+def _ai_failure(exc: Exception) -> dict[str, Any]:
+    """Provider/校验错误按结构化回执返回，避免桥层吞成 INTERNAL_ERROR。"""
+    code = getattr(exc, "code", "AI_ERROR")
+    return {"ok": False, "code": str(code), "error": str(exc)}
+
+
+@api_method("rpa.aiDraftPreview")
+def ai_draft_preview(
+    path: str,
+    goal: str,
+    provider: str = "deepseek",
+    config_path: str = "",
+) -> dict[str, Any]:
+    """生成可审阅草稿；未决项不清零也能预览，但保存入口会拒绝。"""
+    started = time.perf_counter()
+    target_text = (goal or "").strip()
+    if not target_text:
+        return {"ok": False, "code": "EMPTY_GOAL", "error": "请先说明要用自然语言做什么"}
+    try:
+        target = _flow_path(path)
+        document, raw = _read_document(target)
+        Workflow.model_validate(document)
+        catalog = _catalog_snapshot()
+        current_commands = {
+            str(node.get("command"))
+            for node in _walk_nodes(document.get("root") or {})
+            if node.get("type") == "action" and node.get("command")
+        }
+        allowed = sorted((set(_AI_ALLOWED_COMMANDS) | current_commands) & set(catalog))
+        package = build_capability_package(
+            catalog,
+            allowed_commands=allowed,
+            element_param_keys=element_capable_keys(),
+            existing_elements=_present_elements(path),
+            environment={"platform": sys.platform},
+        )
+        model, provider_name, model_name = _ai_provider(provider, config_path)
+        draft_id = uuid.uuid4().hex
+        result = build_review(
+            GenerationRequest(goal=target_text, mode="create", package=package),
+            model,
+            catalog,
+            draft_id=draft_id,
+            provider_name=provider_name,
+            model_name=model_name,
+            base_workflow=document,
+        )
+    except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
+        return _ai_failure(exc)
+
+    _AI_DRAFTS[draft_id] = {
+        "path": path,
+        "sha": _sha256(raw),
+        "review": result.review,
+        "draft": result.draft,
+        "applied": False,
+    }
+    return {
+        "ok": True,
+        "draft_id": draft_id,
+        "review": result.review.model_dump(mode="json"),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
+
+
+@api_method("rpa.aiDraftApply")
+def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
+    """人工确认后原子替换 workflow.json；任何失败都不留半份文件。"""
+    started = time.perf_counter()
+    entry = _AI_DRAFTS.get(draft_id)
+    if entry is None:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+    if entry["applied"]:
+        return {"ok": False, "code": "DRAFT_ALREADY_APPLIED", "error": "这份草稿已经保存过"}
+    if entry["path"] != path:
+        return {
+            "ok": False,
+            "code": "DRAFT_PATH_MISMATCH",
+            "error": "草稿绑定的流程与当前流程不一致",
+        }
+
+    target = _flow_path(path)
+    document, raw = _read_document(target)
+    if _sha256(raw) != entry["sha"]:
+        return {"ok": False, "code": "FLOW_CHANGED", "error": "流程在预览后被改动，请重新生成草稿"}
+    review: Any = entry["review"]
+    if review.status != "ready":
+        return {
+            "ok": False,
+            "code": "DRAFT_UNRESOLVED",
+            "error": "草稿仍有未决项，补齐后再保存",
+            "unresolved": list(review.unresolved),
+        }
+
+    merged = dict(document)
+    merged["root"] = review.workflow["root"]
+    compiled = _compile(merged)
+    if not compiled["ok"]:
+        return {
+            "ok": False,
+            "code": "COMPILE_FAILED",
+            "error": compiled["error"],
+            "compile": compiled,
+        }
+
+    encoded = _encode_document(merged)
+    tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_bytes(encoded)
+        os.replace(tmp, target)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "code": "WRITE_FAILED", "error": str(exc)}
+    entry["applied"] = True
+    return {
+        "ok": True,
+        "saved": True,
+        "sha": _sha256(encoded)[:12],
+        "compile": compiled,
+        "flow": open_flow(path),
+        "ms": round((time.perf_counter() - started) * 1000, 1),
+    }
 
 
 # ---------------------------------------------------------------------------

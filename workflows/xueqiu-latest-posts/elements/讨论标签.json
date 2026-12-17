@@ -1,0 +1,155 @@
+{
+  "kind": "browser",
+  "elementKind": "element",
+  "selector": {
+    "css": "#app > div.container > div[class*=\"search\"] > div[class*=\"search__tabs\"] > a:nth-of-type(2)",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [
+          "browser"
+        ],
+        "usedClasses": [
+          "browser"
+        ],
+        "nthOfType": null,
+        "fragment": "html.browser",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "body",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "app",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#app",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "container"
+        ],
+        "usedClasses": [
+          "container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.container",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__container"
+        ],
+        "usedClasses": [
+          "search__container"
+        ],
+        "nthOfType": null,
+        "fragment": "div[class*=\"search\"]",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__tabs__border"
+        ],
+        "usedClasses": [
+          "search__tabs__border"
+        ],
+        "nthOfType": null,
+        "fragment": "div[class*=\"search__tabs\"]",
+        "inCss": true
+      },
+      {
+        "tag": "a",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": 2,
+        "fragment": "a:nth-of-type(2)",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "path",
+        "selector": "div[class*=\"search\"] > div[class*=\"search__tabs\"] > a:nth-of-type(2)",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div[class*=\"search\"] > div[class*=\"search__tabs\"] > a",
+        "matchedCount": 6,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div[class*=\"search__tabs\"] > a:nth-of-type(2)",
+        "matchedCount": 1,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div[class*=\"search__tabs\"] > a",
+        "matchedCount": 6,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "a:nth-of-type(2)",
+        "matchedCount": 49,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "a",
+        "matchedCount": 324,
+        "penalty": 20
+      }
+    ]
+  },
+  "verifyCount": 1,
+  "name": null,
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": null,
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "a",
+    "id": null,
+    "classes": [],
+    "text": "讨论",
+    "rect": {
+      "left": 349,
+      "top": 86,
+      "width": 32,
+      "height": 32
+    },
+    "role": "link",
+    "accessibleName": "讨论",
+    "placeholder": null,
+    "label": null,
+    "containerText": "综合讨论股票用户基金私募",
+    "url": "https://www.xueqiu.com/k?q=AI",
+    "title": "AI - 搜索结果 - 雪球"
+  },
+  "capturedAt": "2026-12-17T02:38:32.973180Z"
+}

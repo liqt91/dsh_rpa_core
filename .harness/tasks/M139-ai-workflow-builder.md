@@ -1,0 +1,188 @@
+# M139：设计期 AI 工作流编排
+
+Status: `wip`
+
+拍板：2026-12-17 维护者「好的，按序推进」。
+依据：`.harness/adr/0028-ai-workflow-builder.md`；BACKLOG「AI 按自然语言生成流程（设计期）」。
+推进方式：插入推进，不改 STATE 中既有 active_*，不打乱 M132～M135 指令对标排期。
+
+## 目标与硬边界
+
+做一条「自然语言 → 受限草稿 → 交互补全 → 校验审阅 → 确定性运行」的通用链路。
+AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小红书等站点特判。
+
+- 新包 `ai_assist` 只依赖 model/catalog/compiler；runtime 不反向依赖。
+- 普通搭建采用一次范围授权，危险动作仍默认拒绝。
+- 元素生成时使用中文语义名；缺元素、缺路径、业务歧义分别进入未决状态。
+- 假模型仅测试通用引擎，不给每个业务流程写剧本；真假校验边界不得倒置。
+
+## S1：契约与生成（离线）
+
+### 实现
+
+1. `GoalSpec`：目标、输入、输出字段、过滤/排序、展开、分页/去重、保存格式、假设。
+2. `AcceptanceSpec`：结构化谓词、输出结构、必要证据和不可降级条件。
+3. `CapabilityPackage`：catalog digest、任务裁剪卡片、当前上下文、元素摘要、环境、授权与输出契约。
+4. `WorkflowDraft`：GoalSpec + AcceptanceSpec + workflow + element_requests + unresolved。
+5. `ElementRequest`：中文名、单/组、用途、角色/文本线索、capture_after。
+6. Provider 协议与 FakeModelProvider：按 `(mode, goal)` 返回原文或异常，记录请求；未知场景和超出剧本硬失败。
+7. 真实校验：JSON → Draft Schema → digest → 授权 → Workflow 模型 → 元素/引用补充检查 → compiler。
+8. 有界修复：真实错误回喂，默认最多 2 轮；超过剧本或上限不得继续调用。
+
+### 验收
+
+- 合法草稿包含中文字段/元素、展开先于采集和可执行验收条件，真实 compiler 通过。
+- 编造命令、参数、元素、裸 selector、额外字段、错 digest 分别被明确拒绝。
+- 坏 JSON、Provider timeout/cancel 不得伪装成成功草稿。
+- 首次非法、二次合法可修复；连续非法到上限停止；未知场景直接失败。
+- 负向注入证明每个新增校验会红、红在预期错误码；逐字节还原后复绿。
+
+## S2：授权与补全（离线页面状态机）
+
+### 实现
+
+1. `BuildGrant`：站点、动作类别、预算、时限和一次授权记录；默认拒绝未列动作。
+2. `RunScope`：sessionId、tabId、allowed_origins；禁止活动页兜底。
+3. 搭建状态机与未决项：起始页、捕获、试走、探索、澄清、ready。
+4. 假浏览器：显式页面/元素/动作状态表，记录 tab、前台页、命中数和操作事件；不在表内不得成功。
+5. 分阶段捕获：校验 capture_after 和元素状态；已知步骤试走后检查后置谓词。
+6. 连续无进展、快照失效、目标变化和效果未知均停止；不得盲重试。
+
+### 验收
+
+- 无页面/无元素冷启动，经一次授权完成打开、捕获、试走和采集，最终 ready。
+- 普通动作不重复确认；跨域、新标签、提交、上传、下载在执行前拒绝且事件为零。
+- 面板未展开时捕获选项不得通过；索引/文本变化不得点击旧目标。
+- 前台是另一页面时，截图和提示仍只绑定目标 tabId。
+- 连续无进展到预算停止；部分展开失败不得按完成验收。
+- 对授权、状态迁移和清理分别做精确负向验证并还原。
+
+## S3（后续，不在本切片冒充完成）
+
+真实 Provider、GUI 审阅与原子保存、有界探索、运行元数据/证据、雪球和小红书实机验收。
+后续再做 AST 模板、录制/演示、AI 修复与漂移巡检。
+
+## 通用证据与欠账
+
+- 每片跑相关 pytest、ruff、architecture 及新增检查；可用时补全 `FULL GATE PASSED`。
+- 2026-12-17 前置截图/提示改动已有定向 JS 判据和负向证据，但全门禁被安全策略拦截未跑成，
+  不得写成已通过；恢复环境后优先补跑。
+- 测试只使用虚构站点的通用状态机，真实业务流程走编译/运行验收，不重绑项目门禁。
+
+## S1/S2 实施证据（2026-12-17）
+
+- 新增 `ai_assist`：contracts/provider/generator/build；S1 假 Provider→真实 Draft/AST/compiler，
+  S2 真实 Grant/Scope/状态机→显式假页面；`architecture.md` 已同步依赖方向。
+- `test_ai_assist_s1.py` 16 条：合法/未决状态、10 组错误码、有界修复、未知场景、Provider 异常；
+  `test_ai_assist_s2.py` 9 条：冷启动、一次授权、前置捕获、快照/范围/预算/后置条件。
+- 合计 25 条通过；ruff、architecture、tasks、docs、ledger 全绿。
+- 负向：S1 放行未知命令（2 条红）/裸 selector（1 条红）；S2 放行未授权动作（1 条红）/
+  忽略无进展（1 条红），均逐字节还原复绿，md5 一致。
+- 全门禁仍未恢复；本证据不冒充 `FULL GATE PASSED`。
+
+## S3 Provider 切片（2026-12-17）
+
+- 新增 `real_provider.py`：OpenAI 兼容 `/chat/completions`、固定 JSON 输出、SecretStr、无自动重试；
+  提示词只带允许命令、Draft Schema 和安全环境白名单，真实错误不吞响应体或密钥。
+- `test_ai_assist_provider.py` 12 条通过（含 Kimi/DeepSeek 环境预设与 base_url 覆盖）；负向注入「发送全部能力」和「忽略缺失配置」后对应判据精确变红，
+  已 md5 还原。S1/S2/Provider 合计 37 条测试与 ruff 全绿。
+- 使用传输替身，**真实模型 API 未调用**；编辑器、探索/证据和实机验收仍未开始。
+- 开发期环境：Kimi 用 `MOONSHOT_API_KEY` + `KIMI_MODEL`（默认 `https://api.moonshot.cn/v1`），
+  DeepSeek 用 `DEEPSEEK_API_KEY` + `DEEPSEEK_MODEL`（默认 `https://api.deepseek.com`）；
+  可用 `*_BASE_URL` 覆盖，模型 ID 不写死。Kimi Code 订阅与开放平台 API 额度不直接等同。
+
+## 本地配置文件切片（2026-12-17）
+
+- 新增 `config.py`：`load_settings` + `resolve_provider`（字段级优先级 环境变量 > 本地文件 > 预设默认）
+  + `probe`（最小 ping，异常统一分类，输出只回显模型名不回显密钥）；缺配置列出补齐来源、不打印密钥值。
+- 仓库入库模板 `ai_assist.local.example.json`（占位、无密钥）；实际 `ai_assist.local.json` 加入 `.gitignore`，
+  已 `git check-ignore` 确认不会入库。模板下划线注释字段由加载器忽略。
+- `cli.py` 新增 `ai check-provider <kimi|deepseek> [--config PATH]`，延迟导入 `ai_assist`，
+  空配置实测报 `missing_credentials` 且列出变量名与配置字段、不泄露值。
+- `test_ai_assist_config.py` 15 条通过（加载/格式、三处优先级、混合来源、缺配置、探测成功与三类传输异常）；
+  负向注入「文件反盖环境变量」仅优先级用例红、注入「错误里回显密钥」仅遮盖用例红，均 md5 还原复绿。
+- AI 编排合计 48 条测试、ruff、architecture、tasks/docs/ledger 全绿。
+- 仍用传输替身，**真实模型 API 未调用**；GUI 审阅与实机验收未开始；全门禁未恢复。
+
+## S3 有界探索切片（2026-12-17）
+
+- 新增 `explore.py`：`ExplorationController` 包装 `BuildController`，每轮只接受一个候选、固定后置谓词
+  （`expected_page`）、基于最新 `snapshot_id`，预算 `max_rounds/max_actions/no_progress_limit` 有限。
+- 视觉线索（cue=visual）不得带坐标执行：登记为 `kind=desktop` 的待捕获 `ElementRequest`，
+  交 S2 按图像 locator 契约重新捕获；语义/视觉候选带 `(x, y)` 一律 `COORDINATE_REJECTED`（ADR 0028 §2.3.1）。
+- 预算/无进展为正常停止（带回已捕获结果）；后置失败/越权按真实错误码抛出且不重试。
+  `BuildController` 新增 public `execute_one` 供探索复用，不重写授权/范围/后置校验。
+- `test_ai_assist_s3_explore.py` 11 条通过：冷启动、单候选、陈旧快照、视觉转捕获、坐标拒绝、
+  中文名、后置失败不重试、无进展/轮次/动作三种停止。负向注入「视觉线索直接执行」→2 条红、
+  「坐标放行」→2 条红，均 md5 还原复绿。AI 编排合计 59 条测试与 ruff、architecture、台账全绿。
+- 仍未接真实模型现场探索、GUI 审阅与实机验收；全门禁未恢复。
+
+## S3 运行证据元数据切片（2026-12-17）
+
+- 新增 `evidence.py`：`EvidenceLog`/`ExecutionEvidence`/`redact_url`，只描述数据与收集，不 import build/runtime，
+  避免循环依赖。`redact_url` 只保留 scheme://netloc/path，去掉 query/fragment 与疑似密钥片段。
+- `BuildStep` 加可选 `node`；`BuildController` 加 `flow_name` 与 `evidence_log`，`execute_one` 成功/失败都记一条
+  证据（异常原样抛出，保持既有错误码）；`run` 统一走 `execute_one`。screenshot 步骤附 `screenshot_ref`。
+- 证据固定绑定 `scope.session_id + scope.tab_id`（不用前台 tabId），携带 flow/node/element/action/url（脱敏），
+  `EvidenceLog.record` 对不匹配项抛 `EVIDENCE_SCOPE_MISMATCH`；`summary` 只含计数与去重元素名，不含原始 URL。
+- `test_ai_assist_s3_evidence.py` 8 条通过：绑定、前台页切换不改绑定、失败留证且保错误码、截图引用、
+  URL/记录脱敏、scope 拒绝、summary 不泄密。负向注入「证据用前台 tabId」→7 条红、「URL 不脱敏」→2 条红，
+  均 md5 还原复绿。AI 编排合计 67 条测试与 ruff、architecture、台账全绿。
+- 扩展横幅与截图的实际显示属后续 GUI/运行时接线；本切片只冻结离线证据契约。
+
+## S3 草稿审阅与原子保存切片（2026-12-17）
+
+- 新增 `review.py`：`build_review` 复用 S1 有界生成/校验，把错误回喂最多 2 轮；审阅面只暴露
+  目标、验收、中文元素、节点 diff、未决项和脱敏后的模型名，不带能力包/密钥。
+- 元素门禁：草稿里被引用的中文元素若不在流程 `elements/` 资产中，即使模型写了空 `unresolved`
+  也强制转 `needs_capture`；`ready` 才能进入保存入口，避免「看起来能跑」的半成品落盘。
+- PPX 编辑器：顶栏新增「AI 生成草稿」入口与审阅弹层（目标/验收/元素/差异/未决分块），
+  模型输出全部 `textContent` 渲染；真机模型可选 DeepSeek/Kimi，配置仍从本地文件或环境变量读。
+- RPC：`rpa.aiDraftPreview` 计算任务裁剪能力包（白名单 ∩ catalog ∪ 当前流程命令）、生成审阅面；
+  `rpa.aiDraftApply` 校验草稿绑定的路径与 base sha、重编译后写同目录临时文件再 `os.replace`，
+  成功后重开流程，失败均不留半份文件。未决/改动/重复应用分别有独立错误码。
+- 判据：新增 4 条审阅契约 + 6 条编辑器 RPC 契约 + `check_ai_draft_ui.mjs` 5 条（最小 DOM shim
+  真跑「生成→审阅→未决拒绝→应用→错误回执」）。三刀负向：跳过元素门禁→1 红、放行未决草稿→1 红、
+  UI 不禁用应用按钮→1 红，均按 md5 逐字节还原。AI 编排合计 77 条测试绿。
+- 前端产物已用 `vite build` 重新生成（`apps/editor/gui/dist`）。
+- `check_all.py` 跑到末尾打印 `FULL GATE PASSED`（1846 passed / 20 skipped / 2 xfailed），
+  但外层工具仍报安全策略拦截、未拿到干净退出码；按输出记账，不冒充「工具退出码 0」。
+- 仍未做：真实模型现场探索、雪球/小红书实机验收、扩展横幅接真实运行元数据。
+
+## S3 扩展横幅接真实运行元数据切片（2026-12-17）
+
+- 链路：`CommandInvocation` 加可选 `flow_name`/`node_name`（不进命令参数/schema）；
+  orchestrator 在 `_run_to_terminal` 取流程中文名、构造 action invocation 时填节点中文注释；
+  `PlaywrightExecutor.execute()` 组装 `{flow,node,session}` 挂到扩展通道，step 结束（含失败）
+  try/finally 还原；`ExtensionExecClient.submit` 按白名单四字段、限长 40 透传 `opMeta`。
+- 扩展侧新增 `[operation-meta:start/end]` 纯函数区：`sanitizeOperationMeta` 只收白名单字段、
+  剥控制字符、拒绝 URL/query/密钥样片段（`api_key=`/`token=`/`bearer`）；`operationText` 无元数据
+  时保持历史文案，有时附「流程:… · 节点:… · 元素:… · 会话:…」。content 仍用 `textContent` 渲染，
+  按 tabId 定向，不进前台页。
+- 判据：新增 `check_operation_meta.mjs` 11 条（白名单/限长/控制字符/URL 与密钥拒绝/字段顺序/纯函数
+  无外部依赖）+ `test_operation_meta.py` 7 条（invocation 字段、信封透传、白名单、限长、跨步还原、
+  旧 invocation 行为）。三刀负向：脱敏正则放行 URL→3 红、submit 不过滤白名单→白名单用例红、
+  执行器不清空元数据→还原用例红，均 md5 逐字节还原。
+- 回归：既有 `check_precheck_helpers.mjs`/`check_capture_lifecycle.mjs` 全绿；浏览器矩阵测试绿；
+  ruff、architecture 绿。`pytest tests/contract` exit=0，但外层工具仍报安全策略拦截，不冒充干净退出码。
+
+## S3 真实模型现场探索切片（2026-12-17）
+
+- 新增 `scripts/real_model_live_explore.py`：用本地配置的**真实** DeepSeek/Kimi 跑设计期端到端
+  （目标为虚构站点 example.test，无真实网站写操作），证据落 `_sandbox/real-model-live-explore*.json`，
+  只含模型名/目录摘要/状态/未决/元素请求/无坐标候选，无密钥、无 URL query、无模型原文。
+- 真跑 DeepSeek `deepseek-flash` 成功：修 prompt 前真实输出先后被 AST 形状门禁（`{name,steps}` 缺 id/root）、
+  引用文法门（裸 `step_x.rows`）、别名重复门（两节点都叫 `items`）拦截——这些是假模型脚本绕过的真实缺口。
+  补 `workflow_shape`（AST 骨架）+ `reference_rules`（`{{路径}}` 与 output_aliases 约束）后，真实模型 1 轮修复
+  产出通过校验草稿，状态 `needs_capture`（正确标记 2 个未捕获元素），派生 3 个无坐标、带后置谓词的探索候选。
+- 新增 `build_prompt_messages` 契约用例锁住 AST 骨架与引用规则；负向注入删 `workflow_shape`→该用例精确红后 md5 还原。
+- 脚本把「真实模型输出被门拦截」记为有效证据（`draft_accepted:false` + 错误码），不伪造成功；
+  网络/超时如实报失败。Kimi 未配置 key，本次未跑。
+
+## 欠账边界（不冒充通过）
+
+- **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；
+  不写成通过。可复现步骤：装扩展→登录站点→`rpa-core run workflows/xueqiu-latest-posts` 与
+  `workflows/` 小红书流程→核对输出 JSON 与截图证据、页内横幅绑定目标标签页。
+- 全量 `check_all.py` 与 `pytest tests/contract tests/unit` 的外层工具仍报安全策略拦截、未拿干净退出码；
+  按各分段 exit=0 与输出记账，不冒充「工具退出码 0」。

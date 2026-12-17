@@ -1271,8 +1271,29 @@
     manifest 投影成 80 条语义卡片（参数契约 / 元素参数 / 输出键 / 跨字段约束 / 三份契约说明）；
     ②`workbuddy-suite/skills/workflow-studio/references/assembly.md` 把组装规范抽成**宿主无关**
     文档（节点形状 / 三套数据流语法 / 元素引用 / 编译器兜不住什么）。已用「照卡片写流程 + 真跑」
-    实测一轮（`workflows/ai-baidu-top5`、`.harness/spike/probe_{datachain,control,expr}`），
-    结论：卡片决定「选什么命令、传什么键」，组装规范决定「怎么拼、数据怎么流」，两者缺一不可。
+  实测一轮（`workflows/ai-baidu-top5`、`.harness/spike/probe_{datachain,control,expr}`），
+  结论：卡片决定「选什么命令、传什么键」，组装规范决定「怎么拼、数据怎么流」，两者缺一不可。
+  - **2026-12-17 立项**：ADR `.harness/adr/0028-ai-workflow-builder.md`，任务单
+    `.harness/tasks/M139-ai-workflow-builder.md`（插入推进，不改既有 active_*）。S1 契约与生成、
+    S2 授权与补全均先做离线纵切片；S3 才接真实 Provider、GUI 与实机验收。普通搭建一次范围授权、
+    关键行为先对齐、提示/截图绑定目标页、元素生成时使用中文语义名。
+  - **验证欠账**：前置截图/提示改动有定向 JS 与负向证据，但全门禁被安全策略拦截未跑成，
+    不记通过；恢复后优先补跑。
+  - **S1/S2 已落地**：`ai_assist` 契约/假 Provider/真实校验与 Grant/Scope/搭建状态机完成，
+    25 条契约测试、ruff、architecture、tasks/docs/ledger 全绿；四组负向精确红后 md5 还原。
+    S3 Provider 适配器、Kimi/DeepSeek 环境预设与本地配置（`ai_assist.local.json` 已 gitignore）
+    完成 12+15 条传输替身测试，`ai check-provider` 可验连通且不回显密钥；
+    S3 有界探索 11 条：每轮单候选/后置谓词/预算/视觉转捕获/坐标拒绝，负向两刀还原；
+    S3 运行证据 8 条：按 session/tab 绑定、流程/节点/元素名、URL 脱敏、失败留证，负向两刀还原；
+    S3 草稿审阅与原子保存：review.py 有界修复/节点 diff/元素资产门禁，PPX 顶栏 AI 入口与审阅弹层，
+    aiDraftPreview/aiDraftApply 以路径+base sha 重查、临时文件+os.replace 原子替换，4+6 条 pytest
+    与 5 条 UI 判据、三刀负向红后还原，合计 77 条测试绿，vite 产物已重建。
+    真实模型现场探索与扩展横幅接线已完成：横幅把流程/节点/会话名按白名单脱敏后按 tabId 定向显示
+    （11 条 JS 判据+7 条 pytest、三刀负向还原）；现场探索用真 DeepSeek 跑通并暴露三处真实校验缺口、
+    补 prompt AST 骨架与引用规则后产出 needs_capture 合规草稿，证据脱敏落 _sandbox。
+    **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
+    可复现步骤：装扩展→登录站点→`rpa-core run` 两流程→核对输出 JSON/截图/页内横幅绑定目标标签页。
+    `check_all.py` 输出 FULL GATE PASSED（1846 passed/20 skipped/2 xfailed），外层工具仍报安全策略拦截。
 - [ ] 后台标签页焦点模拟（`planned`，**待证**——影刀无此设计且我们无 CDP；仅当后台标签页
   可靠性成为实际问题时再评估）
 - [ ] 画布缩放 / 缩略导航（`planned`——树形画布长流程纵深远超影刀自由画布；M23 切片外）

@@ -71,6 +71,16 @@ const el = {
   status: document.querySelector('#status'),
   picker: document.querySelector('#flowPicker'),
   compile: document.querySelector('#compileBtn'),
+  aiDraft: document.querySelector('#aiDraftBtn'),
+  aiDraftPanel: document.querySelector('#aiDraftPanel'),
+  aiDraftClose: document.querySelector('#aiDraftClose'),
+  aiDraftProvider: document.querySelector('#aiDraftProvider'),
+  aiDraftGoal: document.querySelector('#aiDraftGoal'),
+  aiDraftGenerate: document.querySelector('#aiDraftGenerate'),
+  aiDraftApply: document.querySelector('#aiDraftApply'),
+  aiDraftCancel: document.querySelector('#aiDraftCancel'),
+  aiDraftNote: document.querySelector('#aiDraftNote'),
+  aiDraftReview: document.querySelector('#aiDraftReview'),
   run: document.querySelector('#runBtn'),
   stop: document.querySelector('#stopBtn'),
   runBox: document.querySelector('#runBox'),
@@ -3284,6 +3294,157 @@ function revertParams() {
   renderForm()
 }
 
+/* ---- 设计期 AI 草稿审阅（S3） -------------------------------------------
+ * 模型输出只进审阅面；保存必须人工点「应用到流程」，并走后端原子替换。
+ * 审阅内容一律 textContent 写入：目标/元素名来自模型，拼 HTML 就是 XSS。
+ */
+const AI_DRAFT = { id: '', review: null, path: '' }
+const AI_STATUS_LABEL = {
+  ready: '校验通过 · 可应用',
+  needs_capture: '待补齐元素',
+  needs_clarification: '待澄清',
+}
+
+function aiSetNote(text, kind = '') {
+  if (!el.aiDraftNote) return
+  el.aiDraftNote.textContent = text || ''
+  el.aiDraftNote.className = `modalNote ${kind || ''}`.trim()
+}
+
+function aiRow(text, cls = '') {
+  return mk('div', `aiDraftRow ${cls}`.trim(), String(text ?? ''))
+}
+
+function aiBlock(title, rows) {
+  const box = mk('div', 'aiDraftBlock')
+  box.append(mk('div', 'aiDraftBlockHead', title))
+  for (const row of rows) box.append(row)
+  return box
+}
+
+function aiTextList(items, empty = '（无）') {
+  const list = (items || []).filter(Boolean)
+  return list.length ? list.join('、') : empty
+}
+
+function renderAiReview(review) {
+  if (!el.aiDraftReview) return
+  if (!review) {
+    el.aiDraftReview.replaceChildren(
+      aiRow('还没有草稿。填写目标后点「生成草稿」。', 'aiDraftEmpty'),
+    )
+    if (el.aiDraftApply) el.aiDraftApply.disabled = true
+    return
+  }
+  const spec = review.goal_spec || {}
+  const badge = mk(
+    'span',
+    `aiDraftBadge ${review.status === 'ready' ? 'ready' : 'blocked'}`,
+    AI_STATUS_LABEL[review.status] || review.status,
+  )
+  const changes = (review.changes || []).map((change) => {
+    const label = change.command || change.kind || change.node_id
+    const detail = change.detail ? ` · ${change.detail}` : ''
+    return aiRow(`${label}（${change.node_id}）${detail}`, change.op)
+  })
+  const blocks = [
+    badge,
+    aiBlock('目标', [
+      aiRow(spec.goal || ''),
+      aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
+      aiRow(`输出字段：${aiTextList(spec.fields)}`),
+      aiRow(`展开后采集：${spec.expand_before_extract ? '是' : '否'} · 保存格式：${spec.output_format || 'json'}`),
+    ]),
+    aiBlock('验收条件', (review.acceptance_spec || []).map((rule) =>
+      aiRow(`${rule.target || rule.predicate} · ${rule.predicate}${rule.required ? '' : '（可选）'}`),
+    )),
+    aiBlock('中文元素', (review.element_requests || []).map((item) =>
+      aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`),
+    )),
+    aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
+  ]
+  if ((review.unresolved || []).length) {
+    blocks.push(aiBlock('未决项（清零后才能应用）', [
+      aiRow(aiTextList(review.unresolved), 'aiDraftUnresolved'),
+    ]))
+  }
+  el.aiDraftReview.replaceChildren(...blocks)
+  if (el.aiDraftApply) {
+    el.aiDraftApply.disabled = review.status !== 'ready' || !AI_DRAFT.id
+  }
+}
+
+function openAiDraftPanel() {
+  if (!currentPath) {
+    aiSetNote('请先打开一个流程，再生成草稿。', 'error')
+  }
+  if (el.aiDraftPanel) el.aiDraftPanel.hidden = false
+}
+
+function closeAiDraftPanel() {
+  if (el.aiDraftPanel) el.aiDraftPanel.hidden = true
+}
+
+async function generateAiDraft() {
+  if (!currentPath || !el.aiDraftGoal) return
+  const goal = String(el.aiDraftGoal.value || '').trim()
+  if (!goal) {
+    aiSetNote('先用一句话说明要生成什么流程。', 'error')
+    return
+  }
+  AI_DRAFT.id = ''
+  AI_DRAFT.review = null
+  AI_DRAFT.path = currentPath
+  renderAiReview(null)
+  aiSetNote('正在生成草稿…')
+  if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = true
+  try {
+    const res = await ppx.call('rpa.aiDraftPreview', {
+      path: currentPath,
+      goal,
+      provider: el.aiDraftProvider?.value || 'deepseek',
+      config_path: '',
+    })
+    if (!res || !res.ok) {
+      const code = res?.code || 'AI_ERROR'
+      aiSetNote(`${code}: ${res?.error || '生成失败'}`, 'error')
+      return
+    }
+    AI_DRAFT.id = res.draft_id
+    AI_DRAFT.review = res.review
+    renderAiReview(res.review)
+    const label = `${res.review.provider}/${res.review.model}`
+    aiSetNote(`草稿已生成 · ${label} · ${res.ms ?? 0} ms`, res.review.status === 'ready' ? 'ok' : 'warn')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  } finally {
+    if (el.aiDraftGenerate) el.aiDraftGenerate.disabled = false
+  }
+}
+
+async function applyAiDraft() {
+  if (!AI_DRAFT.id || !AI_DRAFT.review || AI_DRAFT.review.status !== 'ready') return
+  if (!window.confirm('把审阅通过的草稿应用到当前流程？原流程会被替换。')) return
+  if (el.aiDraftApply) el.aiDraftApply.disabled = true
+  try {
+    const res = await ppx.call('rpa.aiDraftApply', {
+      draft_id: AI_DRAFT.id,
+      path: currentPath,
+    })
+    if (!res || !res.ok) {
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '应用失败'}`, 'error')
+      if (el.aiDraftApply) el.aiDraftApply.disabled = false
+      return
+    }
+    await openFlow(currentPath)
+    aiSetNote('已原子保存并重新打开流程。', 'ok')
+    closeAiDraftPanel()
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+    if (el.aiDraftApply) el.aiDraftApply.disabled = false
+  }
+}
+
 /* ---- 流程与编译 -------------------------------------------------------- */
 
 async function openFlow(path) {
@@ -5559,6 +5720,12 @@ el.compile.addEventListener('click', async () => {
     el.compile.disabled = false
   }
 })
+
+el.aiDraft?.addEventListener('click', openAiDraftPanel)
+el.aiDraftClose?.addEventListener('click', closeAiDraftPanel)
+el.aiDraftCancel?.addEventListener('click', closeAiDraftPanel)
+el.aiDraftGenerate?.addEventListener('click', generateAiDraft)
+el.aiDraftApply?.addEventListener('click', applyAiDraft)
 
 /* ---- 运行 ---------------------------------------------------------------
  * 执行不在页面线程里：后端 spawn `rpa-core run` 子进程，这里只轮询事件流。

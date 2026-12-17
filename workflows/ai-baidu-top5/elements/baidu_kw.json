@@ -1,0 +1,644 @@
+{
+  "kind": "browser",
+  "selector": {
+    "css": "#chat-textarea",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "html",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [
+          "cos-pc",
+          "s-manhattan-index",
+          "pc-home-index",
+          "s-adaptive-exp"
+        ],
+        "usedClasses": [
+          "cos-pc"
+        ],
+        "nthOfType": null,
+        "fragment": "body.cos-pc",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "wrapper",
+        "classes": [
+          "wrapper_new",
+          "pc-index-login",
+          "smart_input_superman",
+          "smart_input_height_superman",
+          "search-box-new",
+          "liuhe-brand-upgrade"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "head",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#head",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "head_wrapper",
+        "classes": [
+          "s-isindex-wrap",
+          "head_wrapper",
+          "s-title-img",
+          "search-box-new-head-wrapper"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#head_wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "s_fm",
+        "classes": [
+          "s_form",
+          "s_form_login",
+          "s_form_fresh"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#s_fm",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "s_form_wrapper",
+        "classes": [
+          "s_form_wrapper"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#s_form_wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "main-wrapper",
+        "classes": [
+          "ai-input"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#main-wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "san-card"
+        ],
+        "usedClasses": [
+          "san-card"
+        ],
+        "nthOfType": null,
+        "fragment": "div.san-card",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "chat-input-background_3edHa",
+          "active-single-line"
+        ],
+        "usedClasses": [
+          "chat-input-background_3edHa"
+        ],
+        "nthOfType": null,
+        "fragment": "div.chat-input-background_3edHa",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "input-root",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#input-root",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "chat-input-anchor"
+        ],
+        "usedClasses": [
+          "chat-input-anchor"
+        ],
+        "nthOfType": null,
+        "fragment": "div.chat-input-anchor",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "chat-input-main",
+        "classes": [
+          "two-line-input",
+          "chat-input-main-focus"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#chat-input-main",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "chat-input-wrapper",
+          "chat-normal-wrapper"
+        ],
+        "usedClasses": [
+          "chat-input-wrapper"
+        ],
+        "nthOfType": null,
+        "fragment": "div.chat-input-wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "chat-input-container"
+        ],
+        "usedClasses": [
+          "chat-input-container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.chat-input-container",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "chat-input-area",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#chat-input-area",
+        "inCss": false
+      },
+      {
+        "tag": "textarea",
+        "id": "chat-textarea",
+        "classes": [
+          "chat-input-textarea",
+          "chat-input-scroll-style"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#chat-textarea",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "attribute",
+        "selector": "textarea[placeholder=\"宁波德业股份工厂起火\"]",
+        "matchedCount": 1,
+        "penalty": 5
+      }
+    ],
+    "editState": {
+      "levels": [
+        {
+          "tag": "html",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "body",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cos-pc",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s-manhattan-index",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-home-index",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s-adaptive-exp",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "wrapper_new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-index-login",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "smart_input_superman",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "smart_input_height_superman",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "search-box-new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "liuhe-brand-upgrade",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "head"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "head_wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "s-isindex-wrap",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "head_wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s-title-img",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "search-box-new-head-wrapper",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "s_fm"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "s_form",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s_form_login",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s_form_fresh",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "s_form_wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "s_form_wrapper",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "main-wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "ai-input",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "san-card",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "chat-input-background_3edHa",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "active-single-line",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "input-root"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "chat-input-anchor",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "chat-input-main"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "two-line-input",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "chat-input-main-focus",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "chat-input-wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "chat-normal-wrapper",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "chat-input-container",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "chat-input-area"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "textarea",
+          "included": true,
+          "id": {
+            "on": true,
+            "value": "chat-textarea"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "chat-input-textarea",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "chat-input-scroll-style",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        }
+      ]
+    }
+  },
+  "verifyCount": 1,
+  "name": "baidu_kw",
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": "shots/75ae3e298ac4310d.png",
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "textarea",
+    "id": "chat-textarea",
+    "classes": [
+      "chat-input-textarea",
+      "chat-input-scroll-style"
+    ],
+    "text": "",
+    "rect": {
+      "left": 260,
+      "top": 215,
+      "width": 771,
+      "height": 28
+    },
+    "role": "textbox",
+    "accessibleName": "宁波德业股份工厂起火",
+    "placeholder": "宁波德业股份工厂起火",
+    "label": null,
+    "containerText": null,
+    "url": "https://www.baidu.com/",
+    "title": "百度一下，你就知道"
+  },
+  "capturedAt": "2026-12-11T06:37:24.629368Z"
+}

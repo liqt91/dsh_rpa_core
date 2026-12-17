@@ -1,0 +1,743 @@
+{
+  "kind": "browser",
+  "selector": {
+    "css": "div > div > h3.click-area-exp-title > a.cos-link > span.cosc-title-slot > span.cos-line-clamp-1",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "html",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [
+          "cos-pc",
+          "s-manhattan-index",
+          "home-index-middle",
+          "pc-fresh-wrapper",
+          "pc-fresh-wrapper-con",
+          "pc-fresh-title-con",
+          "pc-fresh-smooth",
+          "pc-fresh-smooth-page",
+          "pc-fresh-icon"
+        ],
+        "usedClasses": [
+          "cos-pc"
+        ],
+        "nthOfType": null,
+        "fragment": "body.cos-pc",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "wrapper",
+        "classes": [
+          "wrapper_new",
+          "pc-index-login",
+          "search-box-new",
+          "liuhe-brand-upgrade",
+          "smart_input_wrapper",
+          "hide_tab_icon",
+          "wrapper_l"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "wrapper_wrapper",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#wrapper_wrapper",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "container",
+        "classes": [
+          "sam_newgrid",
+          "container_l"
+        ],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#container",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "content_left",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#content_left",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "result",
+          "c-container",
+          "xpath-log",
+          "new-pmd"
+        ],
+        "usedClasses": [
+          "c-container",
+          "new-pmd",
+          "result",
+          "xpath-log"
+        ],
+        "nthOfType": 5,
+        "fragment": "div.c-container.new-pmd.result.xpath-log:nth-of-type(5)",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "cosc-card",
+          "aladdin-struct_r13eS",
+          "click-area-exp-container",
+          "pc-normal-card-exp"
+        ],
+        "usedClasses": [
+          "aladdin-struct_r13eS"
+        ],
+        "nthOfType": null,
+        "fragment": "div.aladdin-struct_r13eS",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "cosc-card-content-border"
+        ],
+        "usedClasses": [
+          "cosc-card-content-border"
+        ],
+        "nthOfType": null,
+        "fragment": "div.cosc-card-content-border",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "cosc-card-content"
+        ],
+        "usedClasses": [
+          "cosc-card-content"
+        ],
+        "nthOfType": null,
+        "fragment": "div.cosc-card-content",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "title-wrapper_4oy6O",
+          "title-wrapper_6oZBa"
+        ],
+        "usedClasses": [
+          "title-wrapper_4oy6O"
+        ],
+        "nthOfType": null,
+        "fragment": "div.title-wrapper_4oy6O",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "title-box_6uu5k",
+          "title-box-full_6Bcnz"
+        ],
+        "usedClasses": [
+          "title-box_6uu5k"
+        ],
+        "nthOfType": null,
+        "fragment": "div.title-box_6uu5k",
+        "inCss": true
+      },
+      {
+        "tag": "h3",
+        "id": null,
+        "classes": [
+          "cosc-title",
+          "cos-link",
+          "t",
+          "title_4QsBx",
+          "struct-title_2gZl4",
+          "click-area-exp-title"
+        ],
+        "usedClasses": [
+          "click-area-exp-title"
+        ],
+        "nthOfType": null,
+        "fragment": "h3.click-area-exp-title",
+        "inCss": true
+      },
+      {
+        "tag": "a",
+        "id": null,
+        "classes": [
+          "cosc-title-a",
+          "cos-link",
+          "cosc-title-md"
+        ],
+        "usedClasses": [
+          "cos-link"
+        ],
+        "nthOfType": null,
+        "fragment": "a.cos-link",
+        "inCss": true
+      },
+      {
+        "tag": "span",
+        "id": null,
+        "classes": [
+          "cosc-title-slot"
+        ],
+        "usedClasses": [
+          "cosc-title-slot"
+        ],
+        "nthOfType": null,
+        "fragment": "span.cosc-title-slot",
+        "inCss": true
+      },
+      {
+        "tag": "span",
+        "id": null,
+        "classes": [
+          "tts-b-hl",
+          "cos-line-clamp-1"
+        ],
+        "usedClasses": [
+          "cos-line-clamp-1"
+        ],
+        "nthOfType": null,
+        "fragment": "span.cos-line-clamp-1",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "path",
+        "selector": "a.cos-link > span.cosc-title-slot > span.cos-line-clamp-1",
+        "matchedCount": 6,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "span.cosc-title-slot > span.cos-line-clamp-1",
+        "matchedCount": 6,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "span.cos-line-clamp-1",
+        "matchedCount": 20,
+        "penalty": 20
+      },
+      {
+        "kind": "css-optimized",
+        "selector": "a[href*=\"https://www.baidu.com/link\"] > span > span",
+        "matchedCount": 1,
+        "penalty": 12
+      },
+      {
+        "kind": "attribute",
+        "selector": "span:nth-of-type(1)",
+        "matchedCount": 237,
+        "penalty": 10
+      }
+    ],
+    "editState": {
+      "levels": [
+        {
+          "tag": "html",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "body",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cos-pc",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "s-manhattan-index",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "home-index-middle",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-wrapper-con",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-title-con",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-smooth",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-smooth-page",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-fresh-icon",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "wrapper"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "wrapper_new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-index-login",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "search-box-new",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "liuhe-brand-upgrade",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "smart_input_wrapper",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "hide_tab_icon",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "wrapper_l",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "wrapper_wrapper"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "container"
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "sam_newgrid",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "container_l",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": true,
+            "value": "content_left"
+          },
+          "classes": [],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "result",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "c-container",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "xpath-log",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "new-pmd",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": true,
+            "value": "5"
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "cosc-card",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "aladdin-struct_r13eS",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "click-area-exp-container",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "pc-normal-card-exp",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cosc-card-content-border",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": false,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cosc-card-content",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "title-wrapper_4oy6O",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "title-wrapper_6oZBa",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "div",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "title-box_6uu5k",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "title-box-full_6Bcnz",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "h3",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "cosc-title",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "cos-link",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "t",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "title_4QsBx",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "struct-title_2gZl4",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "click-area-exp-title",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "a",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "cosc-title-a",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "cos-link",
+              "mode": "精确"
+            },
+            {
+              "on": false,
+              "value": "cosc-title-md",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "span",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": true,
+              "value": "cosc-title-slot",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        },
+        {
+          "tag": "span",
+          "included": true,
+          "id": {
+            "on": false,
+            "value": ""
+          },
+          "classes": [
+            {
+              "on": false,
+              "value": "tts-b-hl",
+              "mode": "精确"
+            },
+            {
+              "on": true,
+              "value": "cos-line-clamp-1",
+              "mode": "精确"
+            }
+          ],
+          "nth": {
+            "on": false,
+            "value": ""
+          }
+        }
+      ]
+    }
+  },
+  "verifyCount": 6,
+  "name": "baidu_result_titles",
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": "shots/5096aa2b976fb84a.png",
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "span",
+    "id": null,
+    "classes": [
+      "tts-b-hl",
+      "cos-line-clamp-1"
+    ],
+    "text": "一辆车,三具遗体,三十三个伤者:宁波那间堆满珍珠棉的厂房,烧了将近13个小时",
+    "rect": {
+      "left": 150,
+      "top": 548,
+      "width": 608,
+      "height": 24
+    },
+    "role": null,
+    "accessibleName": "一辆车,三具遗体,三十三个伤者: 宁波 那间堆满珍珠棉的厂房,烧了将近13个小时",
+    "placeholder": null,
+    "label": null,
+    "containerText": "一辆车,三具遗体,三十三个伤者:宁波那间堆满珍珠棉的厂房,烧了将近13个小时",
+    "url": "https://www.baidu.com/s?wd=%E5%AE%81%E6%B3%A2%E5%BE%B7%E4%B8%9A%E8%82%A1%E4%BB%BD%E5%B7%A5%E5%8E%82%E8%B5%B7%E7%81%AB&rsv_spt=1&rsv_iqid=0x9021ae0200286c6c&issp=1&f=8&rsv_bp=1&rsv_idx=2&ie=utf-8&tn=baiduhome_pg&rsv_dl=tb_pre&rsv_enter=1&rsv_btype=i&inputT=19169",
+    "title": "宁波德业股份工厂起火_百度搜索"
+  },
+  "capturedAt": "2026-12-11T06:40:03.648101Z"
+}

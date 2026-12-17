@@ -946,6 +946,35 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .modalBar button:disabled { opacity: .5; cursor: default; }
 .barSpacer { flex: 1 1 auto; }
 
+/* ---- 设计期 AI 草稿审阅（S3） -------------------------------------------
+ * 复用元素编辑框的 modal 骨架，只把宽度和内部审阅面放大。所有内容用 textContent
+ * 写入：草稿里的目标、元素名都来自模型输出，拼 HTML 就是 XSS 入口。
+ */
+.aiDraftBox { width: min(820px, calc(100vw - 48px)); }
+.aiDraftHint { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.aiDraftGoal { height: auto; min-height: 76px; padding: 8px 10px; resize: vertical; }
+.aiDraftActions { display: flex; align-items: center; gap: 10px; }
+.aiDraftActions .modalNote { flex: 1 1 auto; }
+.aiDraftReview {
+  display: flex; flex-direction: column; gap: 10px;
+  max-height: min(52vh, 460px); overflow: auto; padding: 4px;
+}
+.aiDraftEmpty { padding: 20px; text-align: center; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; }
+.aiDraftBadge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  font-size: 12px; border: 1px solid var(--border); color: var(--muted);
+}
+.aiDraftBadge.ready { border-color: var(--success); color: var(--success); }
+.aiDraftBadge.blocked { border-color: var(--warn); color: var(--warn); }
+.aiDraftBlock { border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); padding: 10px 12px; }
+.aiDraftBlockHead { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.aiDraftRow { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; color: var(--text); }
+.aiDraftRow small { color: var(--muted); }
+.aiDraftRow.add small { color: var(--success); }
+.aiDraftRow.update small { color: var(--warn); }
+.aiDraftRow.remove small { color: var(--danger); }
+.aiDraftUnresolved { color: var(--warn); }
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {

@@ -483,6 +483,32 @@ def _install_extension_elevated(args, update_url: str) -> int:
     return 0 if result["status"] == "ok" else 1
 
 
+def _cmd_ai(args) -> int:
+    """`ai check-provider <name>`：验证本地模型配置连通性（设计期工具）。
+
+    读取环境变量/本地配置，发一条最小请求；输出只回显模型名，不回显密钥。
+    """
+    # 延迟导入：ai_assist 是设计期包，不进入 runtime/executors 的导入链
+    from rpa_core.ai_assist import ProviderError, probe, resolve_provider
+
+    config_path = (
+        Path(args.config) if getattr(args, "config", None)
+        else Path("ai_assist.local.json")
+    )
+    try:
+        provider = resolve_provider(args.provider, config_path=config_path)
+        result = probe(provider)
+    except ProviderError as exc:
+        print(json.dumps({
+            "ok": False,
+            "error": exc.code,
+            "message": str(exc),
+        }, ensure_ascii=False, indent=2))
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _cmd_env_status() -> int:
     """`env-status`：环境诊断，输出与 devserver `/api/env/status` 同一份结构。
 
@@ -645,8 +671,17 @@ def main() -> int:
     # 冻结期 GUI 进程内复用，HTTP 服务与静态 UI 不再提供用户入口。
     for action in ("validate", "run", "resume", "catalog", "capture",
                    "elements", "auth", "status", "unauth", "install-extension",
-                   "env-status", "pause", "runs"):
+                   "env-status", "pause", "runs", "ai"):
         sub = subparsers.add_parser(action)
+        if action == "ai":
+            ai_sub = sub.add_subparsers(dest="ai_action", required=True)
+            check = ai_sub.add_parser("check-provider")
+            check.add_argument("provider", help="模型提供方：kimi 或 deepseek")
+            check.add_argument(
+                "--config", type=Path, default=None,
+                help="本地配置文件路径（默认 ai_assist.local.json）",
+            )
+            continue
         if action == "catalog":
             sub.add_argument(
                 "--view",
@@ -810,6 +845,8 @@ def main() -> int:
         return _cmd_pause(args)
     if args.action == "runs":
         return _cmd_runs(args)
+    if args.action == "ai":
+        return _cmd_ai(args)
     try:
         catalog, plan = _compile(args.workflow)
     except FileNotFoundError as exc:

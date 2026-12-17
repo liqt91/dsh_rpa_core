@@ -501,4 +501,35 @@ console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
   check("S13 标签贴在框顶左上角外侧", hintNode && hintNode.style.top, "235px");
 }
 
+// --------------------------------------------- 场景 14：执行提示独立显示与清理
+{
+  const world = makeWorld();
+  const state = makeChrome();
+  install(world, state);
+  for (const fn of [...state.messageListeners]) {
+    fn({ type: "rpa-operation-hint", active: true, text: "RPA 正在操作此页面 · 点击" });
+  }
+  check("S14 执行提示只新增一个页内横幅", world.overlays(), 1);
+  check("S14 横幅文案说明当前操作",
+    world.html.children[0] && world.html.children[0].textContent,
+    "RPA 正在操作此页面 · 点击");
+  check("S14 横幅不拦截页面指针",
+    /pointer-events:none/.test(world.html.children[0].style.cssText), true);
+  for (const fn of [...state.messageListeners]) {
+    fn({ type: "rpa-operation-hint", active: false });
+  }
+  check("S14 命令结束后横幅清除", world.overlays(), 0);
+}
+{
+  const world = makeWorld();
+  const state = makeChrome();
+  install(world, state);
+  for (const fn of [...state.messageListeners]) {
+    fn({ type: "rpa-operation-hint", active: true, text: "RPA 正在操作此页面" });
+  }
+  state.chrome.runtime.id = "";
+  install(world, state);  // 旧实例失效，接管时 teardown 必须连执行提示一起收掉
+  check("S14 僵尸实例接管不残留执行提示", world.overlays(), 0);
+}
+
 process.exit(failed ? 1 : 0);

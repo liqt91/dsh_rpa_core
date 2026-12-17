@@ -1,0 +1,202 @@
+"""真实模型 Provider：OpenAI 兼容 HTTP，无厂商 SDK，也不在本地重试。"""
+
+import json
+import os
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping
+from typing import Any
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+
+from .contracts import GenerationRequest, WorkflowDraft
+
+
+class ProviderError(RuntimeError):
+    def __init__(self, code: str, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+class ProviderConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str
+    api_key: SecretStr
+    model: str = Field(min_length=1)
+    timeout_seconds: float = Field(default=30, gt=0)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("base_url 必须是 http/https 地址")
+        if parsed.username or parsed.password:
+            raise ValueError("base_url 不能携带用户名或密码")
+        return value.rstrip("/")
+
+
+Transport = Callable[[str, dict[str, Any], dict[str, str], float], str]
+
+
+def _post_json(
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+) -> str:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        return response.read().decode("utf-8")
+
+
+def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
+    package = request.package
+    safe_environment = {
+        key: package.environment[key]
+        for key in ("platform", "browserType", "extensionOnline")
+        if key in package.environment
+    }
+    facts = {
+        "goal": request.goal,
+        "mode": request.mode,
+        "repair_round": request.repair_round,
+        "validation_errors": request.validation_errors,
+        "catalog_digest": package.catalog_digest,
+        "commands": {
+            key: package.commands[key]
+            for key in package.allowed_commands
+            if key in package.commands
+        },
+        "existing_elements": package.existing_elements,
+        "environment": safe_environment,
+        "policy": package.policy,
+        "draft_schema": WorkflowDraft.model_json_schema(),
+        # workflow 字段在 draft_schema 里是自由字典；不给骨架，模型会自造
+        # 「{name, steps}」这类非法形状（真实模型现场探索实测暴露，假模型脚本绕过了它）。
+        "workflow_shape": {
+            "schema_version": "1.0",
+            "id": "ascii 标识符",
+            "name": "中文流程名",
+            "inputs": {},
+            "root": {
+                "type": "sequence", "id": "root",
+                "children": [
+                    {
+                        "type": "action", "id": "step1",
+                        "command": "必须是 commands 里的 key",
+                        "with": {},
+                        "elementRefs": {"参数键": "中文元素名"}
+                    }
+                ],
+            },
+        },
+        "workflow_shape_rules": (
+            "workflow 必须是 workflow_shape 的形状：顶层必须含 id/name/root，"
+            "禁止 steps/variables/element_ref_convention 等自造字段；"
+            "root 必须是 sequence 且 id=root；每个动作节点 type=action，"
+            "command 必须是给定命令 key，元素参数只写 elementRefs 不写 selector。"
+        ),
+        "reference_rules": (
+            "跨节点传值只能用 {{路径}} 双花括号引用：根只能是 inputs、已声明的 "
+            "inputs 或某节点的 output_aliases；例如 {{inputs.query}}、{{web}}。"
+            "禁止裸写 step_x.rows 这类无花括号引用，禁止引用未声明别名的节点输出；"
+            "不确定输出名时用 output_aliases 显式命名后再引用。"
+        ),
+    }
+    system = (
+        "你是设计期 RPA 流程草稿生成器。只能使用本次提供的命令和元素；"
+        "元素名使用中文语义，禁止编造 selector、参数、引用或任意代码。"
+        "输出必须是符合 draft_schema 的单个 JSON 对象，不要 Markdown。"
+        "workflow 字段必须严格遵循 workflow_shape 与 workflow_shape_rules。"
+        "缺少起始页、元素或业务口径时写入 unresolved，不得假装已经具备。"
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(facts, ensure_ascii=False)},
+    ]
+
+
+class OpenAICompatibleProvider:
+    def __init__(self, config: ProviderConfig, transport: Transport | None = None):
+        self.config = config
+        self.transport = transport or _post_json
+
+    def generate(self, request: GenerationRequest) -> str:
+        payload = {
+            "model": self.config.model,
+            "messages": build_prompt_messages(request),
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+        }
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key.get_secret_value()}",
+            "Content-Type": "application/json",
+        }
+        try:
+            body = self.transport(
+                self.config.base_url + "/chat/completions",
+                payload,
+                headers,
+                self.config.timeout_seconds,
+            )
+        except urllib.error.HTTPError as exc:
+            raise ProviderError("http_error", "模型服务返回 HTTP 错误", status=exc.code) from exc
+        except TimeoutError as exc:
+            raise ProviderError("timeout", "模型服务调用超时") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise ProviderError("network_error", "模型服务网络调用失败") from exc
+        try:
+            content = json.loads(body)["choices"][0]["message"]["content"]
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+            raise ProviderError("invalid_response", "模型服务响应缺少文本内容") from exc
+        if not isinstance(content, str):
+            raise ProviderError("invalid_response", "模型文本内容必须是字符串")
+        return content
+
+
+_PROVIDER_PRESETS = {
+    "kimi": {
+        "base_url": "https://api.moonshot.cn/v1",
+        "base_url_env": "KIMI_BASE_URL",
+        "api_key_env": "MOONSHOT_API_KEY",
+        "model_env": "KIMI_MODEL",
+    },
+    "deepseek": {
+        "base_url": "https://api.deepseek.com",
+        "base_url_env": "DEEPSEEK_BASE_URL",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "model_env": "DEEPSEEK_MODEL",
+    },
+}
+
+
+def provider_from_env(
+    name: str,
+    *,
+    environ: Mapping[str, str] | None = None,
+    transport: Transport | None = None,
+) -> OpenAICompatibleProvider:
+    """读取开发期环境变量；缺配置时报变量名，不打印任何密钥或模型值。"""
+    preset = _PROVIDER_PRESETS.get(name.strip().lower())
+    if preset is None:
+        raise ProviderError("unknown_provider", f"不支持的模型提供方: {name}")
+    env = os.environ if environ is None else environ
+    required = [preset["api_key_env"], preset["model_env"]]
+    missing = [key for key in required if not env.get(key)]
+    if missing:
+        raise ProviderError("missing_credentials", "缺少模型环境变量: " + ", ".join(missing))
+    config = ProviderConfig(
+        base_url=env.get(preset["base_url_env"], preset["base_url"]),
+        api_key=env[preset["api_key_env"]],
+        model=env[preset["model_env"]],
+    )
+    return OpenAICompatibleProvider(config, transport=transport)

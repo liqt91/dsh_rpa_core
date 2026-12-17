@@ -1,0 +1,232 @@
+{
+  "kind": "browser",
+  "elementKind": "element",
+  "selector": {
+    "css": "article.timeline__item > div.timeline__item__main > div.timeline__item__bd > div[class*=\"timeline__item\"] > div.content > div",
+    "path": [
+      {
+        "tag": "html",
+        "id": null,
+        "classes": [
+          "browser"
+        ],
+        "usedClasses": [
+          "browser"
+        ],
+        "nthOfType": null,
+        "fragment": "html.browser",
+        "inCss": false
+      },
+      {
+        "tag": "body",
+        "id": null,
+        "classes": [
+          "modify-key"
+        ],
+        "usedClasses": [
+          "modify-key"
+        ],
+        "nthOfType": null,
+        "fragment": "body.modify-key",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": "app",
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "#app",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "container"
+        ],
+        "usedClasses": [
+          "container"
+        ],
+        "nthOfType": null,
+        "fragment": "div.container",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__container"
+        ],
+        "usedClasses": [
+          "search__container"
+        ],
+        "nthOfType": null,
+        "fragment": "div[class*=\"search\"]",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "search__main"
+        ],
+        "usedClasses": [
+          "search__main"
+        ],
+        "nthOfType": null,
+        "fragment": "div.search__main",
+        "inCss": false
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "profiles__timeline__bd"
+        ],
+        "usedClasses": [
+          "profiles__timeline__bd"
+        ],
+        "nthOfType": null,
+        "fragment": "div.profiles__timeline__bd",
+        "inCss": false
+      },
+      {
+        "tag": "article",
+        "id": null,
+        "classes": [
+          "timeline__item"
+        ],
+        "usedClasses": [
+          "timeline__item"
+        ],
+        "nthOfType": 1,
+        "fragment": "article.timeline__item:nth-of-type(1)",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "timeline__item__main"
+        ],
+        "usedClasses": [
+          "timeline__item__main"
+        ],
+        "nthOfType": null,
+        "fragment": "div.timeline__item__main",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "timeline__item__bd"
+        ],
+        "usedClasses": [
+          "timeline__item__bd"
+        ],
+        "nthOfType": null,
+        "fragment": "div.timeline__item__bd",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "timeline__item__content"
+        ],
+        "usedClasses": [
+          "timeline__item__content"
+        ],
+        "nthOfType": null,
+        "fragment": "div[class*=\"timeline__item\"]",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [
+          "content",
+          "content--description"
+        ],
+        "usedClasses": [
+          "content"
+        ],
+        "nthOfType": null,
+        "fragment": "div.content",
+        "inCss": true
+      },
+      {
+        "tag": "div",
+        "id": null,
+        "classes": [],
+        "usedClasses": [],
+        "nthOfType": null,
+        "fragment": "div",
+        "inCss": true
+      }
+    ],
+    "candidates": [
+      {
+        "kind": "path",
+        "selector": "div[class*=\"timeline__item\"] > div.content > div",
+        "matchedCount": 14,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div.content > div",
+        "matchedCount": 16,
+        "penalty": 20
+      },
+      {
+        "kind": "path",
+        "selector": "div",
+        "matchedCount": 611,
+        "penalty": 20
+      },
+      {
+        "kind": "pruned",
+        "selector": "article.timeline__item:nth-of-type(1) div.content div",
+        "matchedCount": 1,
+        "penalty": 14
+      },
+      {
+        "kind": "attribute",
+        "selector": "div:nth-of-type(1)",
+        "matchedCount": 294,
+        "penalty": 10
+      }
+    ]
+  },
+  "verifyCount": 1,
+  "name": null,
+  "group": null,
+  "framework": null,
+  "processName": null,
+  "winTitle": null,
+  "screenshot": null,
+  "lastVerifiedAt": null,
+  "lastVerifyError": null,
+  "metadata": {
+    "tag": "div",
+    "id": null,
+    "classes": [],
+    "text": "...科远智慧(SZ002380)$ 具身智能最先落地的，一定是流程工业上的端侧AI，因为人不能去的机器人能去，还能训练具身大脑。这就是科远的逻辑。",
+    "rect": {
+      "left": 349,
+      "top": 234,
+      "width": 583,
+      "height": 41
+    },
+    "role": null,
+    "accessibleName": "...科远智慧(SZ002380)$ 具身智能最先落地的，一定是流程工业上的端侧 AI ，因为人不能去的机器人能去，还能训练具身大脑。这就是科远的逻辑。",
+    "placeholder": null,
+    "label": null,
+    "containerText": "费城的郊区53秒前· 来自雪球 ...科远智慧(SZ002380)$ 具身智能最先落地的，一定是流程工业上的端侧AI，因为人不能去的机器人能去，还能训练具身大脑。这就是科远的逻辑。展开  转发  讨论  赞  收藏  投诉",
+    "url": "https://www.xueqiu.com/k?q=AI#/timeline",
+    "title": "AI - 搜索结果 - 雪球"
+  },
+  "capturedAt": "2026-12-17T02:43:02.943797Z"
+}

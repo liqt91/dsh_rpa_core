@@ -881,6 +881,51 @@
       "id": "adr-0026-s15-group-zero-match-warning",
       "title": "ADR 0026 §T 组选择器改完命中 0/页面已离开不再拦保存：重测降级为提醒，Web 确认框/原生确认框/详情编辑照常入库并由提示条非阻断显示 warning",
       "passes": true
+    },
+    {
+      "id": "m139-s1-ai-draft-contract",
+      "title": "M139 S1 设计期 AI 生成契约：Goal/Acceptance/CapabilityPackage/Draft/中文 ElementRequest，假 Provider + 真实编译校验",
+      "passes": true
+    },
+    {
+      "id": "m139-s2-build-grant-scope",
+      "title": "M139 S2 一次范围授权与搭建状态机：RunScope、分阶段捕获/试走、假页面，越权与无进展硬失败",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-openai-compatible-provider",
+      "title": "M139 S3 Provider 适配器：OpenAI 兼容 + Kimi/DeepSeek 环境预设、SecretStr、能力裁剪、无重试；传输替身 12 条，真实 API 未调用",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-local-config-check-provider",
+      "title": "M139 S3 本地配置与连通检查：ai_assist.local.json 已 gitignore、字段级优先级环境变量>文件>默认、ai check-provider 不回显密钥；15 条测试与两组负向红后还原",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-bounded-exploration",
+      "title": "M139 S3 有界探索：每轮单候选/固定后置谓词/快照/预算，视觉线索转语义捕获请求、坐标一律拒绝，停止不重试；11 条测试与两组负向红后还原",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-run-evidence",
+      "title": "M139 S3 运行证据元数据：按 session/tab 绑定、携带流程/节点/元素名、URL 与密钥脱敏、失败留证、summary 不泄密；8 条测试与两组负向红后还原",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-draft-review",
+      "title": "M139 S3 草稿审阅与原子保存：review.py 有界修复/元素门禁/节点 diff，PPX 审阅弹层与 aiDraftPreview/Apply 原子替换；4+6 条测试、5 条 UI 判据、三刀负向还原",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-operation-banner-meta",
+      "title": "M139 S3 横幅接真实运行元数据：白名单脱敏、按 tabId 定向、textContent 渲染；11 JS 判据+7 pytest、三刀还原",
+      "passes": true
+    },
+    {
+      "id": "m139-s3-real-model-live-explore",
+      "title": "M139 S3 真实模型现场探索：真调 DeepSeek 取证，暴露三处校验缺口并补 prompt 骨架后产出 needs_capture 合规草稿；负向还原",
+      "passes": true
     }
   ]
 }

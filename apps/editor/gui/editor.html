@@ -15,6 +15,7 @@
       <span id="status" class="status">正在连接 Python…</span>
       <span class="spacer"></span>
       <select id="flowPicker" aria-label="选择流程"></select>
+      <button id="aiDraftBtn" type="button" title="用自然语言生成流程草稿，审阅后再保存">AI 生成草稿</button>
       <button id="compileBtn" type="button">编译校验</button>
       <button id="runBtn" type="button" class="primary">▶ 运行</button>
       <button id="stopBtn" type="button" disabled>■ 停止</button>
@@ -141,6 +142,41 @@
       </details>
       <div id="compileOut" class="compileOut"></div>
     </section>
+    <!-- 设计期 AI 草稿审阅（S3）：模型输出只停在审阅面，人工确认后才原子替换流程。
+         目标/验收/元素/节点差异分块展示；未决项不清零时「应用到流程」保持禁用。 -->
+    <div id="aiDraftPanel" class="modal" hidden>
+      <div class="modalBox aiDraftBox" role="dialog" aria-modal="true" aria-labelledby="aiDraftTitle">
+        <div class="modalHead">
+          <span id="aiDraftTitle" class="modalTitle">AI 生成流程草稿</span>
+          <button type="button" id="aiDraftClose" class="modalClose" aria-label="关闭">×</button>
+        </div>
+        <div class="modalBody">
+          <div class="aiDraftHint">草稿只在设计期生成。审阅目标、验收条件和中文元素后再决定是否应用；未决项未清零不能保存。</div>
+          <label class="modalField">
+            <span class="modalLabel">模型提供方（密钥只从本地配置/环境变量读取，不会写进流程）</span>
+            <select id="aiDraftProvider" class="modalInput">
+              <option value="deepseek">DeepSeek</option>
+              <option value="kimi">Kimi</option>
+            </select>
+          </label>
+          <label class="modalField">
+            <span class="modalLabel">用自然语言描述目标</span>
+            <textarea id="aiDraftGoal" class="modalInput aiDraftGoal" rows="3" placeholder="例如：打开示例站，展开全部正文，抓取作者/时间/正文并保存 JSON"></textarea>
+          </label>
+          <div class="aiDraftActions">
+            <button type="button" id="aiDraftGenerate" class="primary">生成草稿</button>
+            <span id="aiDraftNote" class="modalNote"></span>
+          </div>
+          <div id="aiDraftReview" class="aiDraftReview" aria-live="polite">
+            <div class="aiDraftEmpty">还没有草稿。填写目标后点「生成草稿」。</div>
+          </div>
+        </div>
+        <div class="modalBar">
+          <button type="button" id="aiDraftApply" disabled>应用到流程</button>
+          <button type="button" id="aiDraftCancel">取消</button>
+        </div>
+      </div>
+    </div>
     <!-- 元素编辑框：抓完确认（名字可改、可中文）与资产详情改名共用这一个框。
          只在用户点保存时才入库；点取消就把这次捕获的暂存描述符丢掉。 -->
     <div id="elemDialog" class="modal" hidden>
