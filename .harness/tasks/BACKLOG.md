@@ -1291,6 +1291,9 @@
     真实模型现场探索与扩展横幅接线已完成：横幅把流程/节点/会话名按白名单脱敏后按 tabId 定向显示
     （11 条 JS 判据+7 条 pytest、三刀负向还原）；现场探索用真 DeepSeek 跑通并暴露三处真实校验缺口、
     补 prompt AST 骨架与引用规则后产出 needs_capture 合规草稿，证据脱敏落 _sandbox。
+    真实浏览器适配器 `LiveBrowser` 已落地（显式 tabId、语义名→selector.css、waitLoad 落定、
+    错误归一，16 条测试+三刀负向还原），并在在线 msedge 通道对本地测试页新建/关闭独立标签页
+    真跑通 open→input→click→read→screenshot（证据脱敏、无 token）；编辑器尚未接现场搭建/探索入口。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
     可复现步骤：装扩展→登录站点→`rpa-core run` 两流程→核对输出 JSON/截图/页内横幅绑定目标标签页。
     `check_all.py` 输出 FULL GATE PASSED（1846 passed/20 skipped/2 xfailed），外层工具仍报安全策略拦截。

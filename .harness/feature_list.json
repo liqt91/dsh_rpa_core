@@ -926,6 +926,11 @@
       "id": "m139-s3-real-model-live-explore",
       "title": "M139 S3 真实模型现场探索：真调 DeepSeek 取证，暴露三处校验缺口并补 prompt 骨架后产出 needs_capture 合规草稿；负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-s3-live-browser-adapter",
+      "title": "M139 S3 真实浏览器适配器 LiveBrowser：显式 tabId/语义名解析/证据脱敏，16 测试+三刀负向还原+真机标签页探针",
+      "passes": true
     }
   ]
 }

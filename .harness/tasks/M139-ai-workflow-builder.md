@@ -179,10 +179,37 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - 脚本把「真实模型输出被门拦截」记为有效证据（`draft_accepted:false` + 错误码），不伪造成功；
   网络/超时如实报失败。Kimi 未配置 key，本次未跑。
 
+## S3 真实浏览器适配器切片（2026-12-17）
+
+- 新增 `live_browser.py`：`LiveBrowser` 与 `FakeBrowser` 同形（tab_id/url/page_id/snapshot_id/hints/
+  execute），S2 状态机、授权、预算、后置谓词、运行证据原样复用，不重写第二套规则。
+  - 每条扩展命令写死 scope 的 `tabId`（`_submit` 再校验），不 list/create/activate/close 标签页、
+    不回退前台；标签页生命周期归调用方。
+  - 元素只按中文语义名解析：注入读取器（与 `runtime.element_refs.make_element_reader` 同形）→
+    资产 `selector.css`；缺失即 `ELEMENT_REF_MISSING`、零命中 `ELEMENT_NOT_FOUND`，不猜、不用坐标。
+  - `open`→`tabs.navigate`；`input/click`→`page.call` 后 `tabs.waitLoad` 落定再读 URL；`read`→
+    `queryAll` 或整页文本；`screenshot`→`screenshot`（原始 dataUrl 只留 `last_screenshot`，结果只带
+    脱敏 URL 与字节数，证据 `screenshot_ref=session/tab/snapshot`）。
+  - `page_id` 由脱敏 URL（scheme://netloc/path，去 query/fragment）派生，`about:` 等记 `blank`；
+    通道异常按 code 归一为 `LiveBrowserError`（仍是 `BuildError`，证据照常记失败）。
+  - 失败码：`TAB_OUT_OF_SCOPE`/`OPEN_URL_REQUIRED`/`NAVIGATE_TIMEOUT`/`WAIT_LOAD_TIMEOUT`/
+    `INPUT_REJECTED`/`SCREENSHOT_EMPTY`/`TAB_DETAILS_FAILED`/`CHANNEL_OFFLINE`。
+- `test_ai_assist_live_browser.py` 16 条通过：纯函数、BuildController 全链、缺引用零 page.call、
+  错 tab/离线/超时/输入被拒/空截图 fail-closed、证据脱敏与截图引用、探索视觉转待捕获与坐标拒绝。
+  三刀负向：缺引用回退 `body`→1 红；`page_id` 带 query→4 红（POSTCONDITION_FAILED）；
+  截图 dataUrl 进结果→1 红；均 md5 逐字节还原复绿。
+- 真机验证：扩展通道在线（msedge 0.17.9）时 `scripts/live_build_probe.py` 新建独立标签页（about:blank）
+  跑 `BuildController + LiveBrowser`：open→input("hello")→click（真导航 `/result`）→read
+  `["hello 结果一","hello 结果二"]`→screenshot（13810 字节），5 条证据 tab 绑定且 URL 无 token，
+  结束 `tabs.close` 关闭标签页；报告 `_sandbox/live-build-probe.json`。
+- 仍未做：编辑器 GUI 未接「现场搭建/探索」入口；`LiveBrowser` 尚未接进编辑器 RPC；实机验收与全门禁仍欠。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；
   不写成通过。可复现步骤：装扩展→登录站点→`rpa-core run workflows/xueqiu-latest-posts` 与
   `workflows/` 小红书流程→核对输出 JSON 与截图证据、页内横幅绑定目标标签页。
+  注：真实浏览器适配器与本地测试页真标签页探针已通过（见上节），不等于站点业务验收；扩展横幅在
+  真网站页面上的实际显示仍未肉眼核对。
 - 全量 `check_all.py` 与 `pytest tests/contract tests/unit` 的外层工具仍报安全策略拦截、未拿干净退出码；
   按各分段 exit=0 与输出记账，不冒充「工具退出码 0」。

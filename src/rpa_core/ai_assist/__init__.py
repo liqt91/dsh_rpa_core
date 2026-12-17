@@ -46,6 +46,12 @@ from .generator import (
     generate_draft,
     validate_draft,
 )
+from .live_browser import (
+    LiveBrowser,
+    LiveBrowserError,
+    page_id_from_url,
+    selector_from_element_document,
+)
 from .provider import FakeModelError, FakeModelProvider, FakeReply, ModelProvider
 from .real_provider import (
     OpenAICompatibleProvider,
@@ -73,6 +79,10 @@ __all__ = [
     "BuildStep",
     "DEFAULT_CONFIG_PATH",
     "LocalSettings",
+    "LiveBrowser",
+    "LiveBrowserError",
+    "page_id_from_url",
+    "selector_from_element_document",
     "ProviderSettings",
     "load_settings",
     "probe",
