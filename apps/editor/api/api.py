@@ -2516,6 +2516,23 @@ def _ai_failure(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "code": str(code), "error": str(exc)}
 
 
+class _DeltaProvider:
+    """把真实 Provider 的 stream(delta) 适配成 build_review 需要的 generate()。"""
+
+    def __init__(self, provider: Any, on_delta: Any):
+        self.provider = provider
+        self.on_delta = on_delta
+
+    def generate(self, request: Any) -> str:
+        stream = getattr(self.provider, "stream", None)
+        if callable(stream):
+            return stream(request, self.on_delta)
+        # 测试 FakeProvider 没有 stream：退回整段生成，全文作为一次 delta。
+        text = self.provider.generate(request)
+        self.on_delta(text)
+        return text
+
+
 def _ai_generate_review(
     path: str,
     goal: str,
@@ -2523,6 +2540,7 @@ def _ai_generate_review(
     provider: str,
     config_path: str,
     draft_id: str,
+    on_delta: Any = None,
 ) -> tuple[Any, bytes]:
     """按当前流程快照 + 原目标 + 全部对话补充生成审阅面（模型只在这一步被调用）。"""
     target = _flow_path(path)
@@ -2543,6 +2561,8 @@ def _ai_generate_review(
         environment={"platform": sys.platform},
     )
     model, provider_name, model_name = _ai_provider(provider, config_path)
+    if on_delta is not None:
+        model = _DeltaProvider(model, on_delta)
     result = build_review(
         GenerationRequest(
             goal=goal, mode="create", package=package, notes=list(notes),
@@ -2692,6 +2712,113 @@ def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
         "cleared": cleared,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
+
+
+# 真正的流式：后台线程跑 SSE 生成/校验/修复，前端按 offset 轮询增量，不拿到全文再假装逐字。
+_AI_STREAMS: dict[str, dict[str, Any]] = {}
+_AI_STREAM_LOCK = threading.Lock()
+
+
+def _ai_stream_worker(turn_id: str) -> None:
+    state = _AI_STREAMS[turn_id]
+
+    def on_delta(text: str) -> None:
+        with _AI_STREAM_LOCK:
+            state["buffer"].append(text)
+
+    try:
+        result, raw = _ai_generate_review(
+            state["path"], state["goal"], state["notes"],
+            state["provider"], state["config_path"], state["draft_id"],
+            on_delta=on_delta,
+        )
+        _AI_DRAFTS[state["draft_id"]] = {
+            "path": state["path"],
+            "goal": state["goal"],
+            "messages": state["notes"],
+            "sha": _sha256(raw),
+            "review": result.review,
+            "draft": result.draft,
+            "applied": False,
+        }
+        state["review"] = result.review
+    except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
+        state["error"] = _ai_failure(exc)
+    except Exception as exc:  # noqa: BLE001 - 流式线程异常必须回执，不能无声挂死
+        state["error"] = {"ok": False, "code": "AI_STREAM_FAILED", "error": str(exc)}
+    finally:
+        state["done"] = True
+
+
+@api_method("rpa.aiDraftStart")
+def ai_draft_start(
+    path: str,
+    message: str,
+    provider: str = "deepseek",
+    config_path: str = "",
+    draft_id: str = "",
+) -> dict[str, Any]:
+    """启动一轮流式生成：首轮给目标，后续给 draft_id + 补充。"""
+    text = (message or "").strip()
+    if not text:
+        return {"ok": False, "code": "EMPTY_MESSAGE", "error": "请先输入目标或补充"}
+    if draft_id:
+        entry = _AI_DRAFTS.get(draft_id)
+        if entry is None:
+            return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+        if entry["path"] != path:
+            return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "草稿与流程不一致"}
+        if entry["applied"]:
+            return {
+                "ok": False,
+                "code": "DRAFT_ALREADY_APPLIED",
+                "error": "这份草稿已保存，请新开对话",
+            }
+        goal = entry["goal"]
+        notes = [*entry.get("messages", []), text]
+    else:
+        draft_id = uuid.uuid4().hex
+        goal = text
+        notes = []
+    turn_id = uuid.uuid4().hex
+    _AI_STREAMS[turn_id] = {
+        "path": path,
+        "goal": goal,
+        "notes": notes,
+        "provider": provider,
+        "config_path": config_path,
+        "draft_id": draft_id,
+        "buffer": [],
+        "done": False,
+        "error": None,
+        "review": None,
+    }
+    threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
+    return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
+
+
+@api_method("rpa.aiDraftPoll")
+def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
+    """按 offset 取回增量 delta；done 且成功时附最终审阅面。"""
+    state = _AI_STREAMS.get(turn_id)
+    if state is None:
+        return {"ok": False, "code": "STREAM_NOT_FOUND", "error": "流式会话不存在"}
+    with _AI_STREAM_LOCK:
+        text = "".join(state["buffer"])
+    start = max(0, min(int(offset or 0), len(text)))
+    payload: dict[str, Any] = {
+        "ok": True,
+        "turn_id": turn_id,
+        "draft_id": state["draft_id"],
+        "delta": text[start:],
+        "done": bool(state["done"]),
+        "text_length": len(text),
+    }
+    if state["error"] is not None:
+        payload["error"] = state["error"]
+    if state["done"] and state["error"] is None and state["review"] is not None:
+        payload["review"] = state["review"].model_dump(mode="json")
+    return payload
 
 
 @api_method("rpa.aiDraftApply")

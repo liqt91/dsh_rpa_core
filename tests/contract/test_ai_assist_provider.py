@@ -65,6 +65,41 @@ def test_prompt_contains_allowed_capabilities_schema_and_safe_environment() -> N
     assert "must-not-be-sent" not in messages[1]["content"]
 
 
+def test_stream_emits_real_deltas_and_returns_full_text() -> None:
+    deltas: list[str] = []
+    seen: dict = {}
+
+    def stream_transport(url, payload, headers, timeout):
+        seen.update(payload)
+        return iter([
+            'data: {"choices":[{"delta":{"role":"assistant"}}]}\n',
+            'data: {"choices":[{"delta":{"content":"{\\"goal\\":"}}]}\n',
+            '\n',
+            'data: {"choices":[{"delta":{"content":"\\"x\\"}"}}]}\n',
+            'data: [DONE]\n',
+        ])
+
+    provider = OpenAICompatibleProvider(
+        make_config(), transport=lambda *args: "{}", stream_transport=stream_transport,
+    )
+    text = provider.stream(make_request(), deltas.append)
+    assert text == '{"goal":"x"}'
+    assert deltas == ['{"goal":', '"x"}']
+    assert seen["stream"] is True
+    assert seen["response_format"] == {"type": "json_object"}
+
+
+def test_stream_without_text_is_invalid_response() -> None:
+    provider = OpenAICompatibleProvider(
+        make_config(),
+        transport=lambda *args: "{}",
+        stream_transport=lambda *args: iter(["data: [DONE]\n"]),
+    )
+    with pytest.raises(ProviderError) as caught:
+        provider.stream(make_request(), lambda delta: None)
+    assert caught.value.code == "invalid_response"
+
+
 def test_prompt_contains_conversation_notes_and_answered_items_rule() -> None:
     """对话式编排：notes 必须进 prompt，且约束「已答信息不再进 unresolved」。"""
     request = make_request().model_copy(update={

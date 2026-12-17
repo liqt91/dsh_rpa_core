@@ -75,14 +75,12 @@ const el = {
   aiDraftPanel: document.querySelector('#aiDraftPanel'),
   aiDraftClose: document.querySelector('#aiDraftClose'),
   aiDraftProvider: document.querySelector('#aiDraftProvider'),
-  aiDraftApply: document.querySelector('#aiDraftApply'),
   aiDraftCancel: document.querySelector('#aiDraftCancel'),
   aiDraftNote: document.querySelector('#aiDraftNote'),
   aiDraftReview: document.querySelector('#aiDraftReview'),
   aiChatLog: document.querySelector('#aiChatLog'),
   aiDraftMessage: document.querySelector('#aiDraftMessage'),
   aiDraftSend: document.querySelector('#aiDraftSend'),
-  aiDraftRevalidate: document.querySelector('#aiDraftRevalidate'),
   aiDraftNew: document.querySelector('#aiDraftNew'),
   run: document.querySelector('#runBtn'),
   stop: document.querySelector('#stopBtn'),
@@ -3377,6 +3375,94 @@ function endAiPending() {
   }
 }
 
+/* 真正的流式：start 后按 offset 轮询 delta，生成过程实时上屏；完成再渲染最终回复。 */
+const AI_STREAM = {
+  turnId: '', offset: 0, text: '', node: null, pre: null, done: false,
+}
+
+function beginAiStreaming() {
+  endAiStreaming()
+  if (!el.aiChatLog) return
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble')
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftPendingDots', '•••'),
+    mk('span', 'aiDraftPendingText', '正在流式生成…'),
+  )
+  const details = mk('details', 'aiDraftDetails aiStreamDetails')
+  details.open = true
+  details.append(mk('summary', 'aiDraftDetailsSummary', '生成过程（实时流式）'))
+  const pre = mk('pre', 'aiStreamText', '')
+  details.append(pre)
+  bubble.append(head, details)
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  AI_STREAM.node = card
+  AI_STREAM.pre = pre
+  AI_STREAM.text = ''
+  AI_STREAM.offset = 0
+  AI_STREAM.done = false
+  card.scrollIntoView({ block: 'nearest' })
+}
+
+function appendAiStream(delta) {
+  if (!AI_STREAM.pre || !delta) return
+  AI_STREAM.text += delta
+  AI_STREAM.pre.textContent = AI_STREAM.text
+  AI_STREAM.node?.scrollIntoView({ block: 'nearest' })
+}
+
+function endAiStreaming() {
+  if (AI_STREAM.node) AI_STREAM.node.remove()
+  AI_STREAM.node = null
+  AI_STREAM.pre = null
+  AI_STREAM.text = ''
+  AI_STREAM.turnId = ''
+  AI_STREAM.offset = 0
+  AI_STREAM.done = false
+}
+
+async function pumpAiStream() {
+  if (!AI_STREAM.turnId || AI_STREAM.done) return
+  let res
+  try {
+    res = await ppx.call('rpa.aiDraftPoll', {
+      turn_id: AI_STREAM.turnId, offset: AI_STREAM.offset,
+    })
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+    endAiStreaming()
+    return
+  }
+  if (!res || !res.ok) {
+    aiSetNote(`${res?.code || 'STREAM_ERROR'}: ${res?.error || '流式读取失败'}`, 'error')
+    endAiStreaming()
+    return
+  }
+  AI_STREAM.offset += res.delta.length
+  appendAiStream(res.delta)
+  if (!res.done) {
+    setTimeout(pumpAiStream, 250)
+    return
+  }
+  AI_STREAM.done = true
+  const draftId = res.draft_id
+  endAiStreaming()
+  if (res.error) {
+    aiSetNote(`${res.error.code}: ${res.error.error}`, 'error')
+    return
+  }
+  AI_DRAFT.id = draftId
+  AI_DRAFT.review = res.review
+  renderAiReview(res.review)
+  aiSetNote(
+    `草稿已更新 · ${res.review.provider}/${res.review.model}`,
+    res.review.status === 'ready' ? 'ok' : 'warn',
+  )
+}
+
 function aiQuestionRow(text) {
   const row = mk('div', 'aiDraftQuestion')
   row.append(aiRow(text, 'aiDraftUnresolved'))
@@ -3389,6 +3475,13 @@ function aiQuestionRow(text) {
   })
   row.append(reply)
   return row
+}
+
+function aiActionButton(text, cls, onClick) {
+  const btn = mk('button', `aiActionBtn ${cls || ''}`.trim(), text)
+  btn.type = 'button'
+  btn.addEventListener('click', onClick)
+  return btn
 }
 
 function aiSummaryParts(review, captureItems, otherItems) {
@@ -3450,8 +3543,15 @@ function renderAiReview(review) {
       blocks.push(aiBlock('需要你确认', otherItems.map((item) => aiQuestionRow(item))))
     }
     if (captureItems.length) {
-      blocks.push(aiBlock('待捕获元素',
-        captureItems.map((item) => aiRow(String(item).slice('capture:'.length), 'aiDraftUnresolved'))))
+      // 选项卡在对话里：捕获后点这条消息上的「已捕获，重校验」，没有固定按钮。
+      blocks.push(aiBlock('待捕获元素（先在编辑器捕获，再点对应项重校验）',
+        captureItems.map((item) => {
+          const name = String(item).slice('capture:'.length)
+          const row = mk('div', 'aiDraftQuestion')
+          row.append(aiRow(name, 'aiDraftUnresolved'))
+          row.append(aiActionButton('已捕获，重校验', 'aiActRevalidate', () => revalidateAiDraft()))
+          return row
+        })))
     }
     const changes = (review.changes || []).map((change) => {
       const label = change.command || change.kind || change.node_id
@@ -3476,14 +3576,19 @@ function renderAiReview(review) {
       aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
     )
     blocks.push(details)
+    if (review.status === 'ready') {
+      // 保存入口也是对话内选项卡，不再固定在界面底部。
+      const actions = mk('div', 'aiDraftActionsInline')
+      actions.append(
+        aiActionButton('应用到流程', 'primary aiActApply', () => applyAiDraft()),
+        aiActionButton('继续修改', 'aiActEdit', () => el.aiDraftMessage?.focus()),
+      )
+      blocks.push(actions)
+    }
     bubble.replaceChildren(...blocks)
   }
-  if (el.aiDraftApply) {
-    el.aiDraftApply.disabled = !review || review.status !== 'ready' || !AI_DRAFT.id
-  }
-  // 发送按钮始终可用（首轮是目标，后续是补充）；重校验只在有草稿时可用。
+  // 发送按钮始终可用（首轮是目标，后续是补充）。
   if (el.aiDraftSend) el.aiDraftSend.disabled = false
-  if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = !AI_DRAFT.id
   card.scrollIntoView({ block: 'nearest' })
 }
 
@@ -3534,30 +3639,30 @@ async function sendAiChat() {
   }
   appendUserMessage(text)
   el.aiDraftMessage.value = ''
-  beginAiPending(isFirst ? '正在生成草稿（模型调用中）…' : '正在根据补充重新生成…')
-  aiSetNote(isFirst ? '正在生成草稿…' : '正在根据补充重新生成…')
+  aiSetNote(isFirst ? '正在流式生成草稿…' : '正在根据补充重新生成…')
   if (el.aiDraftSend) el.aiDraftSend.disabled = true
   try {
     const provider = el.aiDraftProvider?.value || 'deepseek'
-    const res = await ppx.call(isFirst ? 'rpa.aiDraftPreview' : 'rpa.aiDraftMessage', isFirst
-      ? { path: currentPath, goal: text, provider, config_path: '' }
-      : { draft_id: AI_DRAFT.id, path: AI_DRAFT.path, message: text, provider, config_path: '' })
-    if (!res || !res.ok) {
-      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '生成失败'}`, 'error')
+    const started = await ppx.call('rpa.aiDraftStart', {
+      path: currentPath,
+      message: text,
+      provider,
+      config_path: '',
+      draft_id: AI_DRAFT.id || '',
+    })
+    if (!started || !started.ok) {
+      aiSetNote(`${started?.code || 'AI_ERROR'}: ${started?.error || '生成失败'}`, 'error')
       return
     }
-    AI_DRAFT.id = res.draft_id
-    AI_DRAFT.review = res.review
-    renderAiReview(res.review)
-    const label = `${res.review.provider}/${res.review.model}`
-    aiSetNote(
-      `${isFirst ? '草稿已生成' : '草稿已更新'} · ${label} · ${res.ms ?? 0} ms`,
-      res.review.status === 'ready' ? 'ok' : 'warn',
-    )
+    AI_DRAFT.id = started.draft_id
+    beginAiStreaming()
+    AI_STREAM.turnId = started.turn_id
+    AI_STREAM.offset = 0
+    AI_STREAM.done = false
+    await pumpAiStream()
   } catch (error) {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
   } finally {
-    endAiPending()
     if (el.aiDraftSend) el.aiDraftSend.disabled = false
   }
 }
@@ -3566,7 +3671,6 @@ async function revalidateAiDraft() {
   if (!AI_DRAFT.id) return
   beginAiPending('正在本地重校验（不调用模型）…')
   aiSetNote('正在本地重校验（不调用模型）…')
-  if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = true
   try {
     const res = await ppx.call('rpa.aiDraftRevalidate', {
       draft_id: AI_DRAFT.id,
@@ -3589,14 +3693,12 @@ async function revalidateAiDraft() {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
   } finally {
     endAiPending()
-    if (el.aiDraftRevalidate) el.aiDraftRevalidate.disabled = !AI_DRAFT.id
   }
 }
 
 async function applyAiDraft() {
   if (!AI_DRAFT.id || !AI_DRAFT.review || AI_DRAFT.review.status !== 'ready') return
   if (!window.confirm('把审阅通过的草稿应用到当前流程？原流程会被替换。')) return
-  if (el.aiDraftApply) el.aiDraftApply.disabled = true
   try {
     const res = await ppx.call('rpa.aiDraftApply', {
       draft_id: AI_DRAFT.id,
@@ -3604,7 +3706,6 @@ async function applyAiDraft() {
     })
     if (!res || !res.ok) {
       aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '应用失败'}`, 'error')
-      if (el.aiDraftApply) el.aiDraftApply.disabled = false
       return
     }
     await openFlow(currentPath)
@@ -3614,7 +3715,6 @@ async function applyAiDraft() {
     resetAiChat()
   } catch (error) {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
-    if (el.aiDraftApply) el.aiDraftApply.disabled = false
   }
 }
 
@@ -5899,8 +5999,6 @@ el.aiDraftClose?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftCancel?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftNew?.addEventListener('click', resetAiChat)
 el.aiDraftSend?.addEventListener('click', sendAiChat)
-el.aiDraftApply?.addEventListener('click', applyAiDraft)
-el.aiDraftRevalidate?.addEventListener('click', revalidateAiDraft)
 el.aiDraftMessage?.addEventListener('keydown', (event) => {
   // 与真实 AI 对话一致：Enter 发送，Shift+Enter 换行。
   if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {

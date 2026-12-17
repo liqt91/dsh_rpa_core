@@ -142,40 +142,32 @@
       </details>
       <div id="compileOut" class="compileOut"></div>
     </section>
-    <!-- 设计期 AI 草稿审阅（S3）：模型输出只停在审阅面，人工确认后才原子替换流程。
-         纯对话形态（对齐 DeepSeek chat demo）：一个输入框发所有内容，助手自然语言回复，
-         草稿详情折叠；未决项可逐条回复，元素捕获后本地重校验，ready 才能应用。 -->
-    <div id="aiDraftPanel" class="modal" hidden>
-      <div class="modalBox aiDraftBox" role="dialog" aria-modal="true" aria-labelledby="aiDraftTitle">
-        <div class="modalHead">
+    <!-- 设计期 AI 流程助手（S3）：右侧聊天侧边栏，真正 SSE 流式。
+         补元素/应用/继续修改都是助手消息里的选项卡，不是固定按钮；保存仍走后端原子替换。 -->
+    <div id="aiDraftPanel" class="aiSidebar" hidden>
+      <div class="aiSidebarBox" role="dialog" aria-modal="false" aria-labelledby="aiDraftTitle">
+        <div class="aiSidebarHead">
           <span id="aiDraftTitle" class="modalTitle">AI 流程助手</span>
           <select id="aiDraftProvider" class="modalInput aiDraftProvider" title="模型提供方（密钥只从本地配置/环境变量读取）">
             <option value="deepseek">DeepSeek</option>
             <option value="kimi">Kimi</option>
           </select>
+          <button type="button" id="aiDraftNew" class="aiSidebarIconBtn" title="新对话">新对话</button>
           <button type="button" id="aiDraftClose" class="modalClose" aria-label="关闭">×</button>
         </div>
-        <div class="modalBody aiChatBody">
-          <div id="aiChatLog" class="aiChatLog" aria-live="polite">
-            <div id="aiDraftReview" class="aiChatMsg assistant">
-              <div class="aiChatBubble aiAssistantBubble">
-                <div class="aiDraftEmpty">我是流程助手。先用一句话描述要做的流程，比如「打开头条，按最新排序抓 30 条标题存成 JSON」。我会起草流程；有信息缺口时逐条问你，元素缺失时告诉你去捕获什么。</div>
-              </div>
-            </div>
-          </div>
-          <div class="aiDraftChatRow">
-            <textarea id="aiDraftMessage" class="modalInput aiDraftMessage" rows="2" placeholder="描述目标，或回答上面的问题…（Enter 发送，Shift+Enter 换行）"></textarea>
-            <div class="aiDraftChatButtons">
-              <button type="button" id="aiDraftSend" class="primary">发送</button>
-              <button type="button" id="aiDraftRevalidate" disabled>补完元素后重校验</button>
-              <span id="aiDraftNote" class="modalNote"></span>
+        <div id="aiChatLog" class="aiChatLog" aria-live="polite">
+          <div id="aiDraftReview" class="aiChatMsg assistant">
+            <div class="aiChatBubble aiAssistantBubble">
+              <div class="aiDraftEmpty">我是流程助手。先用一句话描述要做的流程，比如「打开头条，按最新排序抓 30 条标题存成 JSON」。我会流式起草；需要补信息或捕获元素时，会在对话里给你选项卡。</div>
             </div>
           </div>
         </div>
-        <div class="modalBar">
-          <button type="button" id="aiDraftNew">新对话</button>
-          <button type="button" id="aiDraftApply" disabled>应用到流程</button>
-          <button type="button" id="aiDraftCancel">取消</button>
+        <div class="aiSidebarComposer">
+          <textarea id="aiDraftMessage" class="modalInput aiDraftMessage" rows="2" placeholder="描述目标，或回答上面的问题…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <div class="aiDraftChatButtons">
+            <button type="button" id="aiDraftSend" class="primary">发送</button>
+            <span id="aiDraftNote" class="modalNote"></span>
+          </div>
         </div>
       </div>
     </div>

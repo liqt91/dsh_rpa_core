@@ -4,7 +4,7 @@ import json
 import os
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 from urllib.parse import urlparse
 
@@ -40,6 +40,8 @@ class ProviderConfig(BaseModel):
 
 
 Transport = Callable[[str, dict[str, Any], dict[str, str], float], str]
+# 流式传输：返回可逐行迭代的 SSE 原始行（含 "data: ..."），便于测试注入。
+StreamTransport = Callable[[str, dict[str, Any], dict[str, str], float], Iterable[str]]
 
 
 def _post_json(
@@ -131,22 +133,65 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
     ]
 
 
+def _stream_post_json(
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    timeout_seconds: float,
+) -> Iterable[str]:
+    """SSE 流式 POST：逐行返回原始事件行，由调用方解析 delta。"""
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+        for raw in response:
+            yield raw.decode("utf-8", errors="replace")
+
+
 class OpenAICompatibleProvider:
-    def __init__(self, config: ProviderConfig, transport: Transport | None = None):
+    def __init__(
+        self,
+        config: ProviderConfig,
+        transport: Transport | None = None,
+        stream_transport: StreamTransport | None = None,
+    ):
         self.config = config
         self.transport = transport or _post_json
+        self.stream_transport = stream_transport or _stream_post_json
 
-    def generate(self, request: GenerationRequest) -> str:
-        payload = {
+    def _payload(self, request: GenerationRequest, *, stream: bool = False) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": build_prompt_messages(request),
             "temperature": 0,
             "response_format": {"type": "json_object"},
         }
-        headers = {
+        if stream:
+            payload["stream"] = True
+        return payload
+
+    def _headers(self) -> dict[str, str]:
+        return {
             "Authorization": f"Bearer {self.config.api_key.get_secret_value()}",
             "Content-Type": "application/json",
         }
+
+    @staticmethod
+    def _raise_transport(exc: Exception) -> None:
+        if isinstance(exc, urllib.error.HTTPError):
+            raise ProviderError("http_error", "模型服务返回 HTTP 错误", status=exc.code) from exc
+        if isinstance(exc, TimeoutError):
+            raise ProviderError("timeout", "模型服务调用超时") from exc
+        if isinstance(exc, (urllib.error.URLError, OSError)):
+            raise ProviderError("network_error", "模型服务网络调用失败") from exc
+        raise exc
+
+    def generate(self, request: GenerationRequest) -> str:
+        payload = self._payload(request)
+        headers = self._headers()
         try:
             body = self.transport(
                 self.config.base_url + "/chat/completions",
@@ -154,12 +199,9 @@ class OpenAICompatibleProvider:
                 headers,
                 self.config.timeout_seconds,
             )
-        except urllib.error.HTTPError as exc:
-            raise ProviderError("http_error", "模型服务返回 HTTP 错误", status=exc.code) from exc
-        except TimeoutError as exc:
-            raise ProviderError("timeout", "模型服务调用超时") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise ProviderError("network_error", "模型服务网络调用失败") from exc
+        except (urllib.error.HTTPError, TimeoutError, urllib.error.URLError, OSError) as exc:
+            self._raise_transport(exc)
+            raise  # pragma: no cover - _raise_transport 必抛
         try:
             content = json.loads(body)["choices"][0]["message"]["content"]
         except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
@@ -167,6 +209,43 @@ class OpenAICompatibleProvider:
         if not isinstance(content, str):
             raise ProviderError("invalid_response", "模型文本内容必须是字符串")
         return content
+
+    def stream(self, request: GenerationRequest, on_delta: Callable[[str], None]) -> str:
+        """SSE 流式生成：每个 content delta 即时回调，返回完整文本。
+
+        真实流式（DeepSeek/Kimi 的 OpenAI 兼容 ``stream=true``）；不做「拿到全文再假装逐字」。
+        """
+        chunks: list[str] = []
+        try:
+            lines = self.stream_transport(
+                self.config.base_url + "/chat/completions",
+                self._payload(request, stream=True),
+                self._headers(),
+                self.config.timeout_seconds,
+            )
+            for raw in lines:
+                line = str(raw).strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = event.get("choices") or []
+                delta = (choices[0].get("delta") or {}) if choices else {}
+                content = delta.get("content")
+                if isinstance(content, str) and content:
+                    chunks.append(content)
+                    on_delta(content)
+        except (urllib.error.HTTPError, TimeoutError, urllib.error.URLError, OSError) as exc:
+            self._raise_transport(exc)
+        text = "".join(chunks)
+        if not text:
+            raise ProviderError("invalid_response", "模型服务流式响应没有文本内容")
+        return text
 
 
 _PROVIDER_PRESETS = {

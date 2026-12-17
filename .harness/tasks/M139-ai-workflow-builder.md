@@ -314,6 +314,25 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - 明确未做：chat-demo 的逐 token 流式、停止生成、多会话管理/分支、语音、附件、Mermaid/KaTeX；
   本切片只是对齐对话形态与既有草稿/应用闭环。
 
+## S3 真流式 + 右侧聊天侧边栏切片（2026-12-17）
+
+- 维护者要求：真正流式回复、聊天窗口形态、动作以对话内选项卡出现、做成右侧侧边栏。
+- Provider：`OpenAICompatibleProvider.stream(request, on_delta)` 真 SSE（`stream=true`、逐行读
+  `data:`、遇 `[DONE]` 结束、累积 `delta.content` 并即时回调）；`_stream_post_json` 逐行读取，
+  错误码沿用 `http_error/timeout/network_error/invalid_response`。**真实 DeepSeek 探针：819 字符
+  文本返回 319 个 delta**（真流式，不是拿到全文再逐字）。
+- 后端：`rpa.aiDraftStart` 启动后台线程（`_DeltaProvider` 把 stream 适配成 build_review 的 generate），
+  `rpa.aiDraftPoll(turn_id, offset)` 增量返回 delta、done 时附审阅；`_AI_STREAMS` 缓冲、异常回执不挂死；
+  后续消息沿用 draft_id 与原 goal + 全部 notes。原有 preview/message/revalidate/apply 保留供非流式调用。
+- 前端：`#aiDraftPanel` 改右侧 `.aiSidebar`（头部模型选择+新对话+关闭，消息流+底部输入区）；
+  流式过程卡（details 内实时 pre），完成后替换为自然语言回复；**动作全部改对话内选项卡**：
+  ready→「应用到流程/继续修改」，capture→「已捕获，重校验」，问题→「回复这条」；
+  移除固定应用/重校验按钮。
+- 测试：Provider 新增 2 条（delta/无文本）；后端新增 3 条（增量 poll、后续 notes、守卫）；
+  `check_ai_draft_ui.mjs` 重写为 **8 条全过**（流式增量上屏、选项卡重校验/应用、补充沿用 draft、
+  回复预填、错误回执）。三刀负向：delta 不上屏→3 红、未决给应用卡→1 红、Provider 吞 delta→1 红，
+  均 md5 还原。vite dist 已重建。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

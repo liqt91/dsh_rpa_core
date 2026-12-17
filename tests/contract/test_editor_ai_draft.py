@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -232,6 +233,82 @@ def test_missing_provider_config_returns_structured_error(editor, monkeypatch) -
     )
     assert result["ok"] is False and result["code"] == "missing_credentials"
     assert "api_key" in result["error"] and "sk-" not in result["error"]
+
+
+class _StreamFake:
+    """带 stream() 的假 Provider：按脚本发 delta，返回完整 JSON 文本。"""
+
+    def __init__(self, document: dict, chunks: list[str]):
+        self.document = document
+        self.chunks = chunks
+        self.calls = []
+
+    def stream(self, request, on_delta):
+        self.calls.append(request)
+        text = json.dumps(self.document, ensure_ascii=False)
+        for chunk in self.chunks:
+            on_delta(chunk)
+        return text
+
+
+def _wait_stream(editor, turn_id: str) -> tuple[dict, str]:
+    collected = ""
+    deadline = time.time() + 8
+    result = None
+    while time.time() < deadline:
+        result = editor.ai_draft_poll(turn_id, len(collected))
+        assert result["ok"] is True, result
+        collected += result["delta"]
+        if result["done"]:
+            return result, collected
+        time.sleep(0.01)
+    raise AssertionError("流式生成超时未完成")
+
+
+def test_streaming_start_poll_emits_deltas_then_review(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    full = json.dumps(document, ensure_ascii=False)
+    editor._AI_TEST_PROVIDER = _StreamFake(document, [full[:40], full[40:]])
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    assert started["ok"] is True, started
+    result, collected = _wait_stream(editor, started["turn_id"])
+    assert result["review"]["status"] == "ready"
+    assert result["draft_id"] == started["draft_id"]
+    assert collected == full
+    # 增量接口：再取一次不会重复返回旧文本。
+    again = editor.ai_draft_poll(started["turn_id"], len(collected))
+    assert again["delta"] == "" and again["done"] is True
+    assert editor._AI_DRAFTS[started["draft_id"]]["messages"] == []
+
+
+def test_streaming_followup_reuses_goal_and_accumulates_notes(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    full = json.dumps(document, ensure_ascii=False)
+    provider = _StreamFake(document, [full])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    _wait_stream(editor, started["turn_id"])
+    follow = editor.ai_draft_start(
+        rel, "保存到 out.json", provider="fake", draft_id=started["draft_id"],
+    )
+    assert follow["draft_id"] == started["draft_id"]
+    result, _ = _wait_stream(editor, follow["turn_id"])
+    assert result["review"]["status"] == "ready"
+    assert provider.calls[-1].goal == GOAL
+    assert provider.calls[-1].notes == ["保存到 out.json"]
+    assert editor._AI_DRAFTS[started["draft_id"]]["messages"] == ["保存到 out.json"]
+
+
+def test_streaming_rejects_empty_message_and_unknown_stream(editor) -> None:
+    rel = _make_flow(editor)
+    empty = editor.ai_draft_start(rel, "   ", provider="fake")
+    assert empty["ok"] is False and empty["code"] == "EMPTY_MESSAGE"
+    missing = editor.ai_draft_poll("no-such-turn", 0)
+    assert missing["ok"] is False and missing["code"] == "STREAM_NOT_FOUND"
 
 
 def test_message_turn_accumulates_notes_and_regenerates_same_draft(editor) -> None:

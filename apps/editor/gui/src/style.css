@@ -1026,6 +1026,34 @@ button.modalLine.refLink:hover { border-color: var(--info); }
   background: var(--sunken); border: 1px solid var(--border);
 }
 
+/* 右侧聊天侧边栏（对齐 chat demo 的形态）：头部、消息流、底部输入区。 */
+.aiSidebar { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); z-index: 90; }
+.aiSidebar[hidden] { display: none; }
+.aiSidebarBox {
+  display: flex; flex-direction: column; height: 100%;
+  background: var(--surface); border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, .08);
+}
+.aiSidebarHead { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.aiSidebarHead .modalTitle { font-weight: 600; }
+.aiSidebarIconBtn { padding: 4px 8px; font-size: 12px; }
+.aiSidebar .aiChatLog { flex: 1 1 auto; max-height: none; overflow-y: auto; padding: 12px; }
+.aiSidebarComposer { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+
+/* 对话内选项卡：应用/重校验/继续修改都长在助手消息里。 */
+.aiDraftActionsInline { display: flex; gap: 8px; flex-wrap: wrap; }
+.aiActionBtn {
+  padding: 4px 10px; font-size: 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+}
+.aiActionBtn.primary { background: var(--info); color: #fff; border-color: transparent; }
+.aiStreamDetails { overflow: auto; }
+.aiStreamText {
+  margin: 8px 0 0; max-height: 260px; overflow: auto;
+  white-space: pre-wrap; word-break: break-all;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted);
+}
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {
