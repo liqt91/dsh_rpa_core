@@ -994,6 +994,29 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .aiDraftChatButtons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .aiDraftChatTip { color: var(--muted); font-size: 12px; }
 
+/* Agent 化对话：卡片头、等待态、可回复的问题、行内代码。 */
+.aiChatMsg.user .aiChatBubble { background: var(--info); color: #fff; border-color: transparent; }
+.aiDraftCardHead { display: flex; align-items: center; gap: 8px; }
+.aiDraftAgent { font-size: 13px; font-weight: 600; color: var(--text); }
+.aiDraftModel { margin-left: auto; font-size: 12px; color: var(--muted); }
+.aiDraftReview.history { opacity: .82; }
+.aiDraftPending {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border: 1px dashed var(--border); border-radius: 10px;
+  color: var(--muted); font-size: 13px;
+}
+.aiDraftPendingDots { letter-spacing: 2px; animation: aiPendingBlink 1s infinite; }
+.aiDraftPendingElapsed { font-size: 12px; font-variant-numeric: tabular-nums; }
+@keyframes aiPendingBlink { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+.aiDraftQuestion { display: flex; align-items: flex-start; gap: 8px; }
+.aiDraftQuestion .aiDraftRow { flex: 1 1 auto; }
+.aiDraftReplyBtn { flex: 0 0 auto; padding: 2px 8px; font-size: 12px; }
+.aiInlineCode {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px; padding: 0 4px; border-radius: 4px;
+  background: var(--sunken); border: 1px solid var(--border);
+}
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {

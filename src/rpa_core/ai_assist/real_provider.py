@@ -122,6 +122,8 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
         "conversation_notes 是用户逐轮补充的真实信息：必须优先采用，"
         "与最初 goal 冲突时以后补充为准；notes 里已明确的信息不得再写入 unresolved，"
         "仍不确定的事项才保留为未决项，并尽量写成具体可回答的问题。"
+        "未决项按重要性排序并合并同类，最多保留 6 条最关键的问题，"
+        "每条是一句用户可以直接回答的话，不要把同一段背景反复堆给用户。"
     )
     return [
         {"role": "system", "content": system},

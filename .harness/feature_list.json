@@ -951,6 +951,11 @@
       "id": "m139-s3-conversational-draft",
       "title": "M139 S3 对话式编排：aiDraftMessage 累积补充重生成、aiDraftRevalidate 本地清捕获项，消息流+未决分组，4+1 测试与 7 条 UI 判据",
       "passes": true
+    },
+    {
+      "id": "m139-s3-agent-chat-ux",
+      "title": "M139 S3 对话 Agent 化：等待状态卡+耗时、助手卡片头、逐条回复预填、回车发送；提示词未决项收敛，9 条 UI 判据、两刀负向还原",
+      "passes": true
     }
   ]
 }

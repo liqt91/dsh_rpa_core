@@ -105,6 +105,10 @@ class El {
     this.append(...nodes)
   }
   setAttribute(key, value) { this.attributes[key] = value }
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this)
+    this.parent = null
+  }
   addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn) }
   async click() {
     for (const fn of this.handlers.click || []) await fn({ type: 'click', preventDefault() {} })
@@ -153,6 +157,12 @@ let previewResponse = null
 let applyResponse = null
 let messageResponse = null
 let revalidateResponse = null
+let previewDeferred = null
+function deferred() {
+  let resolve
+  const promise = new Promise((res) => { resolve = res })
+  return { promise, resolve }
+}
 const sandbox = {
   document: doc,
   ppx: {
@@ -161,7 +171,10 @@ const sandbox = {
       if (name === 'rpa.bootstrap') {
         return { commands: [], flows: [], catalogDigest: '', python: '', catalogMs: 0 }
       }
-      if (name === 'rpa.aiDraftPreview') return previewResponse
+      if (name === 'rpa.aiDraftPreview') {
+        if (previewDeferred) return previewDeferred.promise
+        return previewResponse
+      }
       if (name === 'rpa.aiDraftApply') return applyResponse
       if (name === 'rpa.aiDraftMessage') return messageResponse
       if (name === 'rpa.aiDraftRevalidate') return revalidateResponse
@@ -290,6 +303,50 @@ await checkAsync('补完元素后本地重校验，只清捕获项并解锁应�
   assert(call && call.args.draft_id === 'd4', '重校验 RPC 参数不对')
   assert(nodeById('aiDraftApply').disabled === false, '重校验后 ready 仍不可应用')
   assert(allText(nodeById('aiDraftNote')).includes('已清除'), '重校验没有清除提示')
+})
+
+await checkAsync('生成中有等待状态卡，完成后移除并显示助手卡片头', async () => {
+  previewDeferred = deferred()
+  nodeById('aiDraftGoal').value = '抓取最新帖子的作者和正文'
+  const clickPromise = nodeById('aiDraftGenerate').click()
+  await settle()
+  const pendingText = allText(nodeById('aiChatLog'))
+  assert(pendingText.includes('正在生成草稿'), '没有显示生成中状态')
+  assert(pendingText.includes('0.0s'), '没有耗时指示')
+  previewDeferred.resolve({ ok: true, draft_id: 'd5', review: readyReview, ms: 5 })
+  previewDeferred = null
+  await clickPromise
+  await settle()
+  assert(!allText(nodeById('aiChatLog')).includes('正在生成草稿（模型调用中）'), '完成后等待卡没有移除')
+  assert(allText(nodeById('aiDraftReview')).includes('AI 助手'), '没有助手卡片头')
+  assert(allText(nodeById('aiDraftReview')).includes('fake/fake-draft'), '卡片头没有模型标识')
+})
+
+await checkAsync('待确认信息可点「回复这条」预填，回车直接发送', async () => {
+  previewResponse = {
+    ok: true, draft_id: 'd6',
+    review: { ...blockedReview, unresolved: ['capture:帖子列表', '保存路径未明确'] }, ms: 1,
+  }
+  messageResponse = { ok: true, draft_id: 'd6', review: readyReview, messages: ['关于「保存路径未明确」：out.json'], ms: 2 }
+  await nodeById('aiDraftGenerate').click()
+  await settle()
+  const replyButtons = []
+  const walk = (node) => {
+    if (hasClass(node, 'aiDraftReplyBtn')) replyButtons.push(node)
+    ;(node.children || []).forEach(walk)
+  }
+  walk(nodeById('aiDraftReview'))
+  assert(replyButtons.length === 1, `待确认信息的回复按钮数量不对：${replyButtons.length}`)
+  await replyButtons[0].click()
+  assert(nodeById('aiDraftMessage').value.includes('保存路径未明确'), '回复这条没有预填问题')
+  const before = calls.filter((c) => c.name === 'rpa.aiDraftMessage').length
+  await nodeById('aiDraftMessage').handlers.keydown[0]({ key: 'Enter', shiftKey: false, preventDefault() {} })
+  await settle()
+  assert(calls.filter((c) => c.name === 'rpa.aiDraftMessage').length === before + 1, '回车没有发送补充')
+  const shiftBefore = calls.filter((c) => c.name === 'rpa.aiDraftMessage').length
+  await nodeById('aiDraftMessage').handlers.keydown[0]({ key: 'Enter', shiftKey: true, preventDefault() {} })
+  await settle()
+  assert(calls.filter((c) => c.name === 'rpa.aiDraftMessage').length === shiftBefore, 'Shift+Enter 也发送了')
 })
 
 await checkAsync('模型错误回执显示错误码且不误应用', async () => {

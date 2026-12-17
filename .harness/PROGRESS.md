@@ -665,3 +665,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-17 | m139-s3-kimi-gate-recheck | done | 收尾复核：ai check-provider kimi 实测 missing_credentials 且不泄密，Kimi 真调仍待配 key；check_all.py 重跑 exit=0、末尾 FULL GATE PASSED，但外层工具仍报安全策略拦截，按口径只按输出记账、不再重试。
 2026-12-17 | m139-s3-reloaded-verify | done | 扩展重载到 0.18.0 后 live_observe_probe 双过：MutationObserver 取证横幅含流程/节点/元素/会话、只在目标 tab 且结束清除；后台 A 截图中心红页、B 保持前台。live_build_probe 回归 5 证据。DeepSeek check-provider ok，现场探索再跑通 needs_capture/2 轮修复/3 候选，证据脱敏。
 2026-12-17 | m139-s3-conversational-draft | done | S3 对话式编排：GenerationRequest.notes 进 prompt（已答信息不再进 unresolved）；新增 aiDraftMessage（原 goal+全部补充重生成、同 draft 就地更新）与 aiDraftRevalidate（不调模型、只清已捕获元素的 capture 项）；前端改消息流+未决分组，发送补充/重校验按钮；后端 4+Provider 1 条、UI 判据 5→7 条，三刀负向 md5 还原，vite 重建。
+2026-12-17 | m139-s3-agent-chat-ux | done | S3 对话 Agent 化：助手卡片头、等待状态卡（阶段+耗时+动态圆点）、逐条「回复这条」预填、Enter 发送/Shift+Enter 换行、行内代码只切节点不拼 HTML；提示词未决项收敛为最多 6 条可答问题；UI 判据 7→9 条，两刀负向（等待卡不移除/回复不预填）md5 还原，vite 重建。

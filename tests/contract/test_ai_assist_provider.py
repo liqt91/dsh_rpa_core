@@ -78,6 +78,9 @@ def test_prompt_contains_conversation_notes_and_answered_items_rule() -> None:
     system = messages[0]["content"]
     assert "conversation_notes" in system
     assert "不得再写入 unresolved" in system
+    # 对话体验：未决项要收敛成少量可逐条回答的问题，而不是一堵背景描述。
+    assert "最多保留 6 条" in system
+    assert "可以直接回答" in system
 
 
 def test_prompt_contains_ast_shape_and_reference_rules() -> None:
