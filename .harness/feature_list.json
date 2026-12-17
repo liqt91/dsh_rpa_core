@@ -936,6 +936,11 @@
       "id": "m139-s3-live-observe-shot-fix",
       "title": "M139 S3 真机观察：复现后台视口截图抓前台页，CDP captureBeyondViewport+clip 修复、升 0.18.0、两刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-s3-kimi-gate-recheck",
+      "title": "M139 S3 收尾复核：check_all 重跑末尾 FULL GATE PASSED（外层仍报安全拦截），Kimi 缺 key 报 missing_credentials",
+      "passes": true
     }
   ]
 }
