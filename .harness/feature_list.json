@@ -979,7 +979,7 @@
     },
     {
       "id": "m139-s3-choice-cards-page-probe",
-      "title": "M139 S3 选择题卡片+提问前探页：questions 契约、选项点选/自定义统一提交、真实只读探页进 prompt；10 条 UI 判据、四刀负向还原",
+      "title": "M139 S3 选择题卡片+提问前探页：questions 契约、统一提交、真实只读探页；修按钮默认/悬停配色，11 条 UI 判据、六刀负向还原",
       "passes": true
     }
   ]

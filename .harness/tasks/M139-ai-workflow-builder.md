@@ -371,6 +371,11 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
   四刀负向：探页不关标签→2 红、选择题不读选中项→1 红、后续重复探页→1 红、提示词丢选项约束→1 红，
   均 md5 还原。vite dist 已重建。
 - 边界：探页只读、只是事实输入，不代替元素捕获与实机业务验收。
+- **按钮配色回归修复**：全局 `button.primary:not(:disabled)` 与 `button:hover:not(:disabled)`
+  优先级更高，分别造成主按钮蓝底绿字、选中项悬停浅底白字。补 `button.aiActionBtn.primary` /
+  `button.aiChoiceOption.selected` 的默认+悬停高优先级规则，统一蓝底白字。
+  `check_ai_draft_ui.mjs` 新增最小 CSS 级联求值（不是只查文本包含），UI 判据 10→11 条；
+  主按钮降级、选中项降级两刀分别精确报 `var(--success)` / `var(--hover)` 并 md5 还原。
 
 ## 欠账边界（不冒充通过）
 

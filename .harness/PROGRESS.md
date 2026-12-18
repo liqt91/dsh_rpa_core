@@ -671,3 +671,4 @@ un-control-advanced 翻 true——M21 于 2026-09-19 完成后已连续多轮 FU
 2026-12-18 | m139-s3-batch-interactions | done | S3 批量交互：待确认信息改表单一次提交全部回答（不再逐条回复）；DraftReview.capture_items 现算已捕获状态，统一重校验一次清已捕获项；侧边栏加宽 min(560px,96vw)；修正 click 事件误当覆盖文本；UI 判据 8 条全过，三刀负向（状态恒真/只发第一条/无重校验按钮）md5 还原，vite 重建。
 2026-12-18 | m139-s3-draft-annotations | done | S3 草稿批注：buildAnnotations 把未决项按元素名/节点 id/命令 id 归位（整体问题在目标块、元素问题在元素行、节点问题在节点行），批注下就地回答、底部统一提交；有批注默认展开；UI 判据 8→9 条全过，两刀负向（不归位/不展开）md5 还原，vite 重建。
 2026-12-18 | m139-s3-choice-cards-page-probe | done | S3 选择题卡片+提问前探页：ClarifyQuestion 契约（有未答 questions 即 needs_clarification）、提示词选项化；UI 卡片点选/自定义并统一提交；page_probe 真实只读探页进 prompt、首轮探后续复用；真机探针返回标题+3 元素并关标签；UI 判据 10 条、四刀负向 md5 还原，vite 重建。
+2026-12-18 | m139-s3-button-color-cascade | done | 修复 AI 侧边栏按钮配色：全局 button.primary 与 button:hover 高优先级覆盖导致主按钮蓝底绿字、选中项悬停浅底白字；补 button.aiActionBtn.primary / button.aiChoiceOption.selected 默认+悬停高优先级规则，统一蓝底白字；check_ai_draft_ui 增加真实 CSS 级联求值，11/11 通过，两刀负向精确红并 md5 还原，vite 重建。

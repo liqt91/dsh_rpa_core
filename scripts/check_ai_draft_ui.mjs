@@ -36,9 +36,64 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg)
 }
 
+// 最小 CSS 级联求值：这类 bug 不是「有没有写颜色」，而是全局按钮规则
+// 用更高优先级把它盖掉。只支持本项目按钮用到的类/元素/hover/not(:disabled)。
+function cssSpecificity(selector) {
+  const ids = (selector.match(/#[\w-]+/g) || []).length
+  const classes = (selector.match(/\.[\w-]+/g) || []).length
+  const pseudos = (selector.match(/:(?!:)[\w-]+(?:\([^)]*\))?/g) || []).length
+  const elements = (selector.match(/(^|[\s>+~])button(?=$|[\s>+~.:#[])/g) || []).length
+  return [ids, classes + pseudos, elements]
+}
+function cssGreater(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] > b[i]
+  }
+  return false
+}
+function cssMatches(selector, state) {
+  if (!state.hover && selector.includes(':hover')) return false
+  if (/:disabled/.test(selector) && !selector.includes(':not(:disabled)')) return false
+  const ids = (selector.match(/#[\w-]+/g) || []).map((name) => name.slice(1))
+  if (ids.some((name) => !(state.ids || []).includes(name))) return false
+  const elements = (selector.match(/(^|[\s>+~])([a-zA-Z][\w-]*)/g) || [])
+    .map((item) => item.trim().replace(/^[\s>+~]+/, ''))
+  if (elements.some((name) => name !== 'button')) return false
+  const required = (selector.match(/\.[\w-]+/g) || []).map((name) => name.slice(1))
+  return required.every((name) => state.classes.includes(name))
+}
+function cssCascade(state, properties) {
+  const winners = {}
+  let order = 0
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    order += 1
+    const selectors = match[1].trim()
+    if (selectors.startsWith('@')) continue
+    for (const selector of selectors.split(',').map((item) => item.trim())) {
+      if (!cssMatches(selector, state)) continue
+      const specificity = cssSpecificity(selector)
+      for (const part of match[2].split(';')) {
+        const colon = part.indexOf(':')
+        if (colon < 0) continue
+        const name = part.slice(0, colon).trim()
+        const value = part.slice(colon + 1).trim()
+        for (const prop of properties) {
+          if (name !== prop && !(prop === 'background' && name === 'background-color')) continue
+          const old = winners[prop]
+          if (!old || cssGreater(specificity, old.specificity)
+            || (String(specificity) === String(old.specificity) && order >= old.order)) {
+            winners[prop] = { value, specificity, order, selector }
+          }
+        }
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(winners).map(([key, item]) => [key, item.value]))
+}
+
 const mainSrc = fs.readFileSync(MAIN, 'utf8')
 const html = fs.readFileSync(HTML, 'utf8')
-const css = fs.readFileSync(CSS, 'utf8')
+const css = fs.readFileSync(CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
 // ---- 结构层 --------------------------------------------------------------
 check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选项卡', () => {
@@ -65,6 +120,23 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(/\.aiDraftAnswerInput/.test(css), '没有批量回答表单样式')
   assert(/\.aiDraftAnnotation/.test(css), '没有草稿批注样式')
   assert(/\.aiChoiceOption/.test(css), '没有选择题卡片样式')
+})
+
+check('按钮配色：主按钮与选中项在默认/悬停态都保持蓝底白字', () => {
+  for (const hover of [false, true]) {
+    const primary = cssCascade(
+      { classes: ['aiActionBtn', 'primary'], hover }, ['color', 'background'],
+    )
+    assert(primary.color === '#fff', `主按钮 hover=${hover} 的文字色被覆盖成 ${primary.color}`)
+    assert(primary.background === 'var(--info)',
+      `主按钮 hover=${hover} 的底色被覆盖成 ${primary.background}`)
+    const selected = cssCascade(
+      { classes: ['aiActionBtn', 'aiChoiceOption', 'selected'], hover }, ['color', 'background'],
+    )
+    assert(selected.color === '#fff', `选中项 hover=${hover} 的文字色被覆盖成 ${selected.color}`)
+    assert(selected.background === 'var(--info)',
+      `选中项 hover=${hover} 的底色被覆盖成 ${selected.background}`)
+  }
 })
 
 // ---- 行为层：带最小 DOM shim 真跑 main.js -------------------------------

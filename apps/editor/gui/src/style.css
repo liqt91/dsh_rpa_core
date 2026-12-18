@@ -1046,7 +1046,14 @@ button.modalLine.refLink:hover { border-color: var(--info); }
   padding: 4px 10px; font-size: 12px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
 }
-.aiActionBtn.primary { background: var(--info); color: #fff; border-color: transparent; }
+/* 实心主按钮与选中项必须压过后面的全局 `button.primary:not(:disabled)`
+   和 `button:hover:not(:disabled)`：否则会出现蓝底绿字、浅底白字。 */
+button.aiActionBtn.primary:not(:disabled),
+button.aiActionBtn.primary:hover:not(:disabled),
+button.aiChoiceOption.selected:not(:disabled),
+button.aiChoiceOption.selected:hover:not(:disabled) {
+  border-color: var(--info); background: var(--info); color: #fff;
+}
 .aiStreamDetails { overflow: auto; }
 .aiStreamText {
   margin: 8px 0 0; max-height: 260px; overflow: auto;
