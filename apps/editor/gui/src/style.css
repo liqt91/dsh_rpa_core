@@ -1070,6 +1070,18 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .aiCaptureBadge.ok { color: var(--success); border-color: var(--success); }
 .aiCaptureBadge.pending { color: var(--warn); border-color: var(--warn); }
 
+/* 草稿批注：挂在目标/元素/节点旁，输入框紧跟批注。 */
+.aiDraftAnnotation {
+  margin-top: 6px; padding: 6px 8px;
+  border-left: 3px solid var(--warn); border-radius: 4px; background: var(--sunken);
+}
+.aiDraftAnnotationText { font-size: 12px; line-height: 1.5; color: var(--warn); }
+.aiDraftAnnotation .aiDraftAnswerInput { margin-top: 6px; }
+.aiDraftElementRow, .aiDraftNodeRow { padding: 4px 0; }
+.aiDraftElementRow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.aiDraftElementRow .aiDraftAnnotation { flex-basis: 100%; }
+.aiDraftCaptureHint { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {

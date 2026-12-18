@@ -971,6 +971,11 @@
       "id": "m139-s3-batch-interactions",
       "title": "M139 S3 批量交互：确认问题表单一次提交、捕获元素状态徽标+统一重校验、侧边栏加宽 560px；8 条 UI 判据、三刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-s3-draft-annotations",
+      "title": "M139 S3 草稿批注：未决项按元素/节点/目标归位并就地回答、统一提交，有批注默认展开；9 条 UI 判据、两刀负向还原",
+      "passes": true
     }
   ]
 }

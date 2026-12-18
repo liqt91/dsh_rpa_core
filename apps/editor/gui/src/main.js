@@ -3470,51 +3470,51 @@ function aiActionButton(text, cls, onClick) {
   return btn
 }
 
-// 待确认信息：表单式批量回答，一次提交全部，不再逐条「回复这条」。
-function aiQuestionsForm(items) {
-  const box = mk('div', 'aiDraftBlock aiQuestionsForm')
-  box.append(mk('div', 'aiDraftBlockHead', '需要你确认（填完点「提交全部回答」，留空的暂不处理）'))
-  const fields = []
-  for (const item of items) {
-    const row = mk('div', 'aiDraftQuestionFormRow')
-    row.append(mk('div', 'aiDraftQuestionText', item))
-    const input = mk('textarea', 'aiDraftAnswerInput')
-    input.rows = 1
-    input.placeholder = '填写回答…'
-    row.append(input)
-    box.append(row)
-    fields.push({ question: item, input })
-  }
-  const submit = aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => {
-    const answers = fields.filter((field) => String(field.input.value || '').trim())
-    if (!answers.length) {
-      aiSetNote('至少填写一条回答再提交。', 'error')
-      return
-    }
-    const message = answers
-      .map((field) => `${field.question}：${String(field.input.value).trim()}`)
-      .join('\n')
-    sendAiChat(message)
-  })
-  box.append(submit)
-  return box
+// 批注式草稿：未决项直接挂在目标/元素/节点旁，输入框就在批注下，最后统一提交。
+function aiAnnotationRow(text, fields) {
+  const row = mk('div', 'aiDraftAnnotation')
+  row.append(mk('div', 'aiDraftAnnotationText', text))
+  const input = mk('textarea', 'aiDraftAnswerInput')
+  input.rows = 1
+  input.placeholder = '填写回答…'
+  row.append(input)
+  fields.push({ question: text, input })
+  return row
 }
 
-// 待捕获元素：显示每个元素的已捕获状态，统一重校验一次清掉已捕获项。
-function aiCaptureForm(items) {
-  const box = mk('div', 'aiDraftBlock aiCaptureForm')
-  box.append(mk('div', 'aiDraftBlockHead', '待捕获元素（在编辑器捕获后点「统一重校验」）'))
-  for (const item of items) {
-    const row = mk('div', 'aiDraftCaptureRow')
-    row.append(aiRow(item.name, 'aiDraftUnresolved'))
-    row.append(mk(
-      'span', `aiCaptureBadge ${item.captured ? 'ok' : 'pending'}`,
-      item.captured ? '已捕获' : '未捕获',
-    ))
-    box.append(row)
+function submitAiAnswers() {
+  const fields = AI_DRAFT.answerFields || []
+  const answers = fields.filter((field) => String(field.input.value || '').trim())
+  if (!answers.length) {
+    aiSetNote('至少填写一条批注的回答再提交。', 'error')
+    return
   }
-  box.append(aiActionButton('统一重校验', 'aiActRevalidate', () => revalidateAiDraft()))
-  return box
+  const message = answers
+    .map((field) => `${field.question}：${String(field.input.value).trim()}`)
+    .join('\n')
+  sendAiChat(message)
+}
+
+// 未决项归位：capture: 由 capture_items 处理；其余按文本里出现的元素名/节点 id/命令 id 挂到草稿上。
+function buildAnnotations(review) {
+  const targets = []
+  for (const item of review.element_requests || []) {
+    targets.push({ bucket: 'element', key: item.name })
+  }
+  for (const change of review.changes || []) {
+    targets.push({ bucket: 'node', key: change.node_id })
+    if (change.command) targets.push({ bucket: 'node', key: change.command })
+  }
+  const result = { general: [], byElement: {}, byNode: {} }
+  for (const item of review.unresolved || []) {
+    const text = String(item)
+    if (text.startsWith('capture:')) continue
+    const target = targets.find((candidate) => candidate.key && text.includes(candidate.key))
+    if (!target) result.general.push(text)
+    else if (target.bucket === 'element') (result.byElement[target.key] ||= []).push(text)
+    else (result.byNode[target.key] ||= []).push(text)
+  }
+  return result
 }
 
 function aiSummaryParts(review, captureItems, otherItems) {
@@ -3527,10 +3527,10 @@ function aiSummaryParts(review, captureItems, otherItems) {
   }
   const parts = [`我按你的目标起草了一版流程（新增 ${added} 个节点），但还不能直接保存。`]
   if (otherItems.length) {
-    parts.push(`还有 ${otherItems.length} 个信息要你确认，点「回复这条」逐条告诉我，或直接补充。`)
+    parts.push(`还有 ${otherItems.length} 个信息要你确认，已作为批注标在草稿对应位置，填完后统一提交即可。`)
   }
   if (captureItems.length) {
-    parts.push(`有 ${captureItems.length} 个元素还没捕获，捕获后点「补完元素后重校验」，不用重新生成。`)
+    parts.push(`有 ${captureItems.length} 个元素还没捕获，捕获后在草稿里点「统一重校验」，不用重新生成。`)
   }
   return parts
 }
@@ -3559,6 +3559,10 @@ function renderAiReview(review) {
       .filter((item) => String(item).startsWith('capture:'))
       .map((item) => ({ name: String(item).slice('capture:'.length), captured: false }))
     const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
+    const annotations = buildAnnotations(review)
+    const fields = []
+    AI_DRAFT.answerFields = fields
+    const captureByName = Object.fromEntries(captureItems.map((item) => [item.name, item]))
     const badge = mk(
       'span',
       `aiDraftBadge ${review.status === 'ready' ? 'ready' : 'blocked'}`,
@@ -3574,34 +3578,64 @@ function renderAiReview(review) {
     for (const part of aiSummaryParts(review, captureItems, otherItems)) {
       blocks.push(mk('p', 'aiDraftParagraph', part))
     }
-    if (otherItems.length) {
-      blocks.push(aiQuestionsForm(otherItems))
-    }
+
+    // 批注挂在草稿对应位置：整体问题在「目标」，元素问题在元素行，节点问题在节点行。
+    const goalRows = [
+      aiRow(spec.goal || ''),
+      aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
+      aiRow(`输出字段：${aiTextList(spec.fields)}`),
+      aiRow(`展开后采集：${spec.expand_before_extract ? '是' : '否'} · 保存格式：${spec.output_format || 'json'}`),
+      ...annotations.general.map((text) => aiAnnotationRow(text, fields)),
+    ]
+    const elementRows = (review.element_requests || []).map((item) => {
+      const row = mk('div', 'aiDraftElementRow')
+      row.append(aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`))
+      const capture = captureByName[item.name]
+      if (capture) {
+        row.append(mk(
+          'span', `aiCaptureBadge ${capture.captured ? 'ok' : 'pending'}`,
+          capture.captured ? '已捕获' : '未捕获',
+        ))
+      }
+      for (const text of annotations.byElement[item.name] || []) {
+        row.append(aiAnnotationRow(text, fields))
+      }
+      return row
+    })
     if (captureItems.length) {
-      blocks.push(aiCaptureForm(captureItems))
+      elementRows.push(mk('div', 'aiDraftCaptureHint', '在编辑器捕获后点「统一重校验」，已捕获项一次清掉。'))
+      elementRows.push(aiActionButton('统一重校验', 'aiActRevalidate', () => revalidateAiDraft()))
     }
-    const changes = (review.changes || []).map((change) => {
+    const changes = review.changes || []
+    const changeRows = changes.length ? changes.map((change) => {
       const label = change.command || change.kind || change.node_id
       const detail = change.detail ? ` · ${change.detail}` : ''
-      return aiRow(`${label}（${change.node_id}）${detail}`, change.op)
-    })
+      const wrapper = mk('div', 'aiDraftNodeRow')
+      wrapper.append(aiRow(`${label}（${change.node_id}）${detail}`, change.op))
+      const attached = [
+        ...(annotations.byNode[change.node_id] || []),
+        ...(annotations.byNode[change.command] || []),
+      ]
+      for (const text of attached) wrapper.append(aiAnnotationRow(text, fields))
+      return wrapper
+    }) : [aiRow('与当前流程一致')]
+
     const details = mk('details', 'aiDraftDetails')
-    details.append(mk('summary', 'aiDraftDetailsSummary', '草稿详情（目标 / 验收 / 元素 / 差异）'))
+    // 有批注/待捕获项时默认展开，不用先点开才知道要答什么。
+    details.open = fields.length > 0 || captureItems.length > 0
+    details.append(mk('summary', 'aiDraftDetailsSummary', '草稿与批注（目标 / 验收 / 元素 / 差异）'))
     details.append(
-      aiBlock('目标', [
-        aiRow(spec.goal || ''),
-        aiRow(`输入：${aiTextList(Object.keys(spec.inputs || {}))}`),
-        aiRow(`输出字段：${aiTextList(spec.fields)}`),
-        aiRow(`展开后采集：${spec.expand_before_extract ? '是' : '否'} · 保存格式：${spec.output_format || 'json'}`),
-      ]),
+      aiBlock('目标', goalRows),
       aiBlock('验收条件', (review.acceptance_spec || []).map((rule) =>
         aiRow(`${rule.target || rule.predicate} · ${rule.predicate}${rule.required ? '' : '（可选）'}`),
       )),
-      aiBlock('中文元素', (review.element_requests || []).map((item) =>
-        aiRow(`${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）· ${item.purpose}`),
-      )),
-      aiBlock('节点差异', changes.length ? changes : [aiRow('与当前流程一致')]),
+      aiBlock('中文元素', elementRows),
+      aiBlock('节点差异', changeRows),
     )
+    if (fields.length) {
+      details.append(mk('div', 'aiDraftCaptureHint', '回答填在各条批注下；留空的暂不处理。'))
+      details.append(aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => submitAiAnswers()))
+    }
     blocks.push(details)
     if (review.status === 'ready') {
       // 保存入口也是对话内选项卡，不再固定在界面底部。

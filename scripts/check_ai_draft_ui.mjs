@@ -63,6 +63,7 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(css.includes('min(560px'), '侧边栏没有加宽')
   assert(/\.aiActionBtn/.test(css), '没有对话内选项卡样式')
   assert(/\.aiDraftAnswerInput/.test(css), '没有批量回答表单样式')
+  assert(/\.aiDraftAnnotation/.test(css), '没有草稿批注样式')
 })
 
 // ---- 行为层：带最小 DOM shim 真跑 main.js -------------------------------
@@ -285,7 +286,7 @@ await checkAsync('真流式：增量上屏，完成后出助手回复与对话�
   assert(allText(nodeById('aiChatLog')).includes('{"goal":'), '流式 delta 没有实时上屏')
   await drainStream()
   const shown = allText(nodeById('aiDraftReview'))
-  for (const snippet of ['AI 助手', '待捕获元素', 'fake/fake-draft']) {
+  for (const snippet of ['AI 助手', '中文元素', 'fake/fake-draft']) {
     assert(shown.includes(snippet), `助手回复缺 ${snippet}`)
   }
   assert(findByClass(nodeById('aiDraftReview'), 'aiActApply').length === 0, '未决草稿给了应用选项卡')
@@ -378,6 +379,31 @@ await checkAsync('待确认信息用表单批量回答一次提交，回车发�
   await nodeById('aiDraftMessage').handlers.keydown[0]({ key: 'Enter', shiftKey: true, preventDefault() {} })
   await settle()
   assert(startsWith().length === shiftBefore, 'Shift+Enter 也发送了')
+})
+
+await checkAsync('批注挂到对应元素与节点，整体问题留在目标块', async () => {
+  await nodeById('aiDraftNew').click()
+  startResponse = { ok: true, turn_id: 't7', draft_id: 'd7' }
+  const review = {
+    ...blockedReview,
+    unresolved: ['capture:帖子列表', '帖子列表的行选择器待确认', 'n1 的打开地址未给', '保存路径未明确'],
+    capture_items: [{ name: '帖子列表', captured: false }],
+  }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd7', review }]
+  await sendText('抓取最新帖子的作者和正文')
+  const blocks = findByClass(nodeById('aiDraftReview'), 'aiDraftBlock')
+  const byTitle = {}
+  for (const block of blocks) {
+    const head = findByClass(block, 'aiDraftBlockHead')[0]
+    if (head) byTitle[allText(head).trim()] = block
+  }
+  assert(allText(byTitle['中文元素']).includes('帖子列表的行选择器待确认'), '元素批注没挂到中文元素块')
+  assert(allText(byTitle['节点差异']).includes('n1 的打开地址未给'), '节点批注没挂到节点差异块')
+  assert(allText(byTitle['目标']).includes('保存路径未明确'), '整体批注没留在目标块')
+  assert(!allText(byTitle['目标']).includes('n1 的打开地址未给'), '节点批注串到目标块')
+  // 有批注时草稿默认展开，用户不用先点开才知道要答什么。
+  const details = findByClass(nodeById('aiDraftReview'), 'aiDraftDetails')[0]
+  assert(details.open === true, '有批注时草稿没有默认展开')
 })
 
 await checkAsync('模型错误回执显示错误码且不误应用', async () => {
