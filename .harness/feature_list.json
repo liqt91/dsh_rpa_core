@@ -996,6 +996,11 @@
       "id": "m139-langgraph-design-pilot",
       "title": "M139 LangGraph 设计期 pilot：SQLite interrupt 跨进程恢复，探页/草稿不重复、定稿 hash 稳定；2 测试+两刀负向还原，未接正式运行",
       "passes": true
+    },
+    {
+      "id": "m139-langgraph-gui-dialog",
+      "title": "M139 LangGraph 接入 GUI 主对话与真实模型：start/poll 迁图、SQLite 恢复重校验/应用；真实 DeepSeek 跨进程续聊，20 契约+两刀负向还原",
+      "passes": true
     }
   ]
 }

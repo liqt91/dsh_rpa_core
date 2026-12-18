@@ -106,12 +106,14 @@ from rpa_core.ai_assist import (  # noqa: E402
     DEFAULT_CONFIG_PATH,
     PROVIDER_PRESETS,
     CaptureItem,
+    DraftReview,
     DraftValidationError,
     FakeModelError,
     GenerationRequest,
     ProviderConfig,
     ProviderError,
     ReviewError,
+    WorkflowDraft,
     build_capability_package,
     build_review,
     extract_url,
@@ -2776,9 +2778,9 @@ def ai_draft_message(
 def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
     """本地重校验（不调用模型）：只清掉已捕获元素的 capture: 未决项。"""
     started = time.perf_counter()
-    entry = _AI_DRAFTS.get(draft_id)
+    entry = _ai_restore_draft(draft_id)
     if entry is None:
-        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在"}
     if entry["path"] != path:
         return {
             "ok": False,
@@ -2821,6 +2823,7 @@ def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
         },
     })
     entry["review"] = review
+    _ai_update_dialog(draft_id, {"review": review.model_dump(mode="json")})
     return {
         "ok": True,
         "draft_id": draft_id,
@@ -2835,6 +2838,54 @@ _AI_STREAMS: dict[str, dict[str, Any]] = {}
 _AI_STREAM_LOCK = threading.Lock()
 
 
+def _ai_dialog_db_path() -> Path:
+    return SANDBOX / "ai_dialogs.sqlite"
+
+
+def _ai_entry_from_dialog(state: dict[str, Any]) -> dict[str, Any]:
+    """把 LangGraph checkpoint 恢复成现有审阅/应用 RPC 的内存条目。"""
+    return {
+        "path": state["path"],
+        "goal": state["goal"],
+        "messages": list(state.get("messages", [])),
+        "provider": state.get("provider", "deepseek"),
+        "config_path": state.get("config_path", ""),
+        "sha": state["sha"],
+        "review": DraftReview.model_validate(state["review"]),
+        "draft": WorkflowDraft.model_validate(state["draft"]),
+        "page_facts": state.get("page_facts"),
+        "applied": bool(state.get("applied", False)),
+    }
+
+
+def _ai_restore_draft(draft_id: str) -> dict[str, Any] | None:
+    entry = _AI_DRAFTS.get(draft_id)
+    if entry is not None:
+        return entry
+    try:
+        from rpa_core.ai_assist.langgraph_dialog import read_conversation
+        state = read_conversation(_ai_dialog_db_path(), draft_id)
+    except ImportError as exc:
+        raise ProviderError(
+            "agent_dependency_missing", "请先安装 agent extra（LangGraph + SQLite）",
+        ) from exc
+    if not state or not state.get("review"):
+        return None
+    entry = _ai_entry_from_dialog(state)
+    _AI_DRAFTS[draft_id] = entry
+    return entry
+
+
+def _ai_update_dialog(draft_id: str, values: dict[str, Any]) -> None:
+    # preview/message 是未接图的兼容 RPC；主对话有 SQLite 时才回写 checkpoint。
+    if not _ai_dialog_db_path().exists():
+        return
+    from rpa_core.ai_assist.langgraph_dialog import read_conversation, update_conversation
+    if read_conversation(_ai_dialog_db_path(), draft_id) is None:
+        return
+    update_conversation(_ai_dialog_db_path(), draft_id, values)
+
+
 def _ai_stream_worker(turn_id: str) -> None:
     state = _AI_STREAMS[turn_id]
 
@@ -2842,30 +2893,50 @@ def _ai_stream_worker(turn_id: str) -> None:
         with _AI_STREAM_LOCK:
             state["buffer"].append(text)
 
-    try:
-        # 提问前先探页（仅首轮或尚无探页结果时）：真实只读页面事实进 prompt，定方向。
-        facts = state.get("page_facts")
-        if facts is None:
-            url = extract_url(state["goal"])
-            facts = probe_page(url, client=ExtensionExecClient()) if url else None
-            state["page_facts"] = facts
+    def explore_fn(dialog_state: dict[str, Any]) -> dict[str, Any] | None:
+        url = extract_url(dialog_state["goal"])
+        return probe_page(url, client=ExtensionExecClient()) if url else None
+
+    def generate_fn(dialog_state: dict[str, Any]) -> dict[str, Any]:
         result, raw = _ai_generate_review(
-            state["path"], state["goal"], state["notes"],
-            state["provider"], state["config_path"], state["draft_id"],
+            dialog_state["path"], dialog_state["goal"], dialog_state.get("messages", []),
+            dialog_state["provider"], dialog_state["config_path"], dialog_state["draft_id"],
             on_delta=on_delta,
-            page_facts=facts,
+            page_facts=dialog_state.get("page_facts"),
         )
-        _AI_DRAFTS[state["draft_id"]] = {
+        return {
+            "draft": result.draft.model_dump(mode="json"),
+            "review": result.review.model_dump(mode="json"),
+            "sha": _sha256(raw),
+        }
+
+    try:
+        from rpa_core.ai_assist.langgraph_dialog import run_turn
+        initial = {
+            "draft_id": state["draft_id"],
             "path": state["path"],
             "goal": state["goal"],
             "messages": state["notes"],
-            "sha": _sha256(raw),
-            "review": result.review,
-            "draft": result.draft,
+            "provider": state["provider"],
+            "config_path": state["config_path"],
             "page_facts": state.get("page_facts"),
             "applied": False,
         }
-        state["review"] = result.review
+        dialog = run_turn(
+            _ai_dialog_db_path(), state["draft_id"], initial,
+            explore_fn=explore_fn,
+            generate_fn=generate_fn,
+            resume_message=state["message"] if state["resume"] else None,
+        )
+        entry = _ai_entry_from_dialog(dialog)
+        _AI_DRAFTS[state["draft_id"]] = entry
+        state["review"] = entry["review"]
+    except ImportError:
+        state["error"] = {
+            "ok": False,
+            "code": "agent_dependency_missing",
+            "error": "请先安装 agent extra（LangGraph + SQLite）",
+        }
     except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
         state["error"] = _ai_failure(exc)
     except Exception as exc:  # noqa: BLE001 - 流式线程异常必须回执，不能无声挂死
@@ -2887,9 +2958,9 @@ def ai_draft_start(
     if not text:
         return {"ok": False, "code": "EMPTY_MESSAGE", "error": "请先输入目标或补充"}
     if draft_id:
-        entry = _AI_DRAFTS.get(draft_id)
+        entry = _ai_restore_draft(draft_id)
         if entry is None:
-            return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+            return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在"}
         if entry["path"] != path:
             return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "草稿与流程不一致"}
         if entry["applied"]:
@@ -2899,13 +2970,15 @@ def ai_draft_start(
                 "error": "这份草稿已保存，请新开对话",
             }
         goal = entry["goal"]
-        notes = [*entry.get("messages", []), text]
+        notes = list(entry.get("messages", []))
         page_facts = entry.get("page_facts")
+        resume = True
     else:
         draft_id = uuid.uuid4().hex
         goal = text
         notes = []
         page_facts = None
+        resume = False
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
         "path": path,
@@ -2915,6 +2988,8 @@ def ai_draft_start(
         "config_path": config_path,
         "draft_id": draft_id,
         "page_facts": page_facts,
+        "message": text,
+        "resume": resume,
         "buffer": [],
         "done": False,
         "error": None,
@@ -2952,9 +3027,9 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
 def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
     """人工确认后原子替换 workflow.json；任何失败都不留半份文件。"""
     started = time.perf_counter()
-    entry = _AI_DRAFTS.get(draft_id)
+    entry = _ai_restore_draft(draft_id)
     if entry is None:
-        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在或窗口已重启"}
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在"}
     if entry["applied"]:
         return {"ok": False, "code": "DRAFT_ALREADY_APPLIED", "error": "这份草稿已经保存过"}
     if entry["path"] != path:
@@ -3000,6 +3075,7 @@ def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
             pass
         return {"ok": False, "code": "WRITE_FAILED", "error": str(exc)}
     entry["applied"] = True
+    _ai_update_dialog(draft_id, {"applied": True})
     return {
         "ok": True,
         "saved": True,

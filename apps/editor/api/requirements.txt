@@ -6,3 +6,6 @@ pydantic>=2.10,<3
 jsonschema>=4.23,<5
 pywin32>=306
 pywinauto>=0.6.9,<0.7
+# 设计期 LangGraph 对话与 SQLite checkpoint（ADR 0028 §1.1）
+langgraph>=1.1,<2
+langgraph-checkpoint-sqlite>=3,<4

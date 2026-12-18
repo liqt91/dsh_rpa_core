@@ -348,6 +348,35 @@ def test_streaming_rejects_empty_message_and_unknown_stream(editor) -> None:
     assert missing["ok"] is False and missing["code"] == "STREAM_NOT_FOUND"
 
 
+def test_langgraph_dialog_restores_after_memory_reset(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    full = json.dumps(document, ensure_ascii=False)
+    provider = _StreamFake(document, [full])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    _wait_stream(editor, started["turn_id"])
+    assert editor._ai_dialog_db_path().exists()
+
+    # 模拟窗口重启：内存草稿全丢，后续补充必须从 SQLite 恢复，而不是 DRAFT_NOT_FOUND。
+    editor._AI_DRAFTS.clear()
+    follow = editor.ai_draft_start(
+        rel, "保存到 out.json", provider="fake", draft_id=started["draft_id"],
+    )
+    assert follow["ok"] is True
+    _wait_stream(editor, follow["turn_id"])
+    assert provider.calls[-1].notes == ["保存到 out.json"]
+
+    # 应用也走恢复；写盘后 applied 同样持久化，再次清空内存也不能重复应用。
+    editor._AI_DRAFTS.clear()
+    applied = editor.ai_draft_apply(started["draft_id"], rel)
+    assert applied["ok"] is True, applied
+    editor._AI_DRAFTS.clear()
+    again = editor.ai_draft_apply(started["draft_id"], rel)
+    assert again["ok"] is False and again["code"] == "DRAFT_ALREADY_APPLIED"
+
+
 def test_message_turn_accumulates_notes_and_regenerates_same_draft(editor) -> None:
     rel = _make_flow(editor)
     preview = _preview(editor, rel)

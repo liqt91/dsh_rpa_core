@@ -415,6 +415,18 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - **边界**：pilot 通过只证明 LangGraph 适合设计期恢复与人工审阅；后续 GUI 接入不得恢复时
   重放真实点击/输入/提交，DeepAgents 仍未引入。
 
+## LangGraph 接入 GUI 主对话与真实模型（2026-12-18）
+
+- **替换主路径**：`langgraph_dialog.py` 驱动 `explore→generate→review(interrupt)→（resume 补充）`，
+  `aiDraftStart/aiDraftPoll` 的前端 delta/审阅协议不变；真实模型继续走现有 Provider/SSE。
+  首轮探页一次，后续 resume 不重复探页；preview/message 仅留兼容 RPC，GUI 不再走自写状态机。
+- **持久化**：会话存 `_sandbox/ai_dialogs.sqlite`；重校验与原子应用回写 checkpoint。
+  清空 `_AI_DRAFTS` 模拟窗口重启后，后续补充、应用及 applied 防重复均从 SQLite 恢复。
+- **实测**：真实 DeepSeek 在新路径生成 ready 的 data.log 草稿；第二个 Python 进程恢复后继续生成，
+  日志消息改为「LangGraph 对话已恢复」。PPX 解释器已安装并可导入 LangGraph/SqliteSaver。
+- **验证**：编辑器 20 条契约通过，其中新增内存重置恢复用例；后续重复探页、applied 不回写
+  两刀精确红并 md5 还原。全部相关 pytest、11 条对话 UI、3 条配置 UI、8 条工作台判据通过。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

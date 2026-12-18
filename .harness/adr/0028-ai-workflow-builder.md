@@ -49,10 +49,15 @@ pilot 落在 `ai_assist/langgraph_pilot.py`，使用可选 `agent` extra（LangG
 `explore/draft` 均仍只执行 1 次、定稿 hash 稳定；两个独立 thread 的 hash 一致。注入恢复时重复
 探页、绕过 interrupt 两刀均精确红并 md5 还原。
 
-**pilot 通过只证明 LangGraph 适合设计期恢复与人工审阅**，尚未接 GUI、真实模型、真实页面或正式
-运行。后续接入必须保持：LangGraph 只产出已批准 draft+hash；现有 compiler/runtime 不依赖它；
-checkpoint 恢复不得重复点击/输入/提交等外部副作用。DeepAgents 仍只作为探索子图的后续实验，
-不在本 pilot 引入。
+pilot 通过后，同日已将 GUI 主对话迁到 `langgraph_dialog.py`：`aiDraftStart/aiDraftPoll` 保持原
+前端协议，图每轮停在 review，用户补充通过 resume 回 generate；真实模型仍走现有 Provider/SSE。
+重校验与原子应用回写同一 checkpoint，清空 `_AI_DRAFTS` 后可恢复后续补充、应用及 applied 状态。
+真实 DeepSeek 在新路径生成 ready 的 data.log 草稿，并在第二个 Python 进程恢复后按补充改为
+「LangGraph 对话已恢复」。后续重复探页、applied 不回写两刀均精确红并 md5 还原。
+
+**LangGraph 只产出已批准 draft+hash**；现有 compiler/runtime 不依赖它。preview/message 暂保留为
+兼容 RPC，GUI 主对话不再走自写状态机。checkpoint 恢复不得重复点击/输入/提交等外部副作用；
+DeepAgents 仍只作为探索子图的后续实验，未引入。
 
 Provider 预设覆盖 DeepSeek、Kimi、OpenAI、通义千问、智谱、豆包、OpenRouter、Gemini、
 Claude 兼容入口、Ollama、LM Studio 和自定义 OpenAI 兼容服务。Claude 兼容层按其官方限制

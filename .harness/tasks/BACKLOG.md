@@ -1324,6 +1324,8 @@
     三刀负向还原，DeepSeek 实测成功。
     **LangGraph 设计期 pilot（2026-12-18）**：可选 agent extra，SQLite interrupt 跨进程恢复，
     探页/草稿不重复、hash 稳定；2 测试+两刀负向还原。未接 GUI/真实模型/正式运行，DeepAgents 未引入。
+    **LangGraph GUI 主对话（2026-12-18）**：start/poll 已迁图并接真实 DeepSeek，SQLite 恢复补充/
+    重校验/应用，第二进程续聊成功；20 契约+两刀负向还原。preview/message 仅留兼容 RPC。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
