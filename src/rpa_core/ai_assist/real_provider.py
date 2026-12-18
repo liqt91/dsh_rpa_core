@@ -5,7 +5,7 @@ import os
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -28,6 +28,8 @@ class ProviderConfig(BaseModel):
     api_key: SecretStr
     model: str = Field(min_length=1)
     timeout_seconds: float = Field(default=30, gt=0)
+    temperature: float | None = 0
+    structured_output: Literal["json_object", "json_schema"] = "json_object"
 
     @field_validator("base_url")
     @classmethod
@@ -185,9 +187,20 @@ class OpenAICompatibleProvider:
         payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": build_prompt_messages(request),
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
         }
+        if self.config.temperature is not None:
+            payload["temperature"] = self.config.temperature
+        if self.config.structured_output == "json_schema":
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "workflow_draft",
+                    "schema": WorkflowDraft.model_json_schema(),
+                    "strict": True,
+                },
+            }
+        else:
+            payload["response_format"] = {"type": "json_object"}
         if stream:
             payload["stream"] = True
         return payload

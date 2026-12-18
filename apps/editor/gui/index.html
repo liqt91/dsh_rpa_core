@@ -18,6 +18,7 @@
         <button type="button" class="consoleNavItem" data-view="runs">运行历史</button>
       </nav>
       <div class="consoleFoot">
+        <button type="button" id="aiConfigOpenNav" class="consoleSettingsBtn">AI 配置</button>
         <span id="consoleWorkspace" class="consoleWorkspace"></span>
       </div>
     </aside>
@@ -35,6 +36,7 @@
               <option value="name">名称</option>
               <option value="elements">元素数</option>
             </select>
+            <button type="button" id="aiConfigOpen">AI 配置</button>
             <button type="button" id="flowsRefresh">刷新</button>
             <button type="button" class="primary" id="flowsNew">新建流程</button>
           </span>
@@ -161,6 +163,46 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- AI 配置只编辑本地 ai_assist.local.json；密钥不回显，留空表示保留。 -->
+  <div id="aiConfigModal" class="modal" hidden>
+    <div class="modalBox aiConfigBox" role="dialog" aria-modal="true" aria-labelledby="aiConfigTitle">
+      <div class="modalHead">
+        <span id="aiConfigTitle" class="modalTitle">AI 模型配置</span>
+        <button type="button" id="aiConfigClose" class="modalClose" aria-label="关闭">×</button>
+      </div>
+      <div class="modalBody aiConfigBody">
+        <div class="aiConfigHint">选择主流 Provider 会自动填入官方 OpenAI 兼容地址；模型 ID 从对应控制台复制。环境变量优先于本地文件。</div>
+        <label class="modalField">
+          <span class="modalLabel">模型提供方</span>
+          <select id="aiConfigProvider" class="modalInput"></select>
+        </label>
+        <label class="modalField">
+          <span class="modalLabel">模型 ID</span>
+          <input id="aiConfigModel" class="modalInput" autocomplete="off" />
+        </label>
+        <label class="modalField">
+          <span class="modalLabel">Base URL（OpenAI Chat Completions 兼容）</span>
+          <input id="aiConfigBaseUrl" class="modalInput" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="modalField">
+          <span class="modalLabel">API Key</span>
+          <span class="aiConfigKeyRow">
+            <input id="aiConfigApiKey" class="modalInput" type="password" autocomplete="new-password" />
+            <button type="button" id="aiConfigToggleKey">显示</button>
+          </span>
+        </label>
+        <div id="aiConfigPresetNote" class="aiConfigPresetNote"></div>
+        <div class="aiConfigSecretNote">密钥只保存在本机，读取时不回显；留空保留旧密钥，输入新值则替换。</div>
+        <div class="aiConfigPathRow">配置文件：<code id="aiConfigPath"></code></div>
+        <div id="aiConfigStatus" class="aiConfigStatus" role="status" aria-live="polite"></div>
+      </div>
+      <div class="modalBar">
+        <button type="button" id="aiConfigSave" class="primary">保存配置</button>
+        <button type="button" id="aiConfigProbe">保存并测试连接</button>
+      </div>
+    </div>
   </div>
   <div id="consoleStatus" class="consoleStatus" role="status" aria-live="polite"></div>
   <script type="module" src="/src/console.js"></script>

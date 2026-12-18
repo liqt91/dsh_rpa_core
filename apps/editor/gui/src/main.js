@@ -3704,11 +3704,28 @@ function resetAiChat() {
   renderAiReview(null)
 }
 
-function openAiDraftPanel() {
+async function openAiDraftPanel() {
   if (!currentPath) {
     aiSetNote('请先打开一个流程，再生成草稿。', 'error')
   }
   if (el.aiDraftPanel) el.aiDraftPanel.hidden = false
+  // 与首页 AI 配置共用同一份 Provider 注册表，避免这边仍只有 Kimi/DeepSeek。
+  try {
+    const res = await ppx.call('rpa.aiConfigGet', {})
+    if (res?.ok && el.aiDraftProvider) {
+      const selected = el.aiDraftProvider.value || 'deepseek'
+      el.aiDraftProvider.replaceChildren()
+      for (const item of res.providers || []) {
+        const option = mk('option', '', item.label)
+        option.value = item.id
+        el.aiDraftProvider.append(option)
+      }
+      const ids = (res.providers || []).map((item) => item.id)
+      el.aiDraftProvider.value = ids.includes(selected) ? selected : (ids[0] || 'deepseek')
+    }
+  } catch {
+    // 配置读取失败不挡对话：发送时仍会返回明确的 missing_credentials/config_invalid。
+  }
 }
 
 function closeAiDraftPanel() {

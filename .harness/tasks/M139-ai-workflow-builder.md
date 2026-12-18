@@ -388,6 +388,21 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - **验证**：新增「滚动命令进入能力包且滚动草稿通过真实校验」与提示词契约；相关 34 条契约
   测试 exit=0，滚动相关 L1 参数矩阵 23 条 exit=0。撤白名单、删提示词两刀均精确红并 md5 还原。
 
+## AI Provider 配置 GUI 与接入路线（2026-12-18）
+
+- **首页入口**：流程页顶栏与左栏底部均有「AI 配置」；弹窗选择 Provider、模型 ID、Base URL、
+  API Key，支持保存、保存并测试连接。密钥读取不回显、保存后清空输入框，留空保留旧密钥；
+  环境变量优先于本地文件。编辑器对话的 Provider 下拉复用同一注册表。
+- **主流适配**：DeepSeek、Kimi、OpenAI、通义千问、智谱、豆包、OpenRouter、Gemini、Claude
+  兼容入口、Ollama、LM Studio、自定义 OpenAI 兼容服务。Ollama/LM Studio 本地密钥可留空；
+  Claude 按兼容层限制省略 temperature、使用 json_schema，界面明示兼容边界。
+- **路线**：保持自有 OpenAI Chat Completions + SSE 轻客户端，不引入 LangChain。多 Provider 是
+  配置问题；LiteLLM 留待确需回退/路由/成本统计，LangChain 留待真正的多轮工具调用图，
+  均不得绕过 Draft→校验→审阅→确定性 AST。详见 ADR 0028 §1.1。
+- **验证**：Provider/config/editor 相关测试 exit=0，首页 UI 判据 3/3、AI 对话 11/11、工作台
+  8/8；DeepSeek 实际 check-provider 成功。留空误删旧密钥、Claude 退回不兼容参数、两处清空
+  密钥同时移除三刀均精确红并 md5 还原。vite dist 已重建。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

@@ -1864,6 +1864,21 @@ select {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .consoleWorkspace:hover { color: var(--text); text-decoration: underline; }
+.consoleSettingsBtn { width: 100%; margin-bottom: 8px; color: var(--info); border-color: var(--info); }
+
+/* 首页 AI 配置：复用模态骨架，表单在窄窗口也不横向撑爆。 */
+.aiConfigBox { width: min(560px, 94vw); }
+.aiConfigBody { gap: 12px; }
+.aiConfigHint, .aiConfigPresetNote, .aiConfigSecretNote, .aiConfigPathRow {
+  font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere;
+}
+.aiConfigPresetNote { padding: 8px 10px; background: var(--sunken); border-radius: 6px; }
+.aiConfigKeyRow { display: flex; gap: 8px; }
+.aiConfigKeyRow .modalInput { flex: 1 1 auto; min-width: 0; }
+.aiConfigKeyRow button { flex: 0 0 auto; }
+.aiConfigStatus { min-height: 20px; font-size: 12px; color: var(--muted); }
+.aiConfigStatus[data-tone="ok"] { color: var(--success); }
+.aiConfigStatus[data-tone="error"] { color: var(--danger); }
 
 #consoleMain { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .consolePanel { display: none; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; }

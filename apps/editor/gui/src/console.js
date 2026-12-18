@@ -20,6 +20,7 @@ import { createCells, typeIcon } from './boards/cells.js'
 import { createFlowsView } from './console/flows.js'
 import { createRunsView } from './console/runs.js'
 import { createSchedulesView } from './console/schedules.js'
+import { createAiConfig } from './console/aiConfig.js'
 
 const navItems = [...document.querySelectorAll('.consoleNavItem')]
 const panels = {}
@@ -96,6 +97,7 @@ schedulesView = createSchedulesView({
   onStatus: setStatus,
   confirm: (text) => window.confirm(text),
 })
+createAiConfig({ document, ppx, onStatus: setStatus })
 // 流程是默认页，进后台就看到列表；其余视图等点过去再拉。
 flowsView.refresh()
 

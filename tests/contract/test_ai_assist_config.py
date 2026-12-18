@@ -123,8 +123,37 @@ def test_missing_credentials_lists_both_sources_without_values(tmp_path: Path) -
 
 def test_unknown_provider_uses_existing_error_code(tmp_path: Path) -> None:
     with pytest.raises(ProviderError) as caught:
-        resolve_provider("gemini", config_path=tmp_path / "x.json", environ={})
+        resolve_provider("not-a-provider", config_path=tmp_path / "x.json", environ={})
     assert caught.value.code == "unknown_provider"
+
+
+def test_mainstream_presets_resolve_from_same_openai_compatible_path(tmp_path: Path) -> None:
+    path = write_cfg(tmp_path, {
+        "qwen": {"api_key": "qwen-key", "model": "qwen-model"},
+        "ollama": {"model": "qwen3:8b"},
+    })
+    qwen = resolve_provider("qwen", config_path=path, environ={})
+    assert qwen.config.base_url.endswith("/compatible-mode/v1")
+    assert qwen.config.api_key.get_secret_value() == "qwen-key"
+    ollama = resolve_provider("ollama", config_path=path, environ={})
+    assert ollama.config.base_url == "http://localhost:11434/v1"
+    assert ollama.config.api_key.get_secret_value() == "ollama"
+
+
+def test_claude_compat_uses_json_schema_and_omits_temperature(tmp_path: Path) -> None:
+    from rpa_core.ai_assist import CapabilityPackage, GenerationRequest
+
+    path = write_cfg(tmp_path, {"anthropic": {"api_key": "a-key", "model": "claude-model"}})
+    provider = resolve_provider("anthropic", config_path=path, environ={})
+    package = CapabilityPackage(
+        catalog_digest="d",
+        commands={"data.log": {"semantic_id": "data.log", "params": {}}},
+        allowed_commands=["data.log"],
+    )
+    payload = provider._payload(GenerationRequest(goal="g", package=package))
+    assert "temperature" not in payload
+    assert payload["response_format"]["type"] == "json_schema"
+    assert payload["response_format"]["json_schema"]["strict"] is True
 
 
 # --- 连通性探测 ---

@@ -986,6 +986,11 @@
       "id": "m139-s3-ai-scroll-capability",
       "title": "M139 S3 AI 滚动能力接线：复用既有 browser.scroll/getScrollPosition，开放白名单并补滚动加载提示；34 契约+23 L1、两刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-ai-provider-config-gui",
+      "title": "M139 AI 配置 GUI：首页入口+12 类 OpenAI 兼容/本地 Provider、密钥遮盖与连通测试；对话共用注册表，路线对比入 ADR，三刀负向还原",
+      "passes": true
     }
   ]
 }

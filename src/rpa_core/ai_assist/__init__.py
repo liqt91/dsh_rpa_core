@@ -13,10 +13,12 @@ from .build import (
 )
 from .config import (
     DEFAULT_CONFIG_PATH,
+    PROVIDER_PRESETS,
     LocalSettings,
     ProviderSettings,
     load_settings,
     probe,
+    provider_presets,
     resolve_provider,
 )
 from .contracts import (
@@ -80,6 +82,7 @@ __all__ = [
     "BuildResult",
     "BuildStep",
     "DEFAULT_CONFIG_PATH",
+    "PROVIDER_PRESETS",
     "LocalSettings",
     "LiveBrowser",
     "LiveBrowserError",
@@ -90,6 +93,7 @@ __all__ = [
     "ProviderSettings",
     "load_settings",
     "probe",
+    "provider_presets",
     "resolve_provider",
     "FakeBrowser",
     "FakeElement",

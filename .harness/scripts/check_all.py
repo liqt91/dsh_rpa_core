@@ -102,6 +102,8 @@ PURE_FUNCTION_SCRIPTS = (
     # 设计期 AI 草稿审阅（S3）：Python 侧只证明 RPC 和校验正确，证明不了
     # 「入口点得开、模型输出真渲染、未决草稿点不出保存」；用最小 DOM shim 真跑一遍。
     "check_ai_draft_ui.mjs",
+    # 首页 AI 配置：Provider 预设切换、密钥不回显/保存后清空、保存并探测的真实接线。
+    "check_ai_config_ui.mjs",
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",

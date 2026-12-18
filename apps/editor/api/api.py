@@ -104,16 +104,21 @@ from rpa_core.capture_kit import (  # noqa: E402
 )
 from rpa_core.ai_assist import (  # noqa: E402
     DEFAULT_CONFIG_PATH,
+    PROVIDER_PRESETS,
     CaptureItem,
     DraftValidationError,
     FakeModelError,
     GenerationRequest,
+    ProviderConfig,
     ProviderError,
     ReviewError,
     build_capability_package,
     build_review,
     extract_url,
+    load_settings,
+    probe,
     probe_page,
+    provider_presets,
     resolve_provider,
 )
 from rpa_core.extension_exec import ExtensionExecClient  # noqa: E402
@@ -2520,6 +2525,99 @@ def _ai_failure(exc: Exception) -> dict[str, Any]:
     """Provider/校验错误按结构化回执返回，避免桥层吞成 INTERNAL_ERROR。"""
     code = getattr(exc, "code", "AI_ERROR")
     return {"ok": False, "code": str(code), "error": str(exc)}
+
+
+def _ai_public_config(config_path: str = "") -> dict[str, Any]:
+    path = _ai_config_path(config_path)
+    settings = load_settings(path)
+    entries: dict[str, Any] = {}
+    for key, preset in PROVIDER_PRESETS.items():
+        entry = settings.provider_settings(key)
+        from_env = bool(os.environ.get(preset.api_key_env))
+        from_file = bool(entry.api_key.get_secret_value())
+        entries[key] = {
+            "model": entry.model,
+            "base_url": entry.base_url,
+            "api_key_configured": from_env or from_file,
+            "api_key_source": "environment" if from_env else ("file" if from_file else ""),
+        }
+    return {
+        "ok": True,
+        "providers": provider_presets(),
+        "settings": entries,
+        "config_path": str(path),
+        "secret_policy": "密钥不回显；留空保留，输入新值替换；环境变量优先于文件。",
+    }
+
+
+@api_method("rpa.aiConfigGet")
+def ai_config_get(config_path: str = "") -> dict[str, Any]:
+    try:
+        return _ai_public_config(config_path)
+    except (ProviderError, OSError, json.JSONDecodeError) as exc:
+        return _ai_failure(exc)
+
+
+@api_method("rpa.aiConfigSave")
+def ai_config_save(
+    provider: str,
+    model: str,
+    base_url: str,
+    api_key: str = "",
+    config_path: str = "",
+) -> dict[str, Any]:
+    key = provider.strip().lower()
+    preset = PROVIDER_PRESETS.get(key)
+    if preset is None:
+        return {"ok": False, "code": "unknown_provider", "error": f"不支持的模型提供方: {provider}"}
+    model_text = model.strip()
+    base_text = base_url.strip() or preset.base_url
+    if not model_text:
+        return {"ok": False, "code": "MODEL_REQUIRED", "error": "请填写模型 ID"}
+    if not base_text:
+        return {"ok": False, "code": "BASE_URL_REQUIRED", "error": "请填写 Base URL"}
+    try:
+        # 用真实 ProviderConfig 做 URL 校验；这里不保存这个临时密钥。
+        ProviderConfig(base_url=base_text, api_key="unused", model=model_text)
+        path = _ai_config_path(config_path)
+        raw: dict[str, Any] = {}
+        if path.exists():
+            load_settings(path)  # 先验旧文件，坏文件不被静默覆盖。
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ProviderError("config_invalid", "本地配置必须是 JSON 对象")
+        previous = raw.get(key) if isinstance(raw.get(key), dict) else {}
+        entry = {
+            "api_key": api_key or previous.get("api_key", ""),
+            "model": model_text,
+            "base_url": base_text,
+        }
+        raw[key] = entry
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            tmp.write_text(
+                json.dumps(raw, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8", newline="\n",
+            )
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except (ProviderError, ValueError, OSError, json.JSONDecodeError) as exc:
+        return _ai_failure(exc)
+    public = _ai_public_config(config_path)
+    public["saved"] = key
+    return public
+
+
+@api_method("rpa.aiConfigProbe")
+def ai_config_probe(provider: str, config_path: str = "") -> dict[str, Any]:
+    try:
+        instance, key, _ = _ai_provider(provider, config_path)
+        result = probe(instance)
+    except (ProviderError, ValueError) as exc:
+        return _ai_failure(exc)
+    return {"ok": True, "provider": key, "model": result["model"], "reply": result["reply"]}
 
 
 class _DeltaProvider:

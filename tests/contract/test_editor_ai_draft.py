@@ -461,3 +461,53 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
     )
     _wait_stream(editor, follow["turn_id"])
     assert calls == ["https://demo.test/"]
+
+
+def test_ai_config_save_masks_secret_and_blank_key_preserves_it(editor, monkeypatch) -> None:
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    saved = editor.ai_config_save(
+        "deepseek", "deepseek-flash", "https://api.deepseek.com", api_key="SECRET_GUI_KEY",
+    )
+    assert saved["ok"] is True
+    assert saved["settings"]["deepseek"]["api_key_configured"] is True
+    assert "SECRET_GUI_KEY" not in json.dumps(saved, ensure_ascii=False)
+    config_path = editor.WORKSPACE / "ai_assist.local.json"
+    saved_document = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved_document["deepseek"]["api_key"] == "SECRET_GUI_KEY"
+
+    again = editor.ai_config_save(
+        "deepseek", "deepseek-v2", "https://api.deepseek.com/v1", api_key="",
+    )
+    assert again["settings"]["deepseek"]["model"] == "deepseek-v2"
+    saved_document = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved_document["deepseek"]["api_key"] == "SECRET_GUI_KEY"
+    public = editor.ai_config_get()
+    assert public["settings"]["deepseek"]["api_key_source"] == "file"
+    assert "SECRET_GUI_KEY" not in json.dumps(public, ensure_ascii=False)
+    assert {item["id"] for item in public["providers"]} >= {
+        "openai", "deepseek", "kimi", "qwen", "zhipu", "doubao", "openrouter",
+        "gemini", "anthropic", "ollama", "lmstudio", "custom",
+    }
+
+
+def test_ai_config_probe_uses_saved_provider_without_echoing_secret(editor, monkeypatch) -> None:
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    editor.ai_config_save("deepseek", "m1", "https://api.deepseek.com", api_key="PROBE_SECRET")
+    seen = {}
+
+    def fake_probe(provider):
+        seen["model"] = provider.config.model
+        return {"ok": True, "model": provider.config.model, "reply": "pong"}
+
+    monkeypatch.setattr(editor, "probe", fake_probe)
+    result = editor.ai_config_probe("deepseek")
+    assert result == {"ok": True, "provider": "deepseek", "model": "m1", "reply": "pong"}
+    assert seen == {"model": "m1"}
+    assert "PROBE_SECRET" not in json.dumps(result)
+
+
+def test_ai_config_rejects_unknown_provider_and_missing_fields(editor) -> None:
+    unknown = editor.ai_config_save("not-real", "m", "https://demo.test", api_key="x")
+    assert unknown["ok"] is False and unknown["code"] == "unknown_provider"
+    missing = editor.ai_config_save("deepseek", "", "https://api.deepseek.com")
+    assert missing["ok"] is False and missing["code"] == "MODEL_REQUIRED"

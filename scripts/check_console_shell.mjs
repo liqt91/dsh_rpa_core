@@ -163,6 +163,7 @@ await checkAsync('接线：console.js 真按 data-view 切 active，并在信息
     createFlowsView: () => ({ refresh: async () => {}, render: () => {} }),
     createRunsView: () => ({ refresh: async () => {}, loadFlows: async () => {} }),
     createSchedulesView: () => ({ refresh: async () => {}, render: () => {} }),
+    createAiConfig: () => ({}),
     // import 被剥掉后，顶层引用只能靠沙箱给：console.js 在模块顶部就把表格控件
     // 组装成 tableKit 注入给面板。这里**不真建表格**（本判据只验导航切换），
     // 但名字必须齐全——少给一个，顶层就 ReferenceError，整条接线判据直接失败。

@@ -1319,6 +1319,9 @@
     UI 判据 10 条、四刀负向还原。
     **AI 滚动能力接线（2026-12-18）**：既有 `browser.scroll`/`getScrollPosition` 加入 AI 白名单，
     提示词明确首屏不足/滚动加载必须用 scroll；34 条契约+23 条滚动 L1、两刀负向还原。
+    **AI 配置 GUI（2026-12-18）**：首页双入口，12 类 Provider 预设+密钥遮盖+连通测试，对话共用
+    注册表；ADR 0028 §1.1 明确轻量客户端非 LangChain、OpenAI SDK/LiteLLM/LangChain 路线对比；
+    三刀负向还原，DeepSeek 实测成功。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
