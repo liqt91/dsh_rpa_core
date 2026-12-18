@@ -285,6 +285,8 @@ _AI_ALLOWED_COMMANDS = (
     "browser.input",
     "browser.click",
     "browser.waitFor",
+    "browser.scroll",
+    "browser.getScrollPosition",
     "browser.getText",
     "browser.queryAll",
     "browser.dataScraping",

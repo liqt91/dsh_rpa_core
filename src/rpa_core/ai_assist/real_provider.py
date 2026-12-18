@@ -140,6 +140,9 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
         "能用选项回答的问题写入 questions（id/question/options/allow_custom/target），"
         "选项 2~5 个且具体可点；真正需要自由输入的才写 unresolved；"
         "同一问题不得同时出现在 questions 和 unresolved。"
+        "若命令清单提供 browser.scroll，首屏不足目标条数或需要滚动加载时必须使用它"
+        "（page=向下滚动一屏、bottom=滚到底部），不得再声称没有滚动命令；"
+        "若提供 browser.getScrollPosition，可用它读取当前位置或内容总长判断是否到底。"
         "page_probe 是提问前的真实页面只读探索结果：若存在且 ok=true，优先据此判断"
         "流程方向与元素线索；ok=false 表示探页失败，不要假装已经探到页面内容。"
     )

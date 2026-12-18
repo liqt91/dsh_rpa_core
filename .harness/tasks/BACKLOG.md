@@ -1317,6 +1317,8 @@
     **选择题卡片+提问前探页（2026-12-18）**：ClarifyQuestion 契约（未答即 needs_clarification）、
     卡片点选/自定义统一提交；page_probe 真实只读探页进 prompt、首轮探后续复用；真机探针通过；
     UI 判据 10 条、四刀负向还原。
+    **AI 滚动能力接线（2026-12-18）**：既有 `browser.scroll`/`getScrollPosition` 加入 AI 白名单，
+    提示词明确首屏不足/滚动加载必须用 scroll；34 条契约+23 条滚动 L1、两刀负向还原。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；

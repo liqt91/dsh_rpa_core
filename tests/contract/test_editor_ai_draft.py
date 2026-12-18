@@ -178,6 +178,26 @@ def test_allowed_commands_are_real_catalog_ids(editor) -> None:
     assert set(editor._AI_ALLOWED_COMMANDS) <= set(editor._catalog_snapshot())
 
 
+def test_existing_scroll_commands_reach_ai_and_pass_draft_validation(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    document["workflow"]["root"]["children"].insert(1, {
+        "type": "action",
+        "id": "scroll_more",
+        "command": "browser.scroll",
+        "with": {"sessionId": "{{webpage}}", "position": "page", "smooth": False},
+    })
+    provider = _use_fake(editor, document)
+    preview = editor.ai_draft_preview(rel, GOAL, provider="fake")
+    assert preview["ok"] is True
+    package = provider.calls[0].package
+    assert {"browser.scroll", "browser.getScrollPosition"} <= set(package.allowed_commands)
+    commands = [node["command"] for node in preview["review"]["workflow"]["root"]["children"]]
+    assert "browser.scroll" in commands
+    assert preview["review"]["status"] == "ready"
+
+
 def test_preview_returns_review_and_never_echoes_credentials(editor) -> None:
     rel = _make_flow(editor)
     result = _preview(editor, rel)

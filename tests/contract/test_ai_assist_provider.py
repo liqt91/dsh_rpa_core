@@ -65,6 +65,26 @@ def test_prompt_contains_allowed_capabilities_schema_and_safe_environment() -> N
     assert "must-not-be-sent" not in messages[1]["content"]
 
 
+def test_prompt_teaches_scroll_commands_when_they_are_granted() -> None:
+    package = make_package()
+    package = package.model_copy(update={
+        "commands": {
+            **package.commands,
+            "browser.scroll": {"semantic_id": "browser.scroll", "params": {}},
+            "browser.getScrollPosition": {
+                "semantic_id": "browser.getScrollPosition", "params": {},
+            },
+        },
+        "allowed_commands": ["browser.scroll", "browser.getScrollPosition"],
+    })
+    request = make_request().model_copy(update={"package": package})
+    system = build_prompt_messages(request)[0]["content"]
+    assert "首屏不足目标条数" in system
+    assert "browser.scroll" in system
+    assert "不得再声称没有滚动命令" in system
+    assert "browser.getScrollPosition" in system
+
+
 def test_stream_emits_real_deltas_and_returns_full_text() -> None:
     deltas: list[str] = []
     seen: dict = {}
