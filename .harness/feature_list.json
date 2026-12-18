@@ -1001,6 +1001,11 @@
       "id": "m139-langgraph-gui-dialog",
       "title": "M139 LangGraph 接入 GUI 主对话与真实模型：start/poll 迁图、SQLite 恢复重校验/应用；真实 DeepSeek 跨进程续聊，20 契约+两刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-draft-interrupt-protocol",
+      "title": "M139 DraftInterrupt：继承 HumanInterrupt，标准四操作+draft_id/review 扩展，兼容字符串 resume；2 测试+裸字典负向还原",
+      "passes": true
     }
   ]
 }

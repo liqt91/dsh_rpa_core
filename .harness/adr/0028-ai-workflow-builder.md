@@ -55,6 +55,12 @@ pilot 通过后，同日已将 GUI 主对话迁到 `langgraph_dialog.py`：`aiDr
 真实 DeepSeek 在新路径生成 ready 的 data.log 草稿，并在第二个 Python 进程恢复后按补充改为
 「LangGraph 对话已恢复」。后续重复探页、applied 不回写两刀均精确红并 md5 还原。
 
+中断协议统一为 `interrupts.py` 的 `DraftInterrupt(HumanInterrupt)`：标准 `action_request` 为
+`apply_workflow_draft`，`config` 开放 ignore/respond/edit/accept，扩展字段携带
+`kind=draft_review/draft_id/review`。它是 TypedDict 数据协议，不是 UI 基类；通用 Agent UI 可读标准
+字段，PPX 继续用扩展字段渲染 AST diff、元素批注和选择题。`first_interrupt_response` 保持现有
+字符串 resume 兼容；退回裸字典的负向注入精确红并 md5 还原。
+
 **LangGraph 只产出已批准 draft+hash**；现有 compiler/runtime 不依赖它。preview/message 暂保留为
 兼容 RPC，GUI 主对话不再走自写状态机。checkpoint 恢复不得重复点击/输入/提交等外部副作用；
 DeepAgents 仍只作为探索子图的后续实验，未引入。

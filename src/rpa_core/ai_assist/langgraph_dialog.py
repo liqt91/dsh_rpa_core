@@ -13,6 +13,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import START, StateGraph
 from langgraph.types import Command, interrupt
 
+from .interrupts import first_interrupt_response, make_draft_interrupt
+
 
 class DialogState(TypedDict, total=False):
     draft_id: str
@@ -38,11 +40,10 @@ def _compile(explore_fn, generate_fn, checkpointer: SqliteSaver):
         return generate_fn(state)
 
     def review(state: DialogState) -> dict[str, Any]:
-        message = interrupt({
-            "kind": "draft_review",
-            "draft_id": state["draft_id"],
-            "review": state["review"],
-        })
+        response = interrupt([
+            make_draft_interrupt(state["draft_id"], state["review"]),
+        ])
+        message = first_interrupt_response(response)
         return {"messages": [*state.get("messages", []), str(message).strip()]}
 
     builder = StateGraph(DialogState)

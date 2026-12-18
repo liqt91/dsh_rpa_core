@@ -426,6 +426,9 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
   日志消息改为「LangGraph 对话已恢复」。PPX 解释器已安装并可导入 LangGraph/SqliteSaver。
 - **验证**：编辑器 20 条契约通过，其中新增内存重置恢复用例；后续重复探页、applied 不回写
   两刀精确红并 md5 还原。全部相关 pytest、11 条对话 UI、3 条配置 UI、8 条工作台判据通过。
+- **DraftInterrupt**：`interrupts.py` 继承 `HumanInterrupt`，保留标准 action/config/description，
+  扩展 `kind=draft_review/draft_id/review`；`first_interrupt_response` 兼容原字符串 resume。
+  2 条协议/接线测试通过，退回裸字典的注入精确红并 md5 还原。它是数据协议，不自动产生领域 UI。
 
 ## 欠账边界（不冒充通过）
 
