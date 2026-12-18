@@ -64,6 +64,7 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(/\.aiActionBtn/.test(css), '没有对话内选项卡样式')
   assert(/\.aiDraftAnswerInput/.test(css), '没有批量回答表单样式')
   assert(/\.aiDraftAnnotation/.test(css), '没有草稿批注样式')
+  assert(/\.aiChoiceOption/.test(css), '没有选择题卡片样式')
 })
 
 // ---- 行为层：带最小 DOM shim 真跑 main.js -------------------------------
@@ -404,6 +405,50 @@ await checkAsync('批注挂到对应元素与节点，整体问题留在目标�
   // 有批注时草稿默认展开，用户不用先点开才知道要答什么。
   const details = findByClass(nodeById('aiDraftReview'), 'aiDraftDetails')[0]
   assert(details.open === true, '有批注时草稿没有默认展开')
+})
+
+await checkAsync('选择题卡片：点选项或自定义，一次提交全部回答', async () => {
+  await nodeById('aiDraftNew').click()
+  startResponse = { ok: true, turn_id: 't8', draft_id: 'd8' }
+  const review = {
+    ...blockedReview,
+    status: 'needs_clarification',
+    unresolved: [],
+    capture_items: [],
+    questions: [
+      {
+        id: 'q-save', question: '结果保存到哪里？', allow_custom: true,
+        options: [
+          { value: '_sandbox/out.json', label: '_sandbox/out.json' },
+          { value: 'run_artifacts/out.json', label: 'run_artifacts/out.json' },
+        ],
+      },
+      {
+        id: 'q-sort', question: '按什么排序？', allow_custom: true,
+        options: [{ value: '最新', label: '最新' }, { value: '最热', label: '最热' }],
+      },
+    ],
+  }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd8', review }]
+  await sendText('抓取最新帖子的作者和正文')
+  const options = findByClass(nodeById('aiDraftReview'), 'aiChoiceOption')
+  assert(options.length === 4, `选项数量不对：${options.length}`)
+  await options[0].click()
+  assert(hasClass(options[0], 'selected'), '选项没有选中态')
+  const customs = findByClass(nodeById('aiDraftReview'), 'aiChoiceCustom')
+  customs[1].value = '自定义排序'
+  startResponse = { ok: true, turn_id: 't9', draft_id: 'd8' }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd8', review: readyReview }]
+  const before = startsWith().length
+  const submit = findByClass(nodeById('aiDraftReview'), 'aiActAnswerAll')
+  assert(submit.length === 1, '没有统一提交按钮')
+  await submit[0].click()
+  await settle()
+  await drainStream()
+  assert(startsWith().length === before + 1, '提交没有发起生成')
+  const message = startsWith()[startsWith().length - 1].args.message
+  assert(message.includes('结果保存到哪里？：_sandbox/out.json'), '选择题答案没进提交')
+  assert(message.includes('按什么排序？：自定义排序'), '自定义答案没进提交')
 })
 
 await checkAsync('模型错误回执显示错误码且不误应用', async () => {

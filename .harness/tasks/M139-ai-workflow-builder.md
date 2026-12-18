@@ -356,6 +356,22 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - 判据：UI 判据 8→9 条全过（新增批注归位 + 默认展开断言）；两刀负向（批注不归位、有批注不展开）
   精确红后 md5 还原。vite dist 已重建。
 
+## S3 选择题卡片与提问前探页切片（2026-12-18）
+
+- **选择题契约**：`ClarifyQuestion`/`ClarifyOption`（id/question/options/allow_custom/target），
+  `WorkflowDraft.questions`；有未答 questions 即 `needs_clarification`（不能 ready）。提示词要求
+  「能选项化的问题写 questions、选项 2~5 个、不与 unresolved 重复」。
+- **UI**：助手消息内选择题卡片（选项点选有选中态、可自定义），与批注共用「提交全部回答」；
+  批注/捕获仍按上一切片归位。
+- **提问前探页**：`ai_assist/page_probe.py` 的 `extract_url` + `probe_page`——自建标签页只读
+  标题与前 30 个可交互元素（tag/role/text，不承诺选择器），读完关标签；失败结构化降级。
+  `aiDraftStart` 首轮探页、后续复用草稿 entry 的 page_facts；探页事实进 prompt（URL 脱敏），
+  提示模型据此定方向。真机探针：本地测试页返回标题「探页测试」与 3 个可交互元素并关标签。
+- 测试：Provider 2+1 条、review 1 条、page_probe 4 条、编辑器探页复用 1 条；UI 判据 9→10 条全过。
+  四刀负向：探页不关标签→2 红、选择题不读选中项→1 红、后续重复探页→1 红、提示词丢选项约束→1 红，
+  均 md5 还原。vite dist 已重建。
+- 边界：探页只读、只是事实输入，不代替元素捕获与实机业务验收。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

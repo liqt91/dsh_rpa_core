@@ -210,3 +210,25 @@ def test_diff_distinguishes_add_update_and_remove() -> None:
     changes = diff_workflows(base, draft)
     by_id = {change.node_id: change.op for change in changes}
     assert by_id == {"search": "update", "extra": "add", "scrape": "remove", "save": "remove"}
+
+
+def test_questions_are_structured_choices_and_block_ready() -> None:
+    document = deepcopy(valid_document())
+    document["questions"] = [{
+        "id": "q-output",
+        "question": "结果保存到哪里？",
+        "options": [
+            {"value": "_sandbox/out.json", "label": "保存到 _sandbox/out.json"},
+            {"value": "run_artifacts/out.json", "label": "保存到 run_artifacts/out.json"},
+        ],
+        "allow_custom": True,
+        "target": "save",
+    }]
+    result = _review(document, existing=("雪球搜索框", "帖子列表"))
+    # 有未答的选择题就不能是 ready；questions 原样进审阅面供选项卡渲染。
+    assert result.review.status == "needs_clarification"
+    assert result.review.questions[0].question == "结果保存到哪里？"
+    assert [opt.value for opt in result.review.questions[0].options] == [
+        "_sandbox/out.json", "run_artifacts/out.json",
+    ]
+    assert result.review.questions[0].allow_custom is True

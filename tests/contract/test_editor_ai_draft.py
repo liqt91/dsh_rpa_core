@@ -416,3 +416,28 @@ def test_revalidate_keeps_non_capture_unresolved(editor) -> None:
     # 业务澄清项没被重校验误清，应用仍应被拦。
     applied = editor.ai_draft_apply(preview["draft_id"], rel)
     assert applied["ok"] is False and applied["code"] == "DRAFT_UNRESOLVED"
+
+
+def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    editor._AI_TEST_PROVIDER = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
+    calls = []
+    monkeypatch.setattr(
+        editor, "probe_page",
+        lambda url, **kwargs: calls.append(url) or {
+            "ok": True, "url": url, "title": "首页", "interactive": [],
+        },
+    )
+    started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
+    result, _ = _wait_stream(editor, started["turn_id"])
+    assert result["review"]["status"] == "ready"
+    assert calls == ["https://demo.test/"]
+
+    # 后续补充复用首轮探页结果，不重复打开页面。
+    follow = editor.ai_draft_start(
+        rel, "保存到 out.json", provider="fake", draft_id=started["draft_id"],
+    )
+    _wait_stream(editor, follow["turn_id"])
+    assert calls == ["https://demo.test/"]

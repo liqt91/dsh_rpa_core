@@ -3478,19 +3478,54 @@ function aiAnnotationRow(text, fields) {
   input.rows = 1
   input.placeholder = '填写回答…'
   row.append(input)
-  fields.push({ question: text, input })
+  fields.push({ question: text, read: () => String(input.value || '') })
   return row
+}
+
+// 选择题卡片：选项可点（单选），也可自定义；与批注一起「提交全部回答」。
+function aiChoiceCard(question, fields) {
+  const card = mk('div', 'aiChoiceCard')
+  card.append(mk('div', 'aiChoiceQuestion', question.question))
+  const state = { selected: '' }
+  const optionsBox = mk('div', 'aiChoiceOptions')
+  let custom = null
+  const choose = (value, btn) => {
+    state.selected = value
+    for (const other of optionsBox.children) other.classList.remove('selected')
+    if (btn) btn.classList.add('selected')
+    if (custom) custom.value = ''
+  }
+  for (const opt of question.options || []) {
+    const btn = aiActionButton(opt.label, 'aiChoiceOption', () => choose(opt.value, btn))
+    btn.dataset.value = opt.value
+    optionsBox.append(btn)
+  }
+  card.append(optionsBox)
+  if (question.allow_custom !== false) {
+    custom = mk('input', 'aiChoiceCustom')
+    custom.placeholder = '或填写其它回答…'
+    custom.addEventListener('input', () => {
+      state.selected = ''
+      for (const other of optionsBox.children) other.classList.remove('selected')
+    })
+    card.append(custom)
+  }
+  fields.push({
+    question: question.question,
+    read: () => String(custom?.value || '').trim() || state.selected,
+  })
+  return card
 }
 
 function submitAiAnswers() {
   const fields = AI_DRAFT.answerFields || []
-  const answers = fields.filter((field) => String(field.input.value || '').trim())
+  const answers = fields.filter((field) => String(field.read() || '').trim())
   if (!answers.length) {
-    aiSetNote('至少填写一条批注的回答再提交。', 'error')
+    aiSetNote('至少选择或填写一条回答再提交。', 'error')
     return
   }
   const message = answers
-    .map((field) => `${field.question}：${String(field.input.value).trim()}`)
+    .map((field) => `${field.question}：${String(field.read()).trim()}`)
     .join('\n')
   sendAiChat(message)
 }
@@ -3578,6 +3613,13 @@ function renderAiReview(review) {
     for (const part of aiSummaryParts(review, captureItems, otherItems)) {
       blocks.push(mk('p', 'aiDraftParagraph', part))
     }
+    // 选择题卡片直接放在助手消息里，不用展开草稿就能逐项点选。
+    const questions = review.questions || []
+    if (questions.length) {
+      blocks.push(mk('p', 'aiDraftParagraph',
+        `我把 ${questions.length} 个问题做成了选择题，点选项或自定义回答，最后统一提交。`))
+      blocks.push(aiBlock('请逐项选择', questions.map((question) => aiChoiceCard(question, fields))))
+    }
 
     // 批注挂在草稿对应位置：整体问题在「目标」，元素问题在元素行，节点问题在节点行。
     const goalRows = [
@@ -3632,11 +3674,12 @@ function renderAiReview(review) {
       aiBlock('中文元素', elementRows),
       aiBlock('节点差异', changeRows),
     )
-    if (fields.length) {
-      details.append(mk('div', 'aiDraftCaptureHint', '回答填在各条批注下；留空的暂不处理。'))
-      details.append(aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => submitAiAnswers()))
-    }
     blocks.push(details)
+    if (fields.length) {
+      // 统一提交在助手消息层级：选择题和批注一起提交，不藏在折叠块里。
+      blocks.push(mk('div', 'aiDraftCaptureHint', '选择题点选项，批注在草稿里填写；最后统一提交。'))
+      blocks.push(aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => submitAiAnswers()))
+    }
     if (review.status === 'ready') {
       // 保存入口也是对话内选项卡，不再固定在界面底部。
       const actions = mk('div', 'aiDraftActionsInline')

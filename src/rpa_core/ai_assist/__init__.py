@@ -52,6 +52,7 @@ from .live_browser import (
     page_id_from_url,
     selector_from_element_document,
 )
+from .page_probe import extract_url, probe_page
 from .provider import FakeModelError, FakeModelProvider, FakeReply, ModelProvider
 from .real_provider import (
     OpenAICompatibleProvider,
@@ -84,6 +85,8 @@ __all__ = [
     "LiveBrowserError",
     "page_id_from_url",
     "selector_from_element_document",
+    "extract_url",
+    "probe_page",
     "ProviderSettings",
     "load_settings",
     "probe",

@@ -112,8 +112,11 @@ from rpa_core.ai_assist import (  # noqa: E402
     ReviewError,
     build_capability_package,
     build_review,
+    extract_url,
+    probe_page,
     resolve_provider,
 )
+from rpa_core.extension_exec import ExtensionExecClient  # noqa: E402
 from rpa_core.catalog import load_catalog  # noqa: E402
 from rpa_core.compiler.compiler import (  # noqa: E402
     RESERVED_ALIAS_ROOTS,
@@ -2542,6 +2545,7 @@ def _ai_generate_review(
     config_path: str,
     draft_id: str,
     on_delta: Any = None,
+    page_facts: dict[str, Any] | None = None,
 ) -> tuple[Any, bytes]:
     """按当前流程快照 + 原目标 + 全部对话补充生成审阅面（模型只在这一步被调用）。"""
     target = _flow_path(path)
@@ -2554,12 +2558,15 @@ def _ai_generate_review(
         if node.get("type") == "action" and node.get("command")
     }
     allowed = sorted((set(_AI_ALLOWED_COMMANDS) | current_commands) & set(catalog))
+    environment = {"platform": sys.platform}
+    if page_facts is not None:
+        environment["page_probe"] = page_facts
     package = build_capability_package(
         catalog,
         allowed_commands=allowed,
         element_param_keys=element_capable_keys(),
         existing_elements=_present_elements(path),
-        environment={"platform": sys.platform},
+        environment=environment,
     )
     model, provider_name, model_name = _ai_provider(provider, config_path)
     if on_delta is not None:
@@ -2736,10 +2743,17 @@ def _ai_stream_worker(turn_id: str) -> None:
             state["buffer"].append(text)
 
     try:
+        # 提问前先探页（仅首轮或尚无探页结果时）：真实只读页面事实进 prompt，定方向。
+        facts = state.get("page_facts")
+        if facts is None:
+            url = extract_url(state["goal"])
+            facts = probe_page(url, client=ExtensionExecClient()) if url else None
+            state["page_facts"] = facts
         result, raw = _ai_generate_review(
             state["path"], state["goal"], state["notes"],
             state["provider"], state["config_path"], state["draft_id"],
             on_delta=on_delta,
+            page_facts=facts,
         )
         _AI_DRAFTS[state["draft_id"]] = {
             "path": state["path"],
@@ -2748,6 +2762,7 @@ def _ai_stream_worker(turn_id: str) -> None:
             "sha": _sha256(raw),
             "review": result.review,
             "draft": result.draft,
+            "page_facts": state.get("page_facts"),
             "applied": False,
         }
         state["review"] = result.review
@@ -2785,10 +2800,12 @@ def ai_draft_start(
             }
         goal = entry["goal"]
         notes = [*entry.get("messages", []), text]
+        page_facts = entry.get("page_facts")
     else:
         draft_id = uuid.uuid4().hex
         goal = text
         notes = []
+        page_facts = None
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
         "path": path,
@@ -2797,6 +2814,7 @@ def ai_draft_start(
         "provider": provider,
         "config_path": config_path,
         "draft_id": draft_id,
+        "page_facts": page_facts,
         "buffer": [],
         "done": False,
         "error": None,

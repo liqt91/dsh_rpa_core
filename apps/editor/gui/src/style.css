@@ -1082,6 +1082,17 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 .aiDraftElementRow .aiDraftAnnotation { flex-basis: 100%; }
 .aiDraftCaptureHint { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
+/* 选择题卡片：选项可点、有选中态，也可自定义回答。 */
+.aiChoiceCard { padding: 8px 0; }
+.aiChoiceQuestion { font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 6px; }
+.aiChoiceOptions { display: flex; flex-wrap: wrap; gap: 6px; }
+.aiChoiceOption.selected { background: var(--info); color: #fff; border-color: transparent; }
+.aiChoiceCustom {
+  margin-top: 6px; width: 100%; box-sizing: border-box;
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+}
+
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */
 .hotkeyHint {

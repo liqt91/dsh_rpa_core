@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from .contracts import GenerationRequest, WorkflowDraft
+from .evidence import redact_url
 
 
 class ProviderError(RuntimeError):
@@ -115,6 +116,16 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
             "不确定输出名时用 output_aliases 显式命名后再引用。"
         ),
     }
+    # 提问前的真实探页事实（只读）：有就喂给模型定方向；ok=false 如实标注探页失败。
+    page_probe = package.environment.get("page_probe")
+    if isinstance(page_probe, dict):
+        facts["page_probe"] = {
+            "ok": page_probe.get("ok"),
+            "url": redact_url(str(page_probe.get("url") or "")),
+            "title": page_probe.get("title"),
+            "interactive": page_probe.get("interactive"),
+            "error": page_probe.get("error"),
+        }
     system = (
         "你是设计期 RPA 流程草稿生成器。只能使用本次提供的命令和元素；"
         "元素名使用中文语义，禁止编造 selector、参数、引用或任意代码。"
@@ -126,6 +137,11 @@ def build_prompt_messages(request: GenerationRequest) -> list[dict[str, str]]:
         "仍不确定的事项才保留为未决项，并尽量写成具体可回答的问题。"
         "未决项按重要性排序并合并同类，最多保留 6 条最关键的问题，"
         "每条是一句用户可以直接回答的话，不要把同一段背景反复堆给用户。"
+        "能用选项回答的问题写入 questions（id/question/options/allow_custom/target），"
+        "选项 2~5 个且具体可点；真正需要自由输入的才写 unresolved；"
+        "同一问题不得同时出现在 questions 和 unresolved。"
+        "page_probe 是提问前的真实页面只读探索结果：若存在且 ok=true，优先据此判断"
+        "流程方向与元素线索；ok=false 表示探页失败，不要假装已经探到页面内容。"
     )
     return [
         {"role": "system", "content": system},

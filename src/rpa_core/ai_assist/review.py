@@ -16,6 +16,7 @@ from rpa_core.catalog import CommandCatalog
 
 from .contracts import (
     AcceptanceRule,
+    ClarifyQuestion,
     ContractModel,
     ElementRequest,
     GenerationRequest,
@@ -61,6 +62,7 @@ class DraftReview(ContractModel):
     acceptance_spec: list[AcceptanceRule]
     element_requests: list[ElementRequest]
     unresolved: list[str]
+    questions: list[ClarifyQuestion] = Field(default_factory=list)
     capture_items: list[CaptureItem] = Field(default_factory=list)
     changes: list[DraftChange]
     workflow: dict[str, Any]
@@ -205,7 +207,8 @@ def build_review(
         marker = f"capture:{name}"
         if marker not in unresolved:
             unresolved.append(marker)
-    if any(item.startswith("clarify:") for item in unresolved):
+    # 结构化选择题也算未答信息：有 questions 就不能是 ready。
+    if any(item.startswith("clarify:") for item in unresolved) or result.draft.questions:
         status: Literal["ready", "needs_capture", "needs_clarification"] = "needs_clarification"
     elif unresolved:
         status = "needs_capture"
@@ -222,6 +225,7 @@ def build_review(
         acceptance_spec=result.draft.acceptance_spec,
         element_requests=result.draft.element_requests,
         unresolved=unresolved,
+        questions=result.draft.questions,
         capture_items=[
             CaptureItem(
                 name=item[len("capture:"):].strip(),

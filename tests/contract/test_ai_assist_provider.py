@@ -100,6 +100,26 @@ def test_stream_without_text_is_invalid_response() -> None:
     assert caught.value.code == "invalid_response"
 
 
+def test_prompt_includes_page_probe_facts_and_redacts_url() -> None:
+    package = make_package().model_copy(update={
+        "environment": {
+            "platform": "windows",
+            "page_probe": {
+                "ok": True,
+                "url": "https://demo.test/list?token=abc",
+                "title": "列表页",
+                "interactive": [{"tag": "button", "role": "", "text": "查询"}],
+            },
+        },
+    })
+    request = make_request().model_copy(update={"package": package})
+    facts = json.loads(build_prompt_messages(request)[1]["content"])
+    assert facts["page_probe"]["title"] == "列表页"
+    assert facts["page_probe"]["url"] == "https://demo.test/list"
+    assert "token=abc" not in json.dumps(facts, ensure_ascii=False)
+    assert "真实页面只读探索" in build_prompt_messages(request)[0]["content"]
+
+
 def test_prompt_contains_conversation_notes_and_answered_items_rule() -> None:
     """对话式编排：notes 必须进 prompt，且约束「已答信息不再进 unresolved」。"""
     request = make_request().model_copy(update={
@@ -116,6 +136,8 @@ def test_prompt_contains_conversation_notes_and_answered_items_rule() -> None:
     # 对话体验：未决项要收敛成少量可逐条回答的问题，而不是一堵背景描述。
     assert "最多保留 6 条" in system
     assert "可以直接回答" in system
+    # 能选项化的问题必须输出结构化 questions，供前端渲染选择题卡片。
+    assert "questions" in system and "选项 2~5 个" in system
 
 
 def test_prompt_contains_ast_shape_and_reference_rules() -> None:

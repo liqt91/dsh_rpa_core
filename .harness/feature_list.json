@@ -976,6 +976,11 @@
       "id": "m139-s3-draft-annotations",
       "title": "M139 S3 草稿批注：未决项按元素/节点/目标归位并就地回答、统一提交，有批注默认展开；9 条 UI 判据、两刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-s3-choice-cards-page-probe",
+      "title": "M139 S3 选择题卡片+提问前探页：questions 契约、选项点选/自定义统一提交、真实只读探页进 prompt；10 条 UI 判据、四刀负向还原",
+      "passes": true
     }
   ]
 }

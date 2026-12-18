@@ -56,6 +56,23 @@ class ElementRequest(ContractModel):
         return value
 
 
+class ClarifyOption(ContractModel):
+    """选择题的一个可点选项；value 是提交给模型的回答文本。"""
+
+    value: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+
+
+class ClarifyQuestion(ContractModel):
+    """结构化选择题：能选项化的问题就不要写成自由文本未决项。"""
+
+    id: str = Field(min_length=1)
+    question: str = Field(min_length=1)
+    options: list[ClarifyOption] = Field(min_length=2)
+    allow_custom: bool = True
+    target: str | None = None
+
+
 class CapabilityPackage(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     catalog_digest: str = Field(min_length=1)
@@ -85,6 +102,7 @@ class WorkflowDraft(ContractModel):
     acceptance_spec: list[AcceptanceRule] = Field(min_length=1)
     workflow: dict[str, Any]
     element_requests: list[ElementRequest] = Field(default_factory=list)
+    questions: list[ClarifyQuestion] = Field(default_factory=list)
     unresolved: list[str] = Field(default_factory=list)
 
 
