@@ -3463,25 +3463,58 @@ async function pumpAiStream() {
   )
 }
 
-function aiQuestionRow(text) {
-  const row = mk('div', 'aiDraftQuestion')
-  row.append(aiRow(text, 'aiDraftUnresolved'))
-  const reply = mk('button', 'aiDraftReplyBtn', '回复这条')
-  reply.type = 'button'
-  reply.addEventListener('click', () => {
-    if (!el.aiDraftMessage) return
-    el.aiDraftMessage.value = `关于「${text}」：`
-    el.aiDraftMessage.focus()
-  })
-  row.append(reply)
-  return row
-}
-
 function aiActionButton(text, cls, onClick) {
   const btn = mk('button', `aiActionBtn ${cls || ''}`.trim(), text)
   btn.type = 'button'
   btn.addEventListener('click', onClick)
   return btn
+}
+
+// 待确认信息：表单式批量回答，一次提交全部，不再逐条「回复这条」。
+function aiQuestionsForm(items) {
+  const box = mk('div', 'aiDraftBlock aiQuestionsForm')
+  box.append(mk('div', 'aiDraftBlockHead', '需要你确认（填完点「提交全部回答」，留空的暂不处理）'))
+  const fields = []
+  for (const item of items) {
+    const row = mk('div', 'aiDraftQuestionFormRow')
+    row.append(mk('div', 'aiDraftQuestionText', item))
+    const input = mk('textarea', 'aiDraftAnswerInput')
+    input.rows = 1
+    input.placeholder = '填写回答…'
+    row.append(input)
+    box.append(row)
+    fields.push({ question: item, input })
+  }
+  const submit = aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => {
+    const answers = fields.filter((field) => String(field.input.value || '').trim())
+    if (!answers.length) {
+      aiSetNote('至少填写一条回答再提交。', 'error')
+      return
+    }
+    const message = answers
+      .map((field) => `${field.question}：${String(field.input.value).trim()}`)
+      .join('\n')
+    sendAiChat(message)
+  })
+  box.append(submit)
+  return box
+}
+
+// 待捕获元素：显示每个元素的已捕获状态，统一重校验一次清掉已捕获项。
+function aiCaptureForm(items) {
+  const box = mk('div', 'aiDraftBlock aiCaptureForm')
+  box.append(mk('div', 'aiDraftBlockHead', '待捕获元素（在编辑器捕获后点「统一重校验」）'))
+  for (const item of items) {
+    const row = mk('div', 'aiDraftCaptureRow')
+    row.append(aiRow(item.name, 'aiDraftUnresolved'))
+    row.append(mk(
+      'span', `aiCaptureBadge ${item.captured ? 'ok' : 'pending'}`,
+      item.captured ? '已捕获' : '未捕获',
+    ))
+    box.append(row)
+  }
+  box.append(aiActionButton('统一重校验', 'aiActRevalidate', () => revalidateAiDraft()))
+  return box
 }
 
 function aiSummaryParts(review, captureItems, otherItems) {
@@ -3522,7 +3555,9 @@ function renderAiReview(review) {
     ))
   } else {
     const spec = review.goal_spec || {}
-    const captureItems = (review.unresolved || []).filter((item) => String(item).startsWith('capture:'))
+    const captureItems = review.capture_items || (review.unresolved || [])
+      .filter((item) => String(item).startsWith('capture:'))
+      .map((item) => ({ name: String(item).slice('capture:'.length), captured: false }))
     const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
     const badge = mk(
       'span',
@@ -3540,18 +3575,10 @@ function renderAiReview(review) {
       blocks.push(mk('p', 'aiDraftParagraph', part))
     }
     if (otherItems.length) {
-      blocks.push(aiBlock('需要你确认', otherItems.map((item) => aiQuestionRow(item))))
+      blocks.push(aiQuestionsForm(otherItems))
     }
     if (captureItems.length) {
-      // 选项卡在对话里：捕获后点这条消息上的「已捕获，重校验」，没有固定按钮。
-      blocks.push(aiBlock('待捕获元素（先在编辑器捕获，再点对应项重校验）',
-        captureItems.map((item) => {
-          const name = String(item).slice('capture:'.length)
-          const row = mk('div', 'aiDraftQuestion')
-          row.append(aiRow(name, 'aiDraftUnresolved'))
-          row.append(aiActionButton('已捕获，重校验', 'aiActRevalidate', () => revalidateAiDraft()))
-          return row
-        })))
+      blocks.push(aiCaptureForm(captureItems))
     }
     const changes = (review.changes || []).map((change) => {
       const label = change.command || change.kind || change.node_id
@@ -3622,8 +3649,11 @@ function appendUserMessage(text) {
 }
 
 // 与真实聊天一致：同一个输入框，首轮是目标、后续是补充/回答；空输入不发请求。
-async function sendAiChat() {
-  const text = String(el.aiDraftMessage?.value || '').trim()
+// 也接受表单批量提交的回答文本（overrideText），此时不动输入框。
+async function sendAiChat(overrideText = null) {
+  // 点击监听器会把 event 传进来：只有字符串才算覆盖文本（表单批量提交）。
+  const source = typeof overrideText === 'string' ? overrideText : (el.aiDraftMessage?.value || '')
+  const text = String(source).trim()
   if (!text) {
     aiSetNote(AI_DRAFT.id ? '先输入补充或回答。' : '先用一句话描述要做的流程。', 'error')
     return

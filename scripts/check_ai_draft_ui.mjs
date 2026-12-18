@@ -60,7 +60,9 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   const block = mainSrc.slice(from, to)
   assert(!block.includes('innerHTML'), '审阅面用了 innerHTML：模型输出会变成 XSS 入口')
   assert(/\.aiSidebar\s*\{/.test(css), '没有侧边栏样式')
+  assert(css.includes('min(560px'), '侧边栏没有加宽')
   assert(/\.aiActionBtn/.test(css), '没有对话内选项卡样式')
+  assert(/\.aiDraftAnswerInput/.test(css), '没有批量回答表单样式')
 })
 
 // ---- 行为层：带最小 DOM shim 真跑 main.js -------------------------------
@@ -235,8 +237,9 @@ const blockedReview = {
   element_requests: [{ name: '帖子列表', element_kind: 'group', purpose: '抓正文' }],
   changes: [{ op: 'add', node_id: 'n1', kind: 'action', command: 'browser.navigate' }],
   unresolved: ['capture:帖子列表'],
+  capture_items: [{ name: '帖子列表', captured: false }],
 }
-const readyReview = { ...blockedReview, status: 'ready', unresolved: [] }
+const readyReview = { ...blockedReview, status: 'ready', unresolved: [], capture_items: [] }
 
 async function drainStream() {
   for (let index = 0; index < 12; index += 1) {
@@ -286,7 +289,9 @@ await checkAsync('真流式：增量上屏，完成后出助手回复与对话�
     assert(shown.includes(snippet), `助手回复缺 ${snippet}`)
   }
   assert(findByClass(nodeById('aiDraftReview'), 'aiActApply').length === 0, '未决草稿给了应用选项卡')
-  assert(findByClass(nodeById('aiDraftReview'), 'aiActRevalidate').length === 1, '没有对话内重校验选项卡')
+  assert(findByClass(nodeById('aiDraftReview'), 'aiActRevalidate').length === 1, '没有统一重校验选项卡')
+  const badge = findByClass(nodeById('aiDraftReview'), 'aiCaptureBadge')
+  assert(badge.length === 1 && allText(badge[0]).includes('未捕获'), '没有元素捕获状态徽标')
   assert(startsWith()[0].args.draft_id === '', '首轮应该新开 draft')
   assert(allText(nodeById('aiChatLog')).includes('抓取最新帖子的作者和正文'), '用户消息没上屏')
 })
@@ -332,23 +337,43 @@ await checkAsync('后续补充沿用同一 draft，新对话可重新开始', as
   assert(run('AI_DRAFT.id') === '', '新对话没有清空草稿 id')
 })
 
-await checkAsync('待确认信息可点「回复这条」预填，回车发送、Shift+Enter 不发送', async () => {
+await checkAsync('待确认信息用表单批量回答一次提交，回车发送、Shift+Enter 不发送', async () => {
   await nodeById('aiDraftNew').click()
   startResponse = { ok: true, turn_id: 't4', draft_id: 'd6' }
-  const review = { ...blockedReview, unresolved: ['capture:帖子列表', '保存路径未明确'] }
+  const review = {
+    ...blockedReview,
+    unresolved: ['capture:帖子列表', '保存路径未明确', '排序入口未明确'],
+    capture_items: [{ name: '帖子列表', captured: false }],
+  }
   pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd6', review }]
   await sendText('抓取最新帖子的作者和正文')
-  const replies = findByClass(nodeById('aiDraftReview'), 'aiDraftReplyBtn')
-  assert(replies.length === 1, `回复按钮数量不对：${replies.length}`)
-  await replies[0].click()
-  assert(nodeById('aiDraftMessage').value.includes('保存路径未明确'), '回复这条没有预填问题')
+  // 没有逐条「回复这条」按钮，而是表单输入 + 一次提交。
+  assert(findByClass(nodeById('aiDraftReview'), 'aiDraftReplyBtn').length === 0, '仍有逐条回复按钮')
+  const inputs = findByClass(nodeById('aiDraftReview'), 'aiDraftAnswerInput')
+  assert(inputs.length === 2, `批量回答输入框数量不对：${inputs.length}`)
+  inputs[0].value = 'out.json'
+  inputs[1].value = '顶部标签'
   startResponse = { ok: true, turn_id: 't5', draft_id: 'd6' }
   pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd6', review: readyReview }]
   const before = startsWith().length
+  const submit = findByClass(nodeById('aiDraftReview'), 'aiActAnswerAll')
+  assert(submit.length === 1, '没有提交全部回答按钮')
+  await submit[0].click()
+  await settle()
+  await drainStream()
+  assert(startsWith().length === before + 1, '提交全部回答没有发起生成')
+  const sent = startsWith()[startsWith().length - 1]
+  assert(sent.args.message.includes('保存路径未明确：out.json'), '第一条回答没有进提交')
+  assert(sent.args.message.includes('排序入口未明确：顶部标签'), '第二条回答没有进提交')
+  // 输入框 Enter 仍发送、Shift+Enter 不发送。
+  nodeById('aiDraftMessage').value = '再补充一点'
+  startResponse = { ok: true, turn_id: 't6', draft_id: 'd6' }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'd6', review: readyReview }]
+  const enterBefore = startsWith().length
   await nodeById('aiDraftMessage').handlers.keydown[0]({ key: 'Enter', shiftKey: false, preventDefault() {} })
   await settle()
   await drainStream()
-  assert(startsWith().length === before + 1, '回车没有发送')
+  assert(startsWith().length === enterBefore + 1, '回车没有发送')
   const shiftBefore = startsWith().length
   await nodeById('aiDraftMessage').handlers.keydown[0]({ key: 'Enter', shiftKey: true, preventDefault() {} })
   await settle()

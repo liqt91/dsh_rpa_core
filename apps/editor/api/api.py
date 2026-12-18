@@ -104,6 +104,7 @@ from rpa_core.capture_kit import (  # noqa: E402
 )
 from rpa_core.ai_assist import (  # noqa: E402
     DEFAULT_CONFIG_PATH,
+    CaptureItem,
     DraftValidationError,
     FakeModelError,
     GenerationRequest,
@@ -2697,6 +2698,14 @@ def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
     review = entry["review"].model_copy(update={
         "unresolved": unresolved,
         "status": status,
+        "capture_items": [
+            CaptureItem(
+                name=item[len("capture:"):].strip(),
+                captured=item[len("capture:"):].strip() in known,
+            )
+            for item in unresolved
+            if item.startswith("capture:")
+        ],
         "validation": {
             "ok": True,
             "status": status,

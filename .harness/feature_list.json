@@ -966,6 +966,11 @@
       "id": "m139-s3-streaming-sidebar",
       "title": "M139 S3 真流式+右侧聊天侧边栏：SSE delta（实测 319 段）、start/poll 增量、动作全在对话内选项卡；2+3 测试与 8 条 UI 判据、三刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-s3-batch-interactions",
+      "title": "M139 S3 批量交互：确认问题表单一次提交、捕获元素状态徽标+统一重校验、侧边栏加宽 560px；8 条 UI 判据、三刀负向还原",
+      "passes": true
     }
   ]
 }

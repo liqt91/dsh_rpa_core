@@ -61,6 +61,7 @@ from .real_provider import (
     provider_from_env,
 )
 from .review import (
+    CaptureItem,
     DraftChange,
     DraftReview,
     ReviewError,
@@ -91,6 +92,7 @@ __all__ = [
     "FakeElement",
     "FakePage",
     "RunScope",
+    "CaptureItem",
     "CapabilityPackage",
     "DraftChange",
     "DraftReview",

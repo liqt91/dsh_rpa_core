@@ -10,6 +10,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from pydantic import Field
+
 from rpa_core.catalog import CommandCatalog
 
 from .contracts import (
@@ -40,6 +42,13 @@ class DraftChange(ContractModel):
     detail: str | None = None
 
 
+class CaptureItem(ContractModel):
+    """一个待捕获元素及其当前资产状态（供对话内选项卡显示已捕获/未捕获）。"""
+
+    name: str
+    captured: bool = False
+
+
 class DraftReview(ContractModel):
     """给 GUI 看的只读审阅面；不包含模型原文、密钥或完整能力包。"""
 
@@ -52,6 +61,7 @@ class DraftReview(ContractModel):
     acceptance_spec: list[AcceptanceRule]
     element_requests: list[ElementRequest]
     unresolved: list[str]
+    capture_items: list[CaptureItem] = Field(default_factory=list)
     changes: list[DraftChange]
     workflow: dict[str, Any]
     validation: dict[str, Any]
@@ -212,6 +222,14 @@ def build_review(
         acceptance_spec=result.draft.acceptance_spec,
         element_requests=result.draft.element_requests,
         unresolved=unresolved,
+        capture_items=[
+            CaptureItem(
+                name=item[len("capture:"):].strip(),
+                captured=item[len("capture:"):].strip() in known,
+            )
+            for item in unresolved
+            if item.startswith("capture:")
+        ],
         changes=diff_workflows(base_workflow, result.draft.workflow),
         workflow=result.draft.workflow,
         validation={"ok": True, "status": status, "repair_rounds": repair_round},

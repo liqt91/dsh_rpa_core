@@ -1027,7 +1027,7 @@ button.modalLine.refLink:hover { border-color: var(--info); }
 }
 
 /* 右侧聊天侧边栏（对齐 chat demo 的形态）：头部、消息流、底部输入区。 */
-.aiSidebar { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); z-index: 90; }
+.aiSidebar { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 96vw); z-index: 90; }
 .aiSidebar[hidden] { display: none; }
 .aiSidebarBox {
   display: flex; flex-direction: column; height: 100%;
@@ -1053,6 +1053,22 @@ button.modalLine.refLink:hover { border-color: var(--info); }
   white-space: pre-wrap; word-break: break-all;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted);
 }
+
+/* 批量确认表单与元素捕获状态徽标（不再逐条回复/逐条重校验）。 */
+.aiDraftQuestionFormRow { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.aiDraftQuestionText { font-size: 13px; line-height: 1.6; color: var(--text); }
+.aiDraftAnswerInput {
+  min-height: 32px; resize: vertical; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.aiDraftCaptureRow { display: flex; align-items: center; gap: 8px; }
+.aiCaptureBadge {
+  margin-left: auto; font-size: 12px; padding: 1px 8px;
+  border-radius: 999px; border: 1px solid var(--border); color: var(--muted);
+}
+.aiCaptureBadge.ok { color: var(--success); border-color: var(--success); }
+.aiCaptureBadge.pending { color: var(--warn); border-color: var(--warn); }
 
 /* F10 就绪/不可用：贴着「校验元素」按钮，让用户一眼看到热键到底有没有接管。
    不写死颜色（主题令牌），三态只换语义色。 */

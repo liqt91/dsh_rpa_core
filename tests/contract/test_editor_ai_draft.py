@@ -265,6 +265,23 @@ def _wait_stream(editor, turn_id: str) -> tuple[dict, str]:
     raise AssertionError("流式生成超时未完成")
 
 
+def test_capture_items_expose_captured_state(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    blocked = _preview(editor, rel)
+    assert blocked["review"]["capture_items"] == [{"name": "帖子列表", "captured": False}]
+
+    # 同一流程补上元素资产后再生成：待捕获项清零。
+    elements = (editor.WORKSPACE / rel).parent / "elements"
+    elements.mkdir(exist_ok=True)
+    for name in ELEMENTS:
+        (elements / f"{name}.json").write_text(
+            json.dumps({"kind": "browser", "selector": {"css": "#probe"}}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    ready = _preview(editor, rel)
+    assert ready["review"]["capture_items"] == []
+
+
 def test_streaming_start_poll_emits_deltas_then_review(editor) -> None:
     rel = _make_flow(editor)
     document = valid_document()
@@ -371,6 +388,7 @@ def test_revalidate_clears_capture_items_without_calling_model(editor) -> None:
     result = editor.ai_draft_revalidate(preview["draft_id"], rel)
     assert result["review"]["status"] == "ready"
     assert result["review"]["unresolved"] == []
+    assert result["review"]["capture_items"] == []
     assert result["cleared"] == ["capture:帖子列表"]
     # 重校验完全不调模型。
     assert len(provider.calls) == before
