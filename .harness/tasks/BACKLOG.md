@@ -1322,6 +1322,8 @@
     **AI 配置 GUI（2026-12-18）**：首页双入口，12 类 Provider 预设+密钥遮盖+连通测试，对话共用
     注册表；ADR 0028 §1.1 明确轻量客户端非 LangChain、OpenAI SDK/LiteLLM/LangChain 路线对比；
     三刀负向还原，DeepSeek 实测成功。
+    **LangGraph 设计期 pilot（2026-12-18）**：可选 agent extra，SQLite interrupt 跨进程恢复，
+    探页/草稿不重复、hash 稳定；2 测试+两刀负向还原。未接 GUI/真实模型/正式运行，DeepAgents 未引入。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；

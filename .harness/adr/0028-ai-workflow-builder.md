@@ -25,22 +25,34 @@
 S1/S2 只用通用假 Provider、假页面和假时钟；它们属于测试夹具，不是每个业务流程的生成规则。
 真实模型质量评测与实机验收属于后续切片。
 
-### 1.1 Provider 接入路线：轻量 OpenAI 兼容客户端，不引入 LangChain
+### 1.1 Provider 与 Agent 编排路线：轻量模型接入 + LangGraph 设计期 pilot
 
 2026-12-18 定案：Provider 配置使用统一注册表，GUI 只负责选择预设、填写模型/Base URL/密钥和
 连通性测试；实际调用仍是 `real_provider.py` 的 OpenAI Chat Completions + SSE 薄客户端。
-**当前对话与流程编排不基于 LangChain**，也不为「支持很多厂商」而引入厂商 SDK 全家桶。
+**现有对话不基于 LangChain**，不为「支持很多厂商」而引入厂商 SDK 全家桶。
 
 | 路线 | 优势 | 代价与适用边界 |
 |---|---|---|
 | 当前轻量客户端 | 无新增依赖；SSE、错误码、脱敏、结构化输出和测试替身完全可控；桌面包小 | 厂商特殊参数要显式适配；重试/回退/成本统计不自带 |
-| OpenAI 官方 SDK | 兼容端点接入省心、类型和 SSE 解析成熟 | 仍需维护各厂商 base_url 与兼容差异；引入新依赖但不会替代编排层 |
+| OpenAI 官方 SDK | 兼容端点接入省心、类型和 SSE 解析成熟 | 仍需维护各厂商 base_url 与兼容差异；不替代编排层 |
 | LiteLLM | 厂商覆盖广，统一异常，适合回退、路由、成本统计 | 依赖与全局配置治理成本更高；只有确需这些能力时才值得引入 |
-| LangChain | 适合多轮工具调用、Agent 图、记忆和 LangSmith 生态 | 不解决本项目的 AST 校验/授权/元素契约；依赖重，不能拿它替代确定性运行层 |
+| LangChain | 标准 Agent 循环、模型/工具/middleware 抽象 | 不解决本项目的 AST 校验/授权/元素契约，不能替代确定性运行层 |
+| LangGraph | 显式状态图、checkpoint、interrupt、流式事件、子图与历史恢复 | 恢复不能重放真实副作用；只接设计期，产出已批准草稿 |
 
-因此：多 Provider 是**配置问题**，不是引入 Agent 框架的理由。若未来出现大量非 OpenAI 原生协议、
-自动回退/成本路由需求，可再评 LiteLLM；若未来真正需要多轮工具调用图，再单独评 LangChain，
-且仍不得让 LangChain 生成的内容绕过现有 Draft→校验→审阅→确定性 AST 运行链。
+多 Provider 是**配置问题**，不是引入 Agent 框架的理由；但设计期的「探索→草稿→校验→人工审阅」
+确实是确定性节点与 Agent 节点混合的一张图。维护者同日拍板先做 LangGraph 小型验证，
+不是继续用「框架太重」否决它。
+
+pilot 落在 `ai_assist/langgraph_pilot.py`，使用可选 `agent` extra（LangGraph + SQLite checkpoint）：
+`explore → draft → review(interrupt) → finalize`。复用真实 Draft 校验，探页/模型为确定性替身，
+事件日志用于副作用计数。验收结果：真正换一个 Python 进程后从同一 SQLite thread 恢复，
+`explore/draft` 均仍只执行 1 次、定稿 hash 稳定；两个独立 thread 的 hash 一致。注入恢复时重复
+探页、绕过 interrupt 两刀均精确红并 md5 还原。
+
+**pilot 通过只证明 LangGraph 适合设计期恢复与人工审阅**，尚未接 GUI、真实模型、真实页面或正式
+运行。后续接入必须保持：LangGraph 只产出已批准 draft+hash；现有 compiler/runtime 不依赖它；
+checkpoint 恢复不得重复点击/输入/提交等外部副作用。DeepAgents 仍只作为探索子图的后续实验，
+不在本 pilot 引入。
 
 Provider 预设覆盖 DeepSeek、Kimi、OpenAI、通义千问、智谱、豆包、OpenRouter、Gemini、
 Claude 兼容入口、Ollama、LM Studio 和自定义 OpenAI 兼容服务。Claude 兼容层按其官方限制

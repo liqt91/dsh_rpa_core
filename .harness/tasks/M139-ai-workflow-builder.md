@@ -403,6 +403,18 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
   8/8；DeepSeek 实际 check-provider 成功。留空误删旧密钥、Claude 退回不兼容参数、两处清空
   密钥同时移除三刀均精确红并 md5 还原。vite dist 已重建。
 
+## LangGraph 设计期小型验证（2026-12-18）
+
+- **范围**：独立 `langgraph_pilot.py`，可选 `agent` extra（LangGraph 1.3.4 + SQLite checkpoint），
+  不接 GUI、真实模型、真实页面或正式运行；现有 Provider/compiler/runtime 不变。
+- **图**：`explore → draft → review(interrupt) → finalize`；复用真实 Draft 校验，探页/模型为
+  确定性替身，事件日志记录副作用次数，定稿输出 draft hash。
+- **验收**：2 条测试通过。真正换一个 Python 进程从同一 SQLite thread 恢复后，explore/draft
+  均仍各 1 次、定稿 hash 稳定；两个独立 thread 的 hash 一致。恢复时重复探页、绕过 interrupt
+  两刀均精确红并 md5 还原。
+- **边界**：pilot 通过只证明 LangGraph 适合设计期恢复与人工审阅；后续 GUI 接入不得恢复时
+  重放真实点击/输入/提交，DeepAgents 仍未引入。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

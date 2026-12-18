@@ -991,6 +991,11 @@
       "id": "m139-ai-provider-config-gui",
       "title": "M139 AI 配置 GUI：首页入口+12 类 OpenAI 兼容/本地 Provider、密钥遮盖与连通测试；对话共用注册表，路线对比入 ADR，三刀负向还原",
       "passes": true
+    },
+    {
+      "id": "m139-langgraph-design-pilot",
+      "title": "M139 LangGraph 设计期 pilot：SQLite interrupt 跨进程恢复，探页/草稿不重复、定稿 hash 稳定；2 测试+两刀负向还原，未接正式运行",
+      "passes": true
     }
   ]
 }
