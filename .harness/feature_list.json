@@ -1016,6 +1016,36 @@
       "id": "m139-page-probe-authorization",
       "title": "M139 网页探页前置授权：PageProbeInterrupt→只读探页→生成，URL 卡片明确范围，未授权零探页零模型；49 测试+12 UI+两刀负向",
       "passes": true
+    },
+    {
+      "id": "m139-apa-agent-loop",
+      "title": "M139 APA 目标驱动受限循环：S1～S5 全部验收，受限探索/生成修复/人工介入/幂等定稿/确定性运行闭环",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s1-action-kernel",
+      "title": "M139 APA-S1：封闭 NextAction+PolicyGate+SQLite ActionJournal，41 测试+14 组负向还原，全门禁末行通过",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s2-readonly-loop",
+      "title": "M139 APA-S2：LangGraph 只读循环、URL 授权与跨进程不重复探页，16 测试+13 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s3-draft-repair",
+      "title": "M139 APA-S3：真实 Provider 决策+草稿校验/有界修复，DeepSeek ready，9 测试+10 组负向还原",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s4-gui-recovery",
+      "title": "M139 APA-S4：PPX 主链/过程步骤/中断交互与崩溃不重放，28 契约+13 UI+9 组负向",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s5-idempotent-apply",
+      "title": "M139 APA-S5：draft/file hash 幂等定稿与无模型真实运行，32 契约+7 组负向，全门禁通过",
+      "passes": true
     }
   ]
 }

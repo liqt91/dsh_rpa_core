@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 import time
 import types
@@ -273,6 +274,36 @@ class _StreamFake:
         self.document = document
         self.chunks = chunks
         self.calls = []
+        self.decision_calls = []
+
+    def decide(self, state):
+        self.decision_calls.append(state)
+        context = state.decision_context
+        index = len(self.decision_calls)
+        if state.validation_failed:
+            return {
+                "kind": "repair_draft",
+                "action_id": f"r{index}",
+                "state_version": state.state_version,
+                "args": {"validation_errors": context.get("validation_errors", [])},
+            }
+        notes = context.get("clarifications") or []
+        source = notes[-1] if notes else context.get("goal", "")
+        match = re.search(r"https?://[^\s，。；、）)\"']+", source)
+        url = match.group(0) if match else None
+        if url and (not context.get("observations") or state.authorized_probe_url != url):
+            return {
+                "kind": "probe_page",
+                "action_id": f"p{index}",
+                "state_version": state.state_version,
+                "args": {"url": url},
+            }
+        return {
+            "kind": "generate_draft",
+            "action_id": f"g{index}",
+            "state_version": state.state_version,
+            "args": {"goal": context.get("goal", GOAL)},
+        }
 
     def stream(self, request, on_delta):
         self.calls.append(request)
@@ -594,3 +625,248 @@ def test_ai_config_rejects_unknown_provider_and_missing_fields(editor) -> None:
     assert unknown["ok"] is False and unknown["code"] == "unknown_provider"
     missing = editor.ai_config_save("deepseek", "", "https://api.deepseek.com")
     assert missing["ok"] is False and missing["code"] == "MODEL_REQUIRED"
+
+
+def test_apa_steps_and_capture_wait_are_visible_in_poll(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    editor._AI_TEST_PROVIDER = _StreamFake(document, [json.dumps(document)])
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    result, _ = _wait_stream(editor, started["turn_id"])
+    assert result["waiting"] == "element_capture"
+    assert result["review"]["status"] == "needs_capture"
+    steps = result["steps"]
+    assert {"decide", "generate_draft", "validate", "capture"} <= {
+        item["kind"] for item in steps
+    }
+    validate = [item for item in steps if item["kind"] == "validate"]
+    assert [item["status"] for item in validate] == ["running", "done"]
+    assert steps[-1] == {"kind": "capture", "status": "waiting", "detail": ""}
+
+
+def test_clarify_answer_resumes_same_checkpoint_without_regenerating_early(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document)])
+    editor._AI_TEST_PROVIDER = provider
+    original_decide = provider.decide
+    first = [True]
+
+    def decide(state):
+        if first[0]:
+            first[0] = False
+            provider.decision_calls.append(state)
+            return {
+                "kind": "ask_user",
+                "action_id": "q1",
+                "state_version": state.state_version,
+                "args": {
+                    "questions": [{
+                        "id": "q-mode",
+                        "question": "是否需要网页？",
+                        "options": [
+                            {"value": "不需要网页", "label": "只记录日志"},
+                            {"value": "需要网页", "label": "打开网页"},
+                        ],
+                    }]
+                },
+            }
+        return original_decide(state)
+
+    provider.decide = decide
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    waiting, _ = _wait_stream(editor, started["turn_id"])
+    assert waiting["waiting"] == "clarify"
+    assert waiting["clarification"]["questions"][0]["id"] == "q-mode"
+    assert provider.calls == []
+
+    responded = editor.ai_draft_respond(started["draft_id"], rel, "不需要网页")
+    result, _ = _wait_stream(editor, responded["turn_id"])
+    assert result["review"]["status"] == "ready"
+    assert provider.calls[-1].notes == ["不需要网页"]
+    assert result["draft_id"] == started["draft_id"]
+
+
+def test_capture_revalidate_updates_checkpoint_ready_after_memory_reset(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document)])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    waiting, _ = _wait_stream(editor, started["turn_id"])
+    assert waiting["waiting"] == "element_capture"
+    before = len(provider.calls)
+    elements = (editor.WORKSPACE / rel).parent / "elements"
+    elements.mkdir(exist_ok=True)
+    for name in ELEMENTS:
+        (elements / f"{name}.json").write_text(
+            json.dumps({"kind": "browser", "selector": {"css": "#probe"}}),
+            encoding="utf-8",
+        )
+    revalidated = editor.ai_draft_revalidate(started["draft_id"], rel)
+    assert revalidated["review"]["status"] == "ready"
+    assert len(provider.calls) == before
+    editor._AI_DRAFTS.clear()
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    restored = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
+    assert restored["agent"]["ready"] is True
+    assert restored["review"]["status"] == "ready"
+
+
+def _start_apa_ready(editor, rel: str) -> dict:
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document)])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    result, _ = _wait_stream(editor, started["turn_id"])
+    assert result["review"]["status"] == "ready"
+    return started
+
+
+def test_apply_crash_after_file_replace_recovers_without_second_write(
+    editor, monkeypatch,
+) -> None:
+    rel = _make_flow(editor)
+    started = _start_apa_ready(editor, rel)
+    target = editor.WORKSPACE / rel
+    original_replace = editor.os.replace
+
+    class Crash(BaseException):
+        pass
+
+    def replace_then_crash(source, destination):
+        original_replace(source, destination)
+        raise Crash("process died after replace")
+
+    monkeypatch.setattr(editor.os, "replace", replace_then_crash)
+    with pytest.raises(Crash):
+        editor.ai_draft_apply(started["draft_id"], rel)
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    saved = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
+    journal = saved["session"]["apply"]
+    assert journal["status"] == "started"
+    assert saved["agent"]["applied"] is False
+    assert editor._sha256(target.read_bytes()) == journal["target_sha"]
+
+    monkeypatch.setattr(editor.os, "replace", original_replace)
+    editor._AI_DRAFTS.clear()
+
+    def forbidden_replace(source, destination):
+        raise AssertionError("恢复不得再次写文件")
+
+    monkeypatch.setattr(editor.os, "replace", forbidden_replace)
+    recovered = editor.ai_draft_apply(started["draft_id"], rel)
+    assert recovered["ok"] is True, recovered
+    assert recovered["recovered"] is True
+    restored = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
+    assert restored["agent"]["applied"] is True
+    assert restored["session"]["apply"]["status"] == "applied"
+
+
+def test_apply_crash_before_file_replace_can_retry(editor, monkeypatch) -> None:
+    rel = _make_flow(editor)
+    started = _start_apa_ready(editor, rel)
+    target = editor.WORKSPACE / rel
+    before = target.read_bytes()
+    original_replace = editor.os.replace
+
+    class Crash(BaseException):
+        pass
+
+    def crash_before_replace(source, destination):
+        raise Crash("process died before replace")
+
+    monkeypatch.setattr(editor.os, "replace", crash_before_replace)
+    with pytest.raises(Crash):
+        editor.ai_draft_apply(started["draft_id"], rel)
+    assert target.read_bytes() == before
+    monkeypatch.setattr(editor.os, "replace", original_replace)
+    editor._AI_DRAFTS.clear()
+    applied = editor.ai_draft_apply(started["draft_id"], rel)
+    assert applied["ok"] is True, applied
+    assert applied["recovered"] is False
+    assert target.read_bytes() != before
+
+
+def test_apply_recovery_refuses_later_user_edit(editor, monkeypatch) -> None:
+    rel = _make_flow(editor)
+    started = _start_apa_ready(editor, rel)
+    target = editor.WORKSPACE / rel
+    original_replace = editor.os.replace
+
+    class Crash(BaseException):
+        pass
+
+    def replace_then_crash(source, destination):
+        original_replace(source, destination)
+        raise Crash("process died after replace")
+
+    monkeypatch.setattr(editor.os, "replace", replace_then_crash)
+    with pytest.raises(Crash):
+        editor.ai_draft_apply(started["draft_id"], rel)
+    monkeypatch.setattr(editor.os, "replace", original_replace)
+    target.write_bytes(target.read_bytes() + b"\n")
+    changed = target.read_bytes()
+    editor._AI_DRAFTS.clear()
+    rejected = editor.ai_draft_apply(started["draft_id"], rel)
+    assert rejected["ok"] is False
+    assert rejected["code"] == "FLOW_CHANGED"
+    assert target.read_bytes() == changed
+
+
+def test_apa_unresolved_draft_cannot_start_apply_journal(editor) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document)])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    waiting, _ = _wait_stream(editor, started["turn_id"])
+    assert waiting["waiting"] == "element_capture"
+    target = editor.WORKSPACE / rel
+    before = target.read_bytes()
+    rejected = editor.ai_draft_apply(started["draft_id"], rel)
+    assert rejected["ok"] is False
+    assert rejected["code"] == "DRAFT_UNRESOLVED"
+    assert target.read_bytes() == before
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    saved = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
+    assert "apply" not in saved["session"]
+
+
+def test_apply_rejects_draft_changed_after_journal_started(editor, monkeypatch) -> None:
+    rel = _make_flow(editor)
+    started = _start_apa_ready(editor, rel)
+    original_replace = editor.os.replace
+
+    class Crash(BaseException):
+        pass
+
+    def replace_then_crash(source, destination):
+        original_replace(source, destination)
+        raise Crash("process died after replace")
+
+    monkeypatch.setattr(editor.os, "replace", replace_then_crash)
+    with pytest.raises(Crash):
+        editor.ai_draft_apply(started["draft_id"], rel)
+    monkeypatch.setattr(editor.os, "replace", original_replace)
+    from rpa_core.ai_assist.langgraph_agent import (
+        read_exploration_state,
+        update_exploration_state,
+    )
+    saved = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
+    changed_draft = dict(saved["draft"])
+    changed_draft["goal_spec"] = {**changed_draft["goal_spec"], "goal": "已被改变的目标"}
+    update_exploration_state(
+        editor._ai_dialog_db_path(),
+        started["draft_id"],
+        {"draft": changed_draft},
+    )
+    editor._AI_DRAFTS.clear()
+    rejected = editor.ai_draft_apply(started["draft_id"], rel)
+    assert rejected["ok"] is False
+    assert rejected["code"] == "APPLY_STALE"

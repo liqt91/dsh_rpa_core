@@ -106,7 +106,7 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(html.includes('class="aiSidebar"'), '不是右侧聊天侧边栏')
   assert(!html.includes('id="aiDraftApply"'), '仍有固定的应用按钮')
   assert(!html.includes('id="aiDraftRevalidate"'), '仍有固定的重校验按钮')
-  for (const rpc of ['rpa.aiDraftStart', 'rpa.aiDraftAuthorize', 'rpa.aiDraftPoll', 'rpa.aiDraftRevalidate', 'rpa.aiDraftApply']) {
+  for (const rpc of ['rpa.aiDraftStart', 'rpa.aiDraftAuthorize', 'rpa.aiDraftRespond', 'rpa.aiDraftPoll', 'rpa.aiDraftRevalidate', 'rpa.aiDraftApply']) {
     assert(mainSrc.includes(`'${rpc}'`), `没有 ${rpc}`)
   }
   const from = mainSrc.indexOf('/* ---- 设计期 AI 草稿审阅')
@@ -120,6 +120,7 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(/\.aiDraftAnswerInput/.test(css), '没有批量回答表单样式')
   assert(/\.aiDraftAnnotation/.test(css), '没有草稿批注样式')
   assert(/\.aiChoiceOption/.test(css), '没有选择题卡片样式')
+  assert(/\.aiStepRow/.test(css), '没有 APA 过程步骤样式')
 })
 
 check('按钮配色：主按钮与选中项在默认/悬停态都保持蓝底白字', () => {
@@ -254,6 +255,7 @@ const doc = {
 const calls = []
 let startResponse = null
 let authorizeResponse = null
+let respondResponse = null
 let pollResponses = []
 let revalidateResponse = null
 let applyResponse = null
@@ -267,6 +269,7 @@ const sandbox = {
       }
       if (name === 'rpa.aiDraftStart') return startResponse
       if (name === 'rpa.aiDraftAuthorize') return authorizeResponse
+      if (name === 'rpa.aiDraftRespond') return respondResponse
       if (name === 'rpa.aiDraftPoll') {
         return pollResponses.length
           ? pollResponses.shift()
@@ -350,7 +353,11 @@ await checkAsync('真流式：增量上屏，完成后出助手回复与对话�
   await nodeById('aiDraftNew').click()
   startResponse = { ok: true, turn_id: 't1', draft_id: 'd1' }
   pollResponses = [
-    { ok: true, delta: '{"goal":', done: false },
+    {
+      ok: true, delta: '{"goal":', done: false,
+      steps: [{ kind: 'decide', status: 'done', detail: 'generate_draft' },
+        { kind: 'generate_draft', status: 'running', detail: '' }],
+    },
     { ok: true, delta: '"x"}', done: true, draft_id: 'd1', review: blockedReview },
   ]
   nodeById('aiDraftProvider').value = 'fake'
@@ -359,6 +366,9 @@ await checkAsync('真流式：增量上屏，完成后出助手回复与对话�
   await settle()
   // 第一段 delta 已经上屏（不是拿到全文才显示）。
   assert(allText(nodeById('aiChatLog')).includes('{"goal":'), '流式 delta 没有实时上屏')
+  const stepText = allText(nodeById('aiChatLog'))
+  assert(stepText.includes('判断下一步') && stepText.includes('生成草稿'), 'APA 真实步骤没有上屏')
+  assert(findByClass(nodeById('aiChatLog'), 'aiStepRow').length === 2, '过程步骤数量不对')
   await drainStream()
   const shown = allText(nodeById('aiDraftReview'))
   for (const snippet of ['AI 助手', '中文元素', 'fake/fake-draft']) {
@@ -445,6 +455,38 @@ await checkAsync('网页目标先列探页动作，点击授权后才继续生�
   assert(authorized?.args.draft_id === 'da', '授权 RPC 没有沿用草稿会话')
   assert(run('AI_DRAFT.review.status') === 'ready', '授权后没有继续到草稿审阅')
   assert(allText(nodeById('aiChatLog')).includes('需要探页授权'), '授权历史卡片没有保留')
+})
+
+await checkAsync('ClarifyInterrupt 显示等待原因，选择题回答恢复原等待点', async () => {
+  await nodeById('aiDraftNew').click()
+  startResponse = { ok: true, turn_id: 'tc0', draft_id: 'dc' }
+  pollResponses = [{
+    ok: true, delta: '', done: true, draft_id: 'dc',
+    clarification: {
+      kind: 'clarify', draft_id: 'dc',
+      questions: [{
+        id: 'q-start', question: '从哪个页面开始？', allow_custom: true,
+        options: [{ value: 'https://demo.test/', label: '示例页' },
+          { value: 'https://other.test/', label: '其它页' }],
+      }],
+    },
+  }]
+  await sendText('需要采集，但还缺信息')
+  assert(allText(nodeById('aiDraftReview')).includes('等待补充信息'), '没有澄清等待原因')
+  const options = findByClass(nodeById('aiDraftReview'), 'aiChoiceOption')
+  assert(options.length === 2, '澄清选择题没有渲染')
+  await options[0].click()
+  respondResponse = { ok: true, turn_id: 'tc1', draft_id: 'dc' }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'dc', review: readyReview }]
+  const beforeRespond = startsWith().length
+  await findByClass(nodeById('aiDraftReview'), 'aiActAnswerAll')[0].click()
+  await settle()
+  await drainStream()
+  const responded = calls.find((call) => call.name === 'rpa.aiDraftRespond')
+  assert(responded?.args.draft_id === 'dc', '回答没有走 ClarifyInterrupt 恢复 RPC')
+  assert(responded.args.message.includes('https://demo.test/'), '选择答案没有提交')
+  assert(startsWith().length === beforeRespond, '澄清回答错误地新开了生成轮次')
+  assert(run('AI_DRAFT.review.status') === 'ready', '回答后没有继续到审阅')
 })
 
 await checkAsync('待确认信息用表单批量回答一次提交，回车发送、Shift+Enter 不发送', async () => {

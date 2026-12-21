@@ -18,6 +18,7 @@ from .contracts import (
     AcceptanceRule,
     ClarifyQuestion,
     ContractModel,
+    DraftValidationResult,
     ElementRequest,
     GenerationRequest,
     GoalSpec,
@@ -171,6 +172,56 @@ def referenced_elements(workflow: dict[str, Any]) -> set[str]:
     return names
 
 
+def review_validated(
+    result: DraftValidationResult,
+    request: GenerationRequest,
+    *,
+    draft_id: str,
+    provider_name: str,
+    model_name: str,
+    repair_round: int,
+    base_workflow: dict[str, Any] | None = None,
+) -> ReviewResult:
+    """纯函数：把已校验草稿变成审阅面，不调用模型。"""
+    unresolved = list(result.draft.unresolved)
+    known = set(request.package.existing_elements)
+    missing = sorted(referenced_elements(result.draft.workflow) - known)
+    for name in missing:
+        marker = f"capture:{name}"
+        if marker not in unresolved:
+            unresolved.append(marker)
+    if any(item.startswith("clarify:") for item in unresolved) or result.draft.questions:
+        status: Literal["ready", "needs_capture", "needs_clarification"] = "needs_clarification"
+    elif unresolved:
+        status = "needs_capture"
+    else:
+        status = "ready"
+    review = DraftReview(
+        draft_id=draft_id,
+        status=status,
+        provider=provider_name,
+        model=model_name,
+        catalog_digest=result.draft.catalog_digest,
+        goal_spec=result.draft.goal_spec,
+        acceptance_spec=result.draft.acceptance_spec,
+        element_requests=result.draft.element_requests,
+        unresolved=unresolved,
+        questions=result.draft.questions,
+        capture_items=[
+            CaptureItem(
+                name=item[len("capture:"):].strip(),
+                captured=item[len("capture:"):].strip() in known,
+            )
+            for item in unresolved
+            if item.startswith("capture:")
+        ],
+        changes=diff_workflows(base_workflow, result.draft.workflow),
+        workflow=result.draft.workflow,
+        validation={"ok": True, "status": status, "repair_rounds": repair_round},
+    )
+    return ReviewResult(review=review, draft=result.draft, repair_rounds=repair_round)
+
+
 def build_review(
     request: GenerationRequest,
     provider: ModelProvider,
@@ -200,42 +251,12 @@ def build_review(
     if result is None:  # pragma: no cover - 循环必然 return/raise，留作防御
         raise ReviewError("no_review", "审阅流程没有产出草稿")
 
-    unresolved = list(result.draft.unresolved)
-    known = set(request.package.existing_elements)
-    missing = sorted(referenced_elements(result.draft.workflow) - known)
-    for name in missing:
-        marker = f"capture:{name}"
-        if marker not in unresolved:
-            unresolved.append(marker)
-    # 结构化选择题也算未答信息：有 questions 就不能是 ready。
-    if any(item.startswith("clarify:") for item in unresolved) or result.draft.questions:
-        status: Literal["ready", "needs_capture", "needs_clarification"] = "needs_clarification"
-    elif unresolved:
-        status = "needs_capture"
-    else:
-        status = "ready"
-
-    review = DraftReview(
+    return review_validated(
+        result,
+        request,
         draft_id=draft_id,
-        status=status,
-        provider=provider_name,
-        model=model_name,
-        catalog_digest=result.draft.catalog_digest,
-        goal_spec=result.draft.goal_spec,
-        acceptance_spec=result.draft.acceptance_spec,
-        element_requests=result.draft.element_requests,
-        unresolved=unresolved,
-        questions=result.draft.questions,
-        capture_items=[
-            CaptureItem(
-                name=item[len("capture:"):].strip(),
-                captured=item[len("capture:"):].strip() in known,
-            )
-            for item in unresolved
-            if item.startswith("capture:")
-        ],
-        changes=diff_workflows(base_workflow, result.draft.workflow),
-        workflow=result.draft.workflow,
-        validation={"ok": True, "status": status, "repair_rounds": repair_round},
+        provider_name=provider_name,
+        model_name=model_name,
+        repair_round=repair_round,
+        base_workflow=base_workflow,
     )
-    return ReviewResult(review=review, draft=result.draft, repair_rounds=repair_round)

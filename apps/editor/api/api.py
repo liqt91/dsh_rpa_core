@@ -2629,6 +2629,9 @@ class _DeltaProvider:
         self.provider = provider
         self.on_delta = on_delta
 
+    def decide(self, state: Any) -> dict[str, Any]:
+        return self.provider.decide(state)
+
     def generate(self, request: Any) -> str:
         stream = getattr(self.provider, "stream", None)
         if callable(stream):
@@ -2639,17 +2642,11 @@ class _DeltaProvider:
         return text
 
 
-def _ai_generate_review(
+def _ai_flow_package(
     path: str,
-    goal: str,
-    notes: list[str],
-    provider: str,
-    config_path: str,
-    draft_id: str,
-    on_delta: Any = None,
     page_facts: dict[str, Any] | None = None,
-) -> tuple[Any, bytes]:
-    """按当前流程快照 + 原目标 + 全部对话补充生成审阅面（模型只在这一步被调用）。"""
+) -> tuple[dict[str, Any], bytes, Any, Any]:
+    """从当前流程现算 APA 能力包；生成与主对话共用同一事实源。"""
     target = _flow_path(path)
     document, raw = _read_document(target)
     Workflow.model_validate(document)
@@ -2670,6 +2667,21 @@ def _ai_generate_review(
         existing_elements=_present_elements(path),
         environment=environment,
     )
+    return document, raw, catalog, package
+
+
+def _ai_generate_review(
+    path: str,
+    goal: str,
+    notes: list[str],
+    provider: str,
+    config_path: str,
+    draft_id: str,
+    on_delta: Any = None,
+    page_facts: dict[str, Any] | None = None,
+) -> tuple[Any, bytes]:
+    """按当前流程快照 + 原目标 + 全部对话补充生成审阅面（模型只在这一步被调用）。"""
+    document, raw, catalog, package = _ai_flow_package(path, page_facts)
     model, provider_name, model_name = _ai_provider(provider, config_path)
     if on_delta is not None:
         model = _DeltaProvider(model, on_delta)
@@ -2855,21 +2867,24 @@ def _ai_dialog_db_path() -> Path:
 
 
 def _ai_entry_from_dialog(state: dict[str, Any]) -> dict[str, Any]:
-    """把 LangGraph checkpoint 恢复成现有审阅/应用 RPC 的内存条目。"""
+    """把 APA checkpoint 恢复成现有审阅/应用 RPC 的内存条目。"""
+    session = state.get("session") or {}
+    agent = state.get("agent") or {}
+    observations = state.get("observations") or []
+    page_facts = None
+    if observations and observations[-1]["result"]["status"] == "succeeded":
+        page_facts = {"ok": True, **observations[-1]["result"]["output"]}
     return {
-        "path": state["path"],
+        "path": session["path"],
         "goal": state["goal"],
-        "messages": list(state.get("messages", [])),
-        "provider": state.get("provider", "deepseek"),
-        "config_path": state.get("config_path", ""),
-        "sha": state["sha"],
+        "messages": list(state.get("clarifications", [])),
+        "provider": session.get("provider", "deepseek"),
+        "config_path": session.get("config_path", ""),
+        "sha": session["base_sha"],
         "review": DraftReview.model_validate(state["review"]),
         "draft": WorkflowDraft.model_validate(state["draft"]),
-        "page_facts": state.get("page_facts"),
-        "requires_explore": bool(state.get("requires_explore", False)),
-        "probe_url": state.get("probe_url", ""),
-        "probe_authorized": bool(state.get("probe_authorized", False)),
-        "applied": bool(state.get("applied", False)),
+        "page_facts": page_facts,
+        "applied": bool(agent.get("applied", False)),
     }
 
 
@@ -2878,13 +2893,13 @@ def _ai_restore_draft(draft_id: str) -> dict[str, Any] | None:
     if entry is not None:
         return entry
     try:
-        from rpa_core.ai_assist.langgraph_dialog import read_conversation
-        state = read_conversation(_ai_dialog_db_path(), draft_id)
+        from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+        state = read_exploration_state(_ai_dialog_db_path(), draft_id)
     except ImportError as exc:
         raise ProviderError(
             "agent_dependency_missing", "请先安装 agent extra（LangGraph + SQLite）",
         ) from exc
-    if not state or not state.get("review"):
+    if not state or not state.get("review") or not state.get("draft"):
         return None
     entry = _ai_entry_from_dialog(state)
     _AI_DRAFTS[draft_id] = entry
@@ -2892,13 +2907,24 @@ def _ai_restore_draft(draft_id: str) -> dict[str, Any] | None:
 
 
 def _ai_update_dialog(draft_id: str, values: dict[str, Any]) -> None:
-    # preview/message 是未接图的兼容 RPC；主对话有 SQLite 时才回写 checkpoint。
+    from rpa_core.ai_assist.langgraph_agent import (
+        read_exploration_state,
+        update_exploration_state,
+    )
     if not _ai_dialog_db_path().exists():
         return
-    from rpa_core.ai_assist.langgraph_dialog import read_conversation, update_conversation
-    if read_conversation(_ai_dialog_db_path(), draft_id) is None:
+    saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
+    if saved is None:
         return
-    update_conversation(_ai_dialog_db_path(), draft_id, values)
+    updates = dict(values)
+    agent = dict(saved.get("agent") or {})
+    if "review" in updates:
+        agent["ready"] = updates["review"].get("status") == "ready"
+    if "applied" in updates:
+        agent["applied"] = bool(updates.pop("applied"))
+    if agent:
+        updates["agent"] = agent
+    update_exploration_state(_ai_dialog_db_path(), draft_id, updates)
 
 
 def _ai_stream_worker(turn_id: str) -> None:
@@ -2908,67 +2934,94 @@ def _ai_stream_worker(turn_id: str) -> None:
         with _AI_STREAM_LOCK:
             state["buffer"].append(text)
 
-    def explore_fn(dialog_state: dict[str, Any]) -> dict[str, Any] | None:
-        return probe_page(dialog_state["probe_url"], client=ExtensionExecClient())
+    def on_event(event: dict[str, Any]) -> None:
+        with _AI_STREAM_LOCK:
+            state["steps"].append(event)
+            del state["steps"][:-100]
 
-    def detect_probe_fn(
-        dialog_state: dict[str, Any], message: str,
-    ) -> dict[str, Any]:
-        url = extract_url(message)
-        if not url or (
-            url == dialog_state.get("probe_url") and dialog_state.get("page_facts") is not None
-        ):
-            return {}
-        return {
-            "requires_explore": True,
-            "probe_url": url,
-            "probe_authorized": False,
-            "page_facts": None,
-        }
-
-    def generate_fn(dialog_state: dict[str, Any]) -> dict[str, Any]:
-        result, raw = _ai_generate_review(
-            dialog_state["path"], dialog_state["goal"], dialog_state.get("messages", []),
-            dialog_state["provider"], dialog_state["config_path"], dialog_state["draft_id"],
-            on_delta=on_delta,
-            page_facts=dialog_state.get("page_facts"),
+    def probe_fn(url: str, timeout_seconds: float) -> dict[str, Any]:
+        return probe_page(
+            url,
+            client=ExtensionExecClient(),
+            timeout_seconds=timeout_seconds,
         )
-        return {
-            "draft": result.draft.model_dump(mode="json"),
-            "review": result.review.model_dump(mode="json"),
-            "sha": _sha256(raw),
-        }
 
     try:
-        from rpa_core.ai_assist.langgraph_dialog import run_turn
-        initial = {
-            "draft_id": state["draft_id"],
-            "path": state["path"],
-            "goal": state["goal"],
-            "messages": state["notes"],
-            "provider": state["provider"],
-            "config_path": state["config_path"],
-            "page_facts": state.get("page_facts"),
-            "requires_explore": state.get("requires_explore", False),
-            "probe_url": state.get("probe_url", ""),
-            "probe_authorized": state.get("probe_authorized", False),
-            "applied": False,
-        }
-        dialog = run_turn(
-            _ai_dialog_db_path(), state["draft_id"], initial,
-            explore_fn=explore_fn,
-            generate_fn=generate_fn,
-            detect_probe_fn=detect_probe_fn,
-            resume_message=state["message"] if state["resume"] else None,
-            authorize_probe=state.get("authorize_probe", False),
+        from rpa_core.ai_assist import RunScope
+        from rpa_core.ai_assist.langgraph_agent import (
+            read_exploration_state,
+            run_exploration,
         )
-        pending = dialog.get("pending_interrupt") or {}
-        if pending.get("kind") == "page_probe_authorization":
+
+        model, provider_name, model_name = _ai_provider(
+            state["provider"], state["config_path"],
+        )
+        model = _DeltaProvider(model, on_delta)
+        initial = not state["resume"]
+        if initial:
+            document, raw, catalog, package = _ai_flow_package(state["path"])
+            session = {
+                "path": state["path"],
+                "provider": state["provider"],
+                "config_path": state["config_path"],
+                "base_sha": _sha256(raw),
+            }
+            scope = RunScope(
+                session_id=state["draft_id"],
+                tab_id=0,
+                allowed_origins=["*"],
+            )
+            goal = state["goal"]
+            resume_value = None
+        else:
+            document = None
+            catalog = _catalog_snapshot()
+            package = None
+            session = None
+            scope = None
+            goal = None
+            resume_value = state["resume_value"]
+        result = run_exploration(
+            _ai_dialog_db_path(),
+            state["draft_id"],
+            provider=model,
+            probe_fn=probe_fn,
+            snapshot_fn=probe_fn,
+            goal=goal,
+            scope=scope,
+            catalog=catalog,
+            package=package,
+            provider_name=provider_name,
+            model_name=model_name,
+            base_workflow=document,
+            session=session,
+            on_event=on_event,
+            resume=resume_value,
+        )
+        pending = result.get("interrupt") or {}
+        kind = pending.get("kind")
+        state["waiting"] = kind
+        if kind == "page_probe_authorization":
             state["authorization"] = pending
             return
-        entry = _ai_entry_from_dialog(dialog)
-        _AI_DRAFTS[state["draft_id"]] = entry
-        state["review"] = entry["review"]
+        if kind == "clarify":
+            state["clarification"] = pending
+            return
+        if kind in {"draft_review", "element_capture"}:
+            saved = read_exploration_state(_ai_dialog_db_path(), state["draft_id"])
+            if not saved or not saved.get("review") or not saved.get("draft"):
+                raise ProviderError("DRAFT_RESTORE_FAILED", "草稿 checkpoint 恢复失败")
+            entry = _ai_entry_from_dialog(saved)
+            _AI_DRAFTS[state["draft_id"]] = entry
+            state["review"] = entry["review"]
+            return
+        stop = result.get("stop") or {}
+        code = str(stop.get("code") or "DRAFT_NOT_GENERATED")
+        state["error"] = {
+            "ok": False,
+            "code": code,
+            "error": f"APA 编排停止：{code}",
+        }
     except ImportError:
         state["error"] = {
             "ok": False,
@@ -2978,7 +3031,11 @@ def _ai_stream_worker(turn_id: str) -> None:
     except (DraftValidationError, ProviderError, ReviewError, FakeModelError) as exc:
         state["error"] = _ai_failure(exc)
     except Exception as exc:  # noqa: BLE001 - 流式线程异常必须回执，不能无声挂死
-        state["error"] = {"ok": False, "code": "AI_STREAM_FAILED", "error": str(exc)}
+        state["error"] = {
+            "ok": False,
+            "code": str(getattr(exc, "code", "AI_STREAM_FAILED")),
+            "error": str(exc),
+        }
     finally:
         state["done"] = True
 
@@ -3008,41 +3065,28 @@ def ai_draft_start(
                 "error": "这份草稿已保存，请新开对话",
             }
         goal = entry["goal"]
-        notes = list(entry.get("messages", []))
-        page_facts = entry.get("page_facts")
-        requires_explore = entry.get("requires_explore", False)
-        probe_url = entry.get("probe_url", "")
-        probe_authorized = entry.get("probe_authorized", False)
         resume = True
     else:
         draft_id = uuid.uuid4().hex
         goal = text
-        notes = []
-        page_facts = None
-        probe_url = extract_url(goal) or ""
-        requires_explore = bool(probe_url)
-        probe_authorized = False
         resume = False
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
         "path": path,
         "goal": goal,
-        "notes": notes,
         "provider": provider,
         "config_path": config_path,
         "draft_id": draft_id,
-        "page_facts": page_facts,
-        "requires_explore": requires_explore,
-        "probe_url": probe_url,
-        "probe_authorized": probe_authorized,
         "message": text,
         "resume": resume,
-        "authorize_probe": False,
+        "resume_value": text if resume else None,
         "buffer": [],
+        "steps": [],
         "done": False,
         "error": None,
         "review": None,
         "authorization": None,
+        "clarification": None,
     }
     threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
     return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
@@ -3050,40 +3094,78 @@ def ai_draft_start(
 
 @api_method("rpa.aiDraftAuthorize")
 def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
-    """用户明确授权后，从 PageProbeInterrupt 恢复；先探页再生成。"""
+    """从 APA PageProbeInterrupt 恢复；授权范围仍由图和 RunScope 裁决。"""
     try:
-        from rpa_core.ai_assist.langgraph_dialog import read_conversation
-        saved = read_conversation(_ai_dialog_db_path(), draft_id)
+        from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+        saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
     except ImportError:
         return {"ok": False, "code": "agent_dependency_missing", "error": "请先安装 agent extra"}
     if not saved:
         return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "探页授权会话不存在"}
-    if saved.get("path") != path:
+    session = saved.get("session") or {}
+    if session.get("path") != path:
         return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "授权会话与流程不一致"}
-    if not saved.get("requires_explore") or not saved.get("probe_url"):
+    proposal = saved.get("proposal") or {}
+    clarifications = saved.get("clarifications") or []
+    source = clarifications[-1] if clarifications else saved["goal"]
+    url = (proposal.get("args") or {}).get("url") or extract_url(source)
+    if not url:
         return {"ok": False, "code": "PROBE_AUTH_NOT_REQUIRED", "error": "当前没有待授权探页"}
-    if saved.get("probe_authorized"):
+    agent = saved.get("agent") or {}
+    if agent.get("authorized_probe_url") == url:
         return {"ok": False, "code": "PROBE_ALREADY_AUTHORIZED", "error": "该页面已授权探页"}
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
         "path": path,
         "goal": saved["goal"],
-        "notes": list(saved.get("messages", [])),
-        "provider": saved.get("provider", "deepseek"),
-        "config_path": saved.get("config_path", ""),
+        "provider": session.get("provider", "deepseek"),
+        "config_path": session.get("config_path", ""),
         "draft_id": draft_id,
-        "page_facts": saved.get("page_facts"),
-        "requires_explore": True,
-        "probe_url": saved["probe_url"],
-        "probe_authorized": False,
         "message": "",
-        "resume": False,
-        "authorize_probe": True,
+        "resume": True,
+        "resume_value": {"authorized": True},
         "buffer": [],
+        "steps": [],
         "done": False,
         "error": None,
         "review": None,
         "authorization": None,
+        "clarification": None,
+    }
+    threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
+    return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
+
+
+@api_method("rpa.aiDraftRespond")
+def ai_draft_respond(draft_id: str, path: str, message: str) -> dict[str, Any]:
+    """回答 ClarifyInterrupt；与草稿补充分开，避免恢复错误的等待点。"""
+    text = (message or "").strip()
+    if not text:
+        return {"ok": False, "code": "EMPTY_MESSAGE", "error": "请先输入回答"}
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
+    if not saved:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "澄清会话不存在"}
+    session = saved.get("session") or {}
+    if session.get("path") != path:
+        return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "澄清会话与流程不一致"}
+    turn_id = uuid.uuid4().hex
+    _AI_STREAMS[turn_id] = {
+        "path": path,
+        "goal": saved["goal"],
+        "provider": session.get("provider", "deepseek"),
+        "config_path": session.get("config_path", ""),
+        "draft_id": draft_id,
+        "message": text,
+        "resume": True,
+        "resume_value": {"answer": text},
+        "buffer": [],
+        "steps": [],
+        "done": False,
+        "error": None,
+        "review": None,
+        "authorization": None,
+        "clarification": None,
     }
     threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
     return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
@@ -3097,6 +3179,7 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
         return {"ok": False, "code": "STREAM_NOT_FOUND", "error": "流式会话不存在"}
     with _AI_STREAM_LOCK:
         text = "".join(state["buffer"])
+        steps = list(state.get("steps", []))
     start = max(0, min(int(offset or 0), len(text)))
     payload: dict[str, Any] = {
         "ok": True,
@@ -3105,6 +3188,8 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
         "delta": text[start:],
         "done": bool(state["done"]),
         "text_length": len(text),
+        "steps": steps,
+        "waiting": state.get("waiting"),
     }
     if state["error"] is not None:
         payload["error"] = state["error"]
@@ -3112,12 +3197,46 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
         payload["review"] = state["review"].model_dump(mode="json")
     if state["done"] and state["error"] is None and state["authorization"] is not None:
         payload["authorization"] = state["authorization"]
+    if state["done"] and state["error"] is None and state["clarification"] is not None:
+        payload["clarification"] = state["clarification"]
     return payload
+
+
+def _ai_draft_digest(draft: WorkflowDraft) -> str:
+    canonical = json.dumps(
+        draft.model_dump(mode="json"),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return _sha256(canonical)
+
+
+def _ai_apply_checkpoint(draft_id: str) -> dict[str, Any] | None:
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    return read_exploration_state(_ai_dialog_db_path(), draft_id)
+
+
+def _ai_write_apply_checkpoint(
+    draft_id: str,
+    saved: dict[str, Any],
+    session: dict[str, Any],
+    *,
+    applied: bool,
+) -> None:
+    from rpa_core.ai_assist.langgraph_agent import update_exploration_state
+    agent = dict(saved.get("agent") or {})
+    agent["applied"] = applied
+    update_exploration_state(
+        _ai_dialog_db_path(),
+        draft_id,
+        {"session": session, "agent": agent},
+    )
 
 
 @api_method("rpa.aiDraftApply")
 def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
-    """人工确认后原子替换 workflow.json；任何失败都不留半份文件。"""
+    """人工确认后原子替换 workflow.json；APA 应用按 draft/file hash 幂等对账。"""
     started = time.perf_counter()
     entry = _ai_restore_draft(draft_id)
     if entry is None:
@@ -3130,11 +3249,6 @@ def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
             "code": "DRAFT_PATH_MISMATCH",
             "error": "草稿绑定的流程与当前流程不一致",
         }
-
-    target = _flow_path(path)
-    document, raw = _read_document(target)
-    if _sha256(raw) != entry["sha"]:
-        return {"ok": False, "code": "FLOW_CHANGED", "error": "流程在预览后被改动，请重新生成草稿"}
     review: Any = entry["review"]
     if review.status != "ready":
         return {
@@ -3143,6 +3257,39 @@ def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
             "error": "草稿仍有未决项，补齐后再保存",
             "unresolved": list(review.unresolved),
         }
+
+    target = _flow_path(path)
+    document, raw = _read_document(target)
+    current_sha = _sha256(raw)
+    draft_sha = _ai_draft_digest(entry["draft"])
+    saved = _ai_apply_checkpoint(draft_id)
+    session = dict(saved.get("session") or {}) if saved else None
+    journal = dict(session.get("apply") or {}) if session is not None else {}
+    if journal and journal.get("draft_sha") != draft_sha:
+        return {"ok": False, "code": "APPLY_STALE", "error": "草稿在应用后已变化，请重新确认"}
+    if journal and current_sha == journal.get("target_sha"):
+        compiled = _compile(document)
+        if not compiled["ok"]:
+            return {
+                "ok": False,
+                "code": "APPLY_STATE_MISMATCH",
+                "error": "目标文件未通过恢复编译",
+                "compile": compiled,
+            }
+        session["apply"] = {**journal, "status": "applied"}
+        _ai_write_apply_checkpoint(draft_id, saved, session, applied=True)
+        entry["applied"] = True
+        return {
+            "ok": True,
+            "saved": True,
+            "recovered": True,
+            "sha": current_sha[:12],
+            "compile": compiled,
+            "flow": open_flow(path),
+            "ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+    if current_sha != entry["sha"]:
+        return {"ok": False, "code": "FLOW_CHANGED", "error": "流程在预览后被改动，请重新生成草稿"}
 
     merged = dict(document)
     merged["root"] = review.workflow["root"]
@@ -3156,6 +3303,15 @@ def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
         }
 
     encoded = _encode_document(merged)
+    target_sha = _sha256(encoded)
+    if saved:
+        session["apply"] = {
+            "status": "started",
+            "draft_sha": draft_sha,
+            "base_sha": entry["sha"],
+            "target_sha": target_sha,
+        }
+        _ai_write_apply_checkpoint(draft_id, saved, session, applied=False)
     tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
     try:
         tmp.write_bytes(encoded)
@@ -3166,12 +3322,17 @@ def ai_draft_apply(draft_id: str, path: str) -> dict[str, Any]:
         except OSError:
             pass
         return {"ok": False, "code": "WRITE_FAILED", "error": str(exc)}
+    if saved:
+        session["apply"] = {**session["apply"], "status": "applied"}
+        _ai_write_apply_checkpoint(draft_id, saved, session, applied=True)
+    else:
+        _ai_update_dialog(draft_id, {"applied": True})
     entry["applied"] = True
-    _ai_update_dialog(draft_id, {"applied": True})
     return {
         "ok": True,
         "saved": True,
-        "sha": _sha256(encoded)[:12],
+        "recovered": False,
+        "sha": target_sha[:12],
         "compile": compiled,
         "flow": open_flow(path),
         "ms": round((time.perf_counter() - started) * 1000, 1),

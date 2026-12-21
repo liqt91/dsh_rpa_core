@@ -450,6 +450,149 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
 - **验证**：49 条相关 pytest、12 条对话 UI、3 条桥接判据通过；本地测试页+真实 DeepSeek
   授权前请求 0/delta 0，授权后读标题并 ready。绕过授权/隐藏卡片两刀精确红并 md5 还原。
 
+## APA 目标驱动受限循环（2026-12-21 设计定案，待实施）
+
+依据 ADR 0028 §6.1～§6.2。保留现有 LangGraph、Provider/SSE、SQLite checkpoint、
+Draft/Interrupt、PPX UI 与 compiler/runtime，在现有图上增加
+`decide → PolicyGate → tool/interrupt → observe → decide`；不引入 LangChain，DeepAgents 仍只作
+后续探索子图实验。模型只提议 `NextAction`，权限、授权、预算、无进展、ready/applied 和应用资格由
+确定性系统裁决；模型无 `apply/run` 动作，正式运行仍只消费已批准 AST。
+
+### APA-S1：动作契约、策略门与动作日志
+
+- 定义封闭 `NextAction`：`probe_page/snapshot_page/request_element/verify_element/generate_draft/
+  repair_draft/ask_user/finish`；逐动作参数 Schema、结构化 `ToolResult`、权限、超时、预算和错误码。
+- 实现确定性 `PolicyGate` 与 `ActionJournal`：记录 action_id、state_version、started/succeeded/failed/
+  unknown、scope、args_hash、结构化结果和脱敏证据引用；checkpoint 不冒充工具 exactly-once。
+- 用通用假决策 Provider 驱动，不给业务流程写剧本；`draft.validate` 零模型调用，repair 才计修复预算。
+- 验收：未知动作、非法参数、非法状态迁移、模型请求 apply/run、伪造 ready、超预算、重复 action_id
+  均按指定错误码失败；对 started/unknown 恢复不得盲重试。新增判据逐条做精确负向验证并还原。
+
+#### APA-S1 实施证据（2026-12-21）
+
+- `contracts.py` 新增封闭 8 类 NextAction、ToolResult、AgentState/Budget 与 ActionRecord；`agent.py`
+  实现逐动作参数 Schema、PolicyGate、带 timeout_seconds 的 AuthorizedAction、DecisionNode 和 SQLite
+  ActionJournal；`provider.py` 新增顺序 FakeDecisionProvider，不推理、不执行、不含业务剧本。
+- 探页/快照/元素验证强制校验 RunScope origin 与授权 URL；非法状态迁移、伪造 ready/applied、apply/run、
+  五类预算和重复 action_id 均 fail-closed。动作先写 started；succeeded/failed 可跨实例消费，
+  started/unknown 返回 ACTION_RECOVERY_REQUIRED，不提供自动重放分支。
+- `test_ai_assist_apa_s1.py` 41 条通过；14 组注入覆盖未知/禁止动作、参数 Schema、伪造系统状态、
+  stale version、finish/repair 状态门、页面授权、origin、预算、超时传递、重复动作、结果身份与恢复守卫，
+  均红在预期用例，md5 逐字节还原后 41 条复绿。证据 `_sandbox/apa-s1-negative.out`。
+- AI 编排相关回归 172 条通过，ruff 与 architecture 通过；全量 `check_all.py` 末行 FULL GATE PASSED，
+  1944 passed/20 skipped/2 xfailed，脚本输出 check_all_exit=0，外层任务仍显示 failed，不冒充外层干净退出。
+- 本切片未接真实决策模型、真实工具、LangGraph 循环或 GUI；这些是 APA-S2～S4，不在此记为完成。
+
+### APA-S2：只读探索循环
+
+- 只开放 page.probe/page.snapshot，模型可根据目标与最新观察提议继续探页、提问或结束；现有
+  `PageProbeInterrupt` 授权仍是硬路由，不能由模型跳过，新 URL 和跨域跳转重新授权。
+- Observation 写回 checkpoint 与动作日志；页面内容只作不可信数据，证据脱敏并绑定 scope，大对象只存
+  文件引用与 hash。
+- 验收：授权前零探页零模型；需要页面事实时能主动提议探页；观察指纹相同、连续无进展、重复调用或
+  超预算均由 PolicyGate 停止并给出原因，不依赖模型自报完成。
+
+#### APA-S2 实施证据（2026-12-21）
+
+- 新增独立 `langgraph_agent.py`：START 先提取目标 URL 并进入 PageProbeInterrupt，授权后才调决策
+  Provider；后续新 URL 保存原提议并重新授权，不向模型重复提问。图只允许 probe/snapshot/ask/finish，
+  generate/repair 等动作在本阶段报 ACTION_NOT_ALLOWED_IN_PHASE；既有 GUI 主对话图未改线。
+- Observation 只保留脱敏 URL、200 字标题、前 30 个 tag/role/text 与有限证据引用，丢弃 raw HTML 和
+  data URL；跨 origin 页面结果硬失败。重复 kind+args_hash 在执行前拒绝，不同动作产生相同观察按
+  no_progress_limit 停止，决策/动作/探页预算从 checkpoint 恢复且恢复时不得换预算。
+- ActionJournal 增加 running：工具实际点火前已落 running，恢复遇到 running/unknown 返回
+  ACTION_RECOVERY_REQUIRED；已完成结果跨进程直接消费，不重探已完成页面。状态与 RPC 返回始终归一为
+  纯 dict，跨进程序列化用例直接断言原始 checkpoint 中 observation 类型。
+- 探索完成只写 `exploration_ready=true`，最终草稿 `ready` 仍保持 false，留待 S3 真实校验计算。
+  `interrupts.py` 增加 ClarifyInterrupt；回答带新 URL 时先授权再调用下一次决策模型。
+- `test_ai_assist_langgraph_agent.py` 16 条通过，含真实新 Python 进程恢复 A→授权 B→探 B→完成；
+  13 组负向覆盖授权路由、重复/无进展、ready 污染、预算、脱敏、跨域、running/完成恢复、预算替换、
+  纯数据归一和点火中间态，均精确变红并 md5 还原。S1+S2 最终 57 条通过，S1 的 14 组负向也复验通过。
+- 最终全量 `check_all.py`：1960 passed/20 skipped/2 xfailed，末行 FULL GATE PASSED、脚本 exit=0；
+  外层任务仍显示 failed。证据 `_sandbox/apa-s2-check-all-final.out`、`_sandbox/apa-s2-negative.out`。
+- 本切片未接真实决策 Provider、真实页面工具、草稿生成或 GUI；这些属于 APA-S3/S4。
+
+### APA-S3：生成、真实校验与有界修复
+
+- 接入现有真实 Provider/SSE、draft.generate、真实 Draft/AST/Grant/compiler/AcceptanceSpec 校验和
+  draft.repair；生成、校验、修复分别记账，校验不得暗中调用模型。
+- 验收：真实 DeepSeek 能产出 ready 草稿；非法草稿按真实错误回喂、默认最多 2 轮，超限转人工并保留
+  错误；模型自报 ready/unresolved 不能绕过系统计算和元素门禁。
+
+#### APA-S3 实施证据（2026-12-21）
+
+- `langgraph_agent.py` 增加 `generate/repair → draft（模型）→ validate（零模型）→ DraftInterrupt`；
+  草稿文本限 200,000 字符并写入动作结果，running/unknown 不重试，已完成生成结果恢复时直接复用。
+  首次/修复沿用既有 `mode=create + repair_round` Provider 协议，不另造一套生成契约。
+- `review.py` 抽出纯函数 `review_validated`，与旧 `build_review` 共用未决项、选择题、元素资产和 diff
+  门禁；只有审阅面 status=ready 才写 AgentState.ready，未决草稿保持 false。修复默认最多 2 轮，
+  第三次非法草稿后报 REPAIR_LIMIT_EXCEEDED，不再调用决策或生成模型。
+- `real_provider.py` 新增 `decide()` 与 `build_decision_messages`：受限 NextAction JSON、逐动作参数
+  Schema、read_only/drafting 分阶段规则、state_version 回显和页面不可信数据边界；Provider 不执行工具。
+- `test_ai_assist_apa_s3.py` 9 条通过：合法 ready、真实错误回喂修复、两轮耗尽、Provider timeout、
+  未决拦截、生成完成/进行中恢复、NextAction json_schema 与提示词分阶段。10 组负向覆盖校验调模型、
+  修复超限、ready 污染、生成重放/不复用、绕 DraftInterrupt、失败不落日志、Schema/提示注入边界及
+  review 重构后的元素门禁，均精确变红并 md5 还原。S1/S2 负向亦复验通过，AI 回归 197 条通过。
+- 真实 DeepSeek `deepseek-flash` 跑通：1 次决策+1 次生成、0 修复、0 页面调用、0 正式运行，真实校验
+  ready 并进入 draft_review；证据 `_sandbox/real-model-apa-s3.json`，不含密钥或模型原文。
+- 最终 `check_all.py`：1969 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层任务仍 failed；证据 `_sandbox/apa-s3-check-all.out`、`_sandbox/apa-s3-negative.out`。
+- 本切片未做 PPX 过程展示/捕获交互，未接原子应用或正式运行；这些属于 APA-S4/S5。
+
+### APA-S4：人工介入、GUI 可感知与崩溃恢复
+
+- 共享 HumanInterrupt 外壳和 UI 容器，分别保留 PageProbeInterrupt、ClarifyInterrupt、
+  ElementCaptureInterrupt、DraftInterrupt；不得把 DraftInterrupt 改成全领域杂糅负载。
+- PPX 展示决策、工具、证据、预算、停止和等待原因；提问/选择题/捕获/审阅恢复后从原等待点继续。
+- 验收：普通窗口重启不重复已完成探页；故障注入覆盖探页后、模型流式中途、工具结果写回前和应用后
+  checkpoint 未回写。started/unknown 先核对或转人工，所有等待原因和工具步骤可见。
+
+#### APA-S4 实施证据（2026-12-21）
+
+- PPX 主 `aiDraftStart/Poll/Authorize` 已从旧 `langgraph_dialog` 切到 APA `run_exploration`；旧
+  preview/message 仅保留兼容。通用 session 随 checkpoint 保存流程 path、Provider 配置来源与 base SHA，
+  `read/update_exploration_state` 支持内存清空后的补充、重校验和应用，不执行图节点。
+- 图节点真实发出 decide/probe/snapshot/generate/repair/validate 的 running/done/failed 与授权、澄清、
+  捕获、审阅 waiting；poll 返回 steps+waiting。右侧流式卡新增步骤列表，等待原因、脱敏 URL 和错误码可见，
+  不由前端伪造进度。新增 `aiDraftRespond` 恢复 ClarifyInterrupt，选择题仍一次提交，不错误新起生成轮次。
+- 新增 ElementCaptureInterrupt；needs_capture 草稿保留原中文元素徽标和统一重校验。重校验零模型调用，
+  review.status 与 agent.ready 一起写回同一 checkpoint。首次探页授权可把通配 scope 绑定到该 origin，
+  后续跨 origin 即使授权也被 ORIGIN_NOT_ALLOWED 拦截。
+- 新增 recover=True 走 LangGraph pending node 恢复。故障注入在页面副作用后、模型生成后且结果写回前
+  模拟进程崩溃，journal 均停 running；恢复明确报 ACTION_RECOVERY_REQUIRED，页面/模型副作用计数仍为 1。
+- 编辑器+恢复契约 28 条通过；AI/编辑器回归 203 条、对话 UI 13/13、桥接 3/3 通过。S4 九组负向覆盖
+  事件断线、poll 丢步骤、捕获等待降级、校验中间态、ready 回写、recover 入口、origin 绑定与前端隐藏
+  步骤/忽略澄清，均精确变红并 md5 还原；S1～S3 负向全部复验通过。
+- PPX dist 已重建。最终 `check_all.py`：1975 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、
+  脚本 exit=0，外层任务仍 failed；证据 `_sandbox/apa-s4-check-all.out`、`_sandbox/apa-s4-negative.out`。
+- 真实窗口肉眼视觉验收未单独执行；UI 证据为真实 main.js+DOM shim。S5 的文件已写/checkpoint 未回写
+  幂等恢复仍未做，不因现有原子应用而提前记完成。
+
+### APA-S5：幂等定稿与确定性运行回归
+
+- 复用现有原子保存、base sha、catalog digest、人工审阅和 compiler/runtime；按草稿 hash 与文件 hash
+  对账 applied，处理文件已写而 SQLite 未回写的恢复窗口。
+- 验收：只有 ready 且人工确认的草稿可落盘；重复应用幂等，未决项未清零拒绝应用；正式运行零模型、
+  零 LangGraph 依赖，既有运行契约回归不变。
+
+#### APA-S5 实施证据与 APA 总收口（2026-12-21）
+
+- `aiDraftApply` 在编译通过后、写文件前把 `session.apply.status=started` 与 draft/base/target hash 写入
+  checkpoint，文件替换后再写 applied+agent.applied。文件已替换而状态未回写时，恢复按 target hash 对账、
+  重新编译当前文件，只补 checkpoint，不再次 os.replace，返回 recovered=true。
+- 替换前崩溃可安全重试；恢复后用户又改文件报 FLOW_CHANGED；日志后草稿变化报 APPLY_STALE；未决草稿
+  不会创建应用日志。正常重复应用仍保留 DRAFT_ALREADY_APPLIED，旧 preview 原子应用契约不变。
+- S5/编辑器契约 32 条通过，覆盖替换前后真实崩溃、禁止二次写恢复、stale/用户改动、未决拦截，以及
+  runtime/executors/workers 无 ai_assist/LangGraph/LangChain/DeepAgents import、默认依赖无 agent extra。
+- 7 组负向覆盖应用前日志、target hash 恢复、ready 门、applied 回写、stale 门、runtime import 与默认依赖，
+  均精确变红并 md5 还原；S4 的 9 组负向复验通过。AI/编辑器最终回归 210 条、UI 13/13 通过。
+- 行为运行：清空 DeepSeek/Kimi 环境变量后，`rpa-core run _sandbox/apa-s5-run-workflow.json` 真实执行
+  data.log，runtime_exit=0、status=succeeded、输出 APA-S5-RUNTIME-OK；证据 `_sandbox/apa-s5-runtime.out`。
+- 最终 `check_all.py`：1982 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层任务仍 failed；证据 `_sandbox/apa-s5-check-all.out`、`_sandbox/apa-s5-negative.out`。
+- **APA-S1～S5 全部验收完成**：受限决策、只读探索、真实生成/修复、PPX 人工介入、崩溃恢复、幂等定稿和
+  确定性运行形成闭环。真实网站登录态业务验收、真实窗口肉眼视觉检查仍是本任务单列欠账，不并入通过结论。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

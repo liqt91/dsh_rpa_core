@@ -1060,6 +1060,15 @@ button.aiChoiceOption.selected:hover:not(:disabled) {
   white-space: pre-wrap; word-break: break-all;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted);
 }
+.aiStepList { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.aiStepRow {
+  padding: 5px 8px; border-left: 2px solid var(--border);
+  background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5;
+}
+.aiStepRow.running { border-left-color: var(--info); color: var(--text); }
+.aiStepRow.done, .aiStepRow.authorized { border-left-color: var(--success); }
+.aiStepRow.failed { border-left-color: var(--error); color: var(--error); }
+.aiStepRow.waiting { border-left-color: var(--warning); color: var(--text); }
 
 /* 批量确认表单与元素捕获状态徽标（不再逐条回复/逐条重校验）。 */
 .aiDraftQuestionFormRow { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }

@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .contracts import GenerationRequest
+from .contracts import AgentState, GenerationRequest
 
 
 class FakeModelError(RuntimeError):
@@ -46,3 +46,23 @@ class FakeModelProvider:
         if isinstance(reply.raw, str):
             return reply.raw
         return json.dumps(reply.raw, ensure_ascii=False)
+
+
+class FakeDecisionProvider:
+    """按调用顺序返回通用动作数据；不推理、不执行，也不知道业务流程。"""
+
+    def __init__(self, replies: list[Any]):
+        self.replies = replies
+        self.calls: list[AgentState] = []
+
+    def decide(self, state: AgentState) -> Any:
+        self.calls.append(deepcopy(state))
+        # LangGraph 已先记决策预算时，用 checkpoint 中的计数做跨进程剧本游标；
+        # 直接单测 Provider 时仍按本实例调用顺序播放。
+        index = state.usage.decisions - 1 if state.usage.decisions else len(self.calls) - 1
+        if index >= len(self.replies):
+            raise FakeModelError("UNEXPECTED_CALL")
+        reply = self.replies[index]
+        if isinstance(reply, Exception):
+            raise reply
+        return deepcopy(reply)

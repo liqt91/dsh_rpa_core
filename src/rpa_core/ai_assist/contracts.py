@@ -120,3 +120,88 @@ class GenerationRequest(ContractModel):
 class DraftValidationResult(ContractModel):
     status: Literal["ready", "needs_capture", "needs_clarification"]
     draft: WorkflowDraft
+
+
+ActionKind = Literal[
+    "probe_page",
+    "snapshot_page",
+    "request_element",
+    "verify_element",
+    "generate_draft",
+    "repair_draft",
+    "ask_user",
+    "finish",
+]
+
+
+class NextAction(ContractModel):
+    """模型唯一能提出的动作信封；args 还需通过逐动作 Schema 与 PolicyGate。"""
+
+    kind: ActionKind
+    action_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    state_version: int = Field(ge=0)
+    args: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(default="", max_length=500)
+
+
+class ToolResult(ContractModel):
+    """工具结构化回执；output 只放脱敏摘要，大证据通过 evidence_refs 引用。"""
+
+    action_id: str = Field(min_length=1, max_length=64)
+    state_version: int = Field(ge=0)
+    status: Literal["succeeded", "failed"]
+    output: dict[str, Any] = Field(default_factory=dict)
+    error_code: str | None = None
+    evidence_refs: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_error_contract(self) -> "ToolResult":
+        if self.status == "succeeded" and self.error_code is not None:
+            raise ValueError("成功结果不得携带 error_code")
+        if self.status == "failed" and not self.error_code:
+            raise ValueError("失败结果必须携带 error_code")
+        return self
+
+
+class AgentBudget(ContractModel):
+    max_decisions: int = Field(default=12, ge=1)
+    max_actions: int = Field(default=12, ge=1)
+    max_model_calls: int = Field(default=4, ge=1)
+    max_page_probes: int = Field(default=2, ge=1)
+    max_repairs: int = Field(default=2, ge=1)
+    no_progress_limit: int = Field(default=2, ge=1)
+    tool_timeout_seconds: int = Field(default=30, ge=1, le=300)
+
+
+class BudgetUsage(ContractModel):
+    decisions: int = Field(default=0, ge=0)
+    actions: int = Field(default=0, ge=0)
+    model_calls: int = Field(default=0, ge=0)
+    page_probes: int = Field(default=0, ge=0)
+    repairs: int = Field(default=0, ge=0)
+
+
+class AgentState(ContractModel):
+    """可进入 checkpoint 的确定性状态；ready/applied 不接受模型直接写入。"""
+
+    state_version: int = Field(default=0, ge=0)
+    ready: bool = False
+    exploration_ready: bool = False
+    applied: bool = False
+    finished: bool = False
+    has_draft: bool = False
+    validation_failed: bool = False
+    authorized_probe_url: str | None = None
+    no_progress: int = Field(default=0, ge=0)
+    decision_context: dict[str, Any] = Field(default_factory=dict)
+    usage: BudgetUsage = Field(default_factory=BudgetUsage)
+
+
+class ActionRecord(ContractModel):
+    action_id: str = Field(min_length=1, max_length=64)
+    state_version: int = Field(ge=0)
+    kind: ActionKind
+    status: Literal["started", "running", "succeeded", "failed", "unknown"]
+    scope: dict[str, Any]
+    args_hash: str = Field(min_length=64, max_length=64)
+    result: ToolResult | None = None

@@ -175,6 +175,50 @@ CUA 仅作设计期探索候选（见 §2.3.1），不接 Harness/MCP 驱动；�
 符合既有图像 locator 契约的 V2 模板后才可入库，拒绝未经模板化的截图/坐标定位。
 如将来实现该探索链路，另立 ADR 定义截图→语义元素或图像模板的转换与审批。
 
+### 6.1 APA 目标驱动受限循环（2026-12-21 定案）
+
+在现有 LangGraph 主对话上演进为 `decide → PolicyGate → tool/interrupt → observe → decide`，
+直到确定性校验满足定稿条件后进入 `DraftInterrupt`。采用方案 A：保留当前 Provider、SSE、
+SQLite checkpoint、Draft 契约、compiler/runtime 与 PPX UI；不因工具循环引入 LangChain，
+DeepAgents 仍只可作为后续复杂探索子图实验。
+
+- **模型只提议，系统裁决**：`DecisionNode` 只输出受限 `NextAction`，不得直接执行工具或修改状态。
+  `PolicyGate` 确定性检查动作白名单、逐动作参数 Schema、RunScope、探页授权、预算、重复调用和
+  无进展；`reason` 仅供展示，不是放行依据。网页探页仍须先经 `PageProbeInterrupt`，新 URL 重新授权。
+- **动作集合封闭**：首版只允许 `probe_page / snapshot_page / request_element / verify_element /
+  generate_draft / repair_draft / ask_user / finish`。不提供 `apply` 或 `run` 动作；应用只能由人工
+  审阅入口触发，正式运行仍在图外。`draft.validate` 是不调用模型的确定性节点，`draft.repair`
+  才消耗模型与修复预算。
+- **状态由系统计算**：`ready`、`applied`、未决项清零、停止原因和应用资格均不得采用模型自报值；
+  定稿仍须通过 Draft Schema、Grant、Workflow 模型、digest/base hash、compiler、AcceptanceSpec
+  与人工确认。
+- **Action Journal 补足崩溃语义**：每个动作记录 `action_id/state_version/status/scope/args_hash`，
+  状态至少含 `started/succeeded/failed/unknown`，并保存结构化结果与脱敏证据引用。checkpoint 只恢复
+  图状态，不承诺工具 exactly-once；恢复时优先消费已完成结果，对执行后未写回结果的 `started/unknown`
+  动作先核对或转人工，不得盲目重试。最终应用按草稿 hash 与文件 hash 对账，避免文件已写入而
+  SQLite 未回写时重复应用。
+- **中断统一协议、不混领域语义**：`PageProbeInterrupt`、`ClarifyInterrupt`、
+  `ElementCaptureInterrupt`、`DraftInterrupt` 共享 `HumanInterrupt` 外壳、恢复协议和 UI 容器；
+  `DraftInterrupt.kind` 仍只表示 `draft_review`。
+- **页面内容是不可信数据**：标题、文本和元素名不得提升为系统指令；每次工具调用重新绑定
+  sessionId/tabId/allowed_origins，跨域跳转不得沿用旧授权。checkpoint 不保存密钥、原始截图大对象或
+  无界页面文本，大证据落文件，状态只留脱敏摘要、引用与 hash。
+- **预算和无进展由策略层记账**：限制决策步数、模型调用、探页次数、工具超时与修复轮数；以观察指纹
+  识别重复页面和无进展，不能依赖模型自行声明停止。
+
+### 6.2 APA 分阶段验收（均为后续实现，不因定案记为完成）
+
+1. S1 冻结 `NextAction/ToolResult/PolicyGate/ActionJournal`、预算和错误码，以假决策 Provider 验证未知
+   动作、非法参数、非法状态迁移、模型请求 apply/run、伪造 ready、超预算和重复 action_id 均明确失败。
+2. S2 只开放探页与页面快照；验证授权前零探页零模型、新 URL 重新授权、观察写回后续决策，以及重复
+   调用、无进展和超预算停止。
+3. S3 接真实 Provider、生成、真实校验和有界修复；校验零模型调用，修复默认最多 2 轮，超限保留真实
+   错误并转人工，真实 DeepSeek 产出 ready 草稿才算通过。
+4. S4 接提问、选择题、元素捕获、审阅和过程 UI；除普通重启外，故障注入覆盖探页后、模型流式中途、
+   工具结果写回前和应用后 checkpoint 未回写，验证不重复副作用且等待原因可见。
+5. S5 复用并加固现有原子保存、base hash、digest、compiler/runtime；只有 ready 且人工确认的草稿可
+   落盘，恢复后的重复应用幂等，正式运行零模型调用。
+
 ## 7. 当前验证欠账
 
 本 ADR 创建前，通用截图/提示改动已有定向单测和负向证据，但全门禁被安全策略拦截且未跑成。

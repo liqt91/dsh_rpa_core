@@ -15,6 +15,22 @@ class DraftInterrupt(HumanInterrupt, total=False):
     review: dict[str, Any]
 
 
+class ClarifyInterrupt(HumanInterrupt, total=False):
+    """设计期提问/选择题中断；原始回答由调用方按用户输入处理。"""
+
+    kind: Literal["clarify"]
+    draft_id: str
+    questions: list[dict[str, Any]]
+
+
+class ElementCaptureInterrupt(HumanInterrupt, total=False):
+    """草稿元素资产待捕获；复用审阅面，但不冒充最终草稿审阅。"""
+
+    kind: Literal["element_capture"]
+    draft_id: str
+    review: dict[str, Any]
+
+
 class PageProbeInterrupt(HumanInterrupt, total=False):
     """网页只读探页授权：明确 URL 和动作范围，accept 之前不得探页。"""
 
@@ -22,6 +38,50 @@ class PageProbeInterrupt(HumanInterrupt, total=False):
     draft_id: str
     url: str
     scope: list[str]
+
+
+def make_clarify_interrupt(
+    draft_id: str,
+    questions: list[dict[str, Any]],
+) -> ClarifyInterrupt:
+    return ClarifyInterrupt(
+        action_request=ActionRequest(
+            action="answer_clarification",
+            args={"draft_id": draft_id},
+        ),
+        config=HumanInterruptConfig(
+            allow_ignore=False,
+            allow_respond=True,
+            allow_edit=False,
+            allow_accept=False,
+        ),
+        description="回答以下问题后继续只读探索",
+        kind="clarify",
+        draft_id=draft_id,
+        questions=questions,
+    )
+
+
+def make_element_capture_interrupt(
+    draft_id: str,
+    review: dict[str, Any],
+) -> ElementCaptureInterrupt:
+    return ElementCaptureInterrupt(
+        action_request=ActionRequest(
+            action="capture_workflow_elements",
+            args={"draft_id": draft_id},
+        ),
+        config=HumanInterruptConfig(
+            allow_ignore=False,
+            allow_respond=True,
+            allow_edit=False,
+            allow_accept=True,
+        ),
+        description="按中文语义名捕获元素，再重校验同一草稿",
+        kind="element_capture",
+        draft_id=draft_id,
+        review=review,
+    )
 
 
 def make_page_probe_interrupt(draft_id: str, url: str) -> PageProbeInterrupt:
@@ -36,7 +96,7 @@ def make_page_probe_interrupt(draft_id: str, url: str) -> PageProbeInterrupt:
             allow_edit=False,
             allow_accept=True,
         ),
-        description="授权后打开该页面，只读标题和可交互元素，再据页面结构生成步骤",
+        description="授权后打开该页面，只读标题和可交互元素，再继续设计期编排",
         kind="page_probe_authorization",
         draft_id=draft_id,
         url=url,

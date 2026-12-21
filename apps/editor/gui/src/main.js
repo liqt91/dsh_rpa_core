@@ -3302,6 +3302,7 @@ function revertParams() {
  */
 const AI_DRAFT = {
   id: '', review: null, path: '',
+  awaitingProbe: false, awaitingClarify: false,
   pending: null, pendingTimer: null, pendingStarted: 0, pendingElapsed: null,
 }
 const AI_STATUS_LABEL = {
@@ -3378,7 +3379,31 @@ function endAiPending() {
 
 /* 真正的流式：start 后按 offset 轮询 delta，生成过程实时上屏；完成再渲染最终回复。 */
 const AI_STREAM = {
-  turnId: '', offset: 0, text: '', node: null, pre: null, done: false,
+  turnId: '', offset: 0, text: '', node: null, pre: null, stepsNode: null, done: false,
+}
+const AI_STEP_KIND = {
+  decide: '判断下一步', probe: '探页授权', probe_page: '只读探页',
+  snapshot_page: '读取页面快照', generate_draft: '生成草稿', repair_draft: '修复草稿',
+  validate: '真实 Schema / compiler 校验', clarify: '等待补充信息',
+  capture: '等待元素捕获', review: '等待草稿审阅', finish: '完成探索',
+}
+const AI_STEP_STATUS = {
+  running: '进行中', done: '完成', failed: '失败', waiting: '等待人工', authorized: '已授权',
+}
+
+function renderAiSteps(steps) {
+  if (!AI_STREAM.stepsNode) return
+  const rows = (steps || []).map((step) => {
+    const kind = String(step.kind || '')
+    const status = String(step.status || '')
+    const row = mk('div', `aiStepRow ${status}`)
+    const label = AI_STEP_KIND[kind] || kind
+    const state = AI_STEP_STATUS[status] || status
+    const detail = step.detail ? ` · ${step.detail}` : ''
+    row.textContent = `${label} · ${state}${detail}`
+    return row
+  })
+  AI_STREAM.stepsNode.replaceChildren(...rows)
 }
 
 function beginAiStreaming() {
@@ -3397,11 +3422,13 @@ function beginAiStreaming() {
   details.append(mk('summary', 'aiDraftDetailsSummary', '生成过程（实时流式）'))
   const pre = mk('pre', 'aiStreamText', '')
   details.append(pre)
-  bubble.append(head, details)
+  const stepsNode = mk('div', 'aiStepList')
+  bubble.append(head, stepsNode, details)
   card.append(bubble)
   el.aiChatLog.append(card)
   AI_STREAM.node = card
   AI_STREAM.pre = pre
+  AI_STREAM.stepsNode = stepsNode
   AI_STREAM.text = ''
   AI_STREAM.offset = 0
   AI_STREAM.done = false
@@ -3419,6 +3446,7 @@ function endAiStreaming() {
   if (AI_STREAM.node) AI_STREAM.node.remove()
   AI_STREAM.node = null
   AI_STREAM.pre = null
+  AI_STREAM.stepsNode = null
   AI_STREAM.text = ''
   AI_STREAM.turnId = ''
   AI_STREAM.offset = 0
@@ -3443,6 +3471,7 @@ async function pumpAiStream() {
     return
   }
   AI_STREAM.offset += res.delta.length
+  renderAiSteps(res.steps || [])
   appendAiStream(res.delta)
   if (!res.done) {
     setTimeout(pumpAiStream, 250)
@@ -3462,6 +3491,13 @@ async function pumpAiStream() {
     aiSetNote('等待你授权只读探页；未授权不会打开页面或生成步骤。', 'warn')
     return
   }
+  if (res.clarification) {
+    AI_DRAFT.awaitingClarify = true
+    renderAiClarification(res.clarification)
+    aiSetNote('等待你补充信息；回答后从当前等待点继续。', 'warn')
+    return
+  }
+  AI_DRAFT.awaitingClarify = false
   AI_DRAFT.review = res.review
   renderAiReview(res.review)
   aiSetNote(
@@ -3535,6 +3571,34 @@ async function authorizeAiProbe() {
   } finally {
     AI_DRAFT.probeBusy = false
   }
+}
+
+function renderAiClarification(info) {
+  const previous = document.querySelector('#aiDraftReview')
+  if (previous) previous.removeAttribute('id')
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble aiClarification')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', '等待补充信息'),
+  )
+  const fields = []
+  AI_DRAFT.answerFields = fields
+  const questions = info.questions || []
+  const blocks = [head, mk('p', 'aiDraftParagraph', '还差一点信息才能继续。可以直接选择或填写，提交后会从当前等待点恢复。')]
+  if (questions.length) {
+    blocks.push(aiBlock('请回答', questions.map((question) => aiChoiceCard(question, fields))))
+    blocks.push(aiActionButton('提交全部回答', 'primary aiActAnswerAll', () => submitAiAnswers()))
+  } else {
+    blocks.push(aiRow(info.description || '请在下方输入补充信息。'))
+  }
+  bubble.replaceChildren(...blocks)
+  card.scrollIntoView({ block: 'nearest' })
 }
 
 // 批注式草稿：未决项直接挂在目标/元素/节点旁，输入框就在批注下，最后统一提交。
@@ -3768,6 +3832,7 @@ function resetAiChat() {
   AI_DRAFT.id = ''
   AI_DRAFT.review = null
   AI_DRAFT.awaitingProbe = false
+  AI_DRAFT.awaitingClarify = false
   AI_DRAFT.path = currentPath || ''
   renderAiReview(null)
 }
@@ -3829,28 +3894,40 @@ async function sendAiChat(overrideText = null) {
     return
   }
   const isFirst = !AI_DRAFT.id
+  const answeringClarify = AI_DRAFT.awaitingClarify
   if (isFirst) {
     AI_DRAFT.path = currentPath
     AI_DRAFT.review = null
   }
   appendUserMessage(text)
   el.aiDraftMessage.value = ''
-  aiSetNote(isFirst ? '正在流式生成草稿…' : '正在根据补充重新生成…')
+  aiSetNote(
+    answeringClarify
+      ? '正在提交回答并恢复当前等待点…'
+      : (isFirst ? '正在流式生成草稿…' : '正在根据补充重新生成…'),
+  )
   if (el.aiDraftSend) el.aiDraftSend.disabled = true
   try {
     const provider = el.aiDraftProvider?.value || 'deepseek'
-    const started = await ppx.call('rpa.aiDraftStart', {
-      path: currentPath,
-      message: text,
-      provider,
-      config_path: '',
-      draft_id: AI_DRAFT.id || '',
-    })
+    const started = answeringClarify
+      ? await ppx.call('rpa.aiDraftRespond', {
+        draft_id: AI_DRAFT.id,
+        path: AI_DRAFT.path || currentPath,
+        message: text,
+      })
+      : await ppx.call('rpa.aiDraftStart', {
+        path: currentPath,
+        message: text,
+        provider,
+        config_path: '',
+        draft_id: AI_DRAFT.id || '',
+      })
     if (!started || !started.ok) {
       aiSetNote(`${started?.code || 'AI_ERROR'}: ${started?.error || '生成失败'}`, 'error')
       return
     }
     AI_DRAFT.id = started.draft_id
+    AI_DRAFT.awaitingClarify = false
     beginAiStreaming()
     AI_STREAM.turnId = started.turn_id
     AI_STREAM.offset = 0

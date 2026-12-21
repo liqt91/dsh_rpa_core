@@ -1,5 +1,14 @@
 """设计期 AI 编排能力；runtime 不得依赖本包。"""
 
+from .agent import (
+    ACTION_ARG_MODELS,
+    ActionJournal,
+    AgentError,
+    AuthorizedAction,
+    DecisionNode,
+    PolicyGate,
+    parse_next_action,
+)
 from .build import (
     BuildController,
     BuildError,
@@ -23,11 +32,18 @@ from .config import (
 )
 from .contracts import (
     AcceptanceRule,
+    ActionKind,
+    ActionRecord,
+    AgentBudget,
+    AgentState,
+    BudgetUsage,
     CapabilityPackage,
     DraftValidationResult,
     ElementRequest,
     GenerationRequest,
     GoalSpec,
+    NextAction,
+    ToolResult,
     WorkflowDraft,
 )
 from .evidence import (
@@ -55,11 +71,18 @@ from .live_browser import (
     selector_from_element_document,
 )
 from .page_probe import extract_url, probe_page
-from .provider import FakeModelError, FakeModelProvider, FakeReply, ModelProvider
+from .provider import (
+    FakeDecisionProvider,
+    FakeModelError,
+    FakeModelProvider,
+    FakeReply,
+    ModelProvider,
+)
 from .real_provider import (
     OpenAICompatibleProvider,
     ProviderConfig,
     ProviderError,
+    build_decision_messages,
     build_prompt_messages,
     provider_from_env,
 )
@@ -72,10 +95,26 @@ from .review import (
     build_review,
     diff_workflows,
     referenced_elements,
+    review_validated,
 )
 
 __all__ = [
+    "ACTION_ARG_MODELS",
     "AcceptanceRule",
+    "ActionJournal",
+    "ActionKind",
+    "ActionRecord",
+    "AgentBudget",
+    "AgentError",
+    "AgentState",
+    "AuthorizedAction",
+    "BudgetUsage",
+    "DecisionNode",
+    "FakeDecisionProvider",
+    "NextAction",
+    "PolicyGate",
+    "ToolResult",
+    "parse_next_action",
     "BuildController",
     "BuildError",
     "BuildGrant",
@@ -127,10 +166,12 @@ __all__ = [
     "ProviderError",
     "WorkflowDraft",
     "build_capability_package",
+    "build_decision_messages",
     "build_prompt_messages",
     "build_review",
     "diff_workflows",
     "referenced_elements",
+    "review_validated",
     "generate_draft",
     "provider_from_env",
     "validate_draft",
