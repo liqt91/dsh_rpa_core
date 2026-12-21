@@ -3456,6 +3456,12 @@ async function pumpAiStream() {
     return
   }
   AI_DRAFT.id = draftId
+  if (res.authorization) {
+    AI_DRAFT.awaitingProbe = true
+    renderAiProbeAuthorization(res.authorization)
+    aiSetNote('等待你授权只读探页；未授权不会打开页面或生成步骤。', 'warn')
+    return
+  }
   AI_DRAFT.review = res.review
   renderAiReview(res.review)
   aiSetNote(
@@ -3469,6 +3475,66 @@ function aiActionButton(text, cls, onClick) {
   btn.type = 'button'
   btn.addEventListener('click', onClick)
   return btn
+}
+
+function renderAiProbeAuthorization(info) {
+  const previous = document.querySelector('#aiDraftReview')
+  if (previous) previous.removeAttribute('id')
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble aiProbeAuthorization')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', '需要探页授权'),
+  )
+  const rows = [
+    aiRow('下一步动作：只读探页。先看真实页面结构，再结合你的需求生成步骤。'),
+    aiRow(`目标页面：${info.url || ''}`),
+  ]
+  const scope = info.scope || []
+  if (scope.length) rows.push(aiBlock('探页范围', scope.map((item) => aiRow(item))))
+  rows.push(aiRow('未授权前不会打开页面，也不会调用模型生成网页步骤。'))
+  const actions = mk('div', 'aiDraftActionsInline')
+  actions.append(
+    aiActionButton('授权探页并生成', 'primary aiActProbeAuthorize', () => authorizeAiProbe()),
+    aiActionButton('取消', 'aiActProbeCancel', () => {
+      resetAiChat()
+      aiSetNote('已取消探页，没有执行网页动作。', 'warn')
+    }),
+  )
+  bubble.replaceChildren(head, ...rows, actions)
+  card.scrollIntoView({ block: 'nearest' })
+}
+
+async function authorizeAiProbe() {
+  if (!AI_DRAFT.id || AI_DRAFT.probeBusy) return
+  AI_DRAFT.probeBusy = true
+  aiSetNote('正在等待探页授权恢复…')
+  try {
+    const started = await ppx.call('rpa.aiDraftAuthorize', {
+      draft_id: AI_DRAFT.id,
+      path: AI_DRAFT.path || currentPath,
+    })
+    if (!started || !started.ok) {
+      aiSetNote(`${started?.code || 'AI_ERROR'}: ${started?.error || '授权失败'}`, 'error')
+      return
+    }
+    aiSetNote('授权已确认：正在只读探页，并根据页面结构生成步骤…')
+    AI_DRAFT.awaitingProbe = false
+    beginAiStreaming()
+    AI_STREAM.turnId = started.turn_id
+    AI_STREAM.offset = 0
+    AI_STREAM.done = false
+    await pumpAiStream()
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  } finally {
+    AI_DRAFT.probeBusy = false
+  }
 }
 
 // 批注式草稿：未决项直接挂在目标/元素/节点旁，输入框就在批注下，最后统一提交。
@@ -3701,6 +3767,7 @@ function resetAiChat() {
   endAiPending()
   AI_DRAFT.id = ''
   AI_DRAFT.review = null
+  AI_DRAFT.awaitingProbe = false
   AI_DRAFT.path = currentPath || ''
   renderAiReview(null)
 }
@@ -3751,6 +3818,10 @@ async function sendAiChat(overrideText = null) {
   const text = String(source).trim()
   if (!text) {
     aiSetNote(AI_DRAFT.id ? '先输入补充或回答。' : '先用一句话描述要做的流程。', 'error')
+    return
+  }
+  if (AI_DRAFT.awaitingProbe) {
+    aiSetNote('请先点击「授权探页并生成」，或取消这次探页。', 'warn')
     return
   }
   if (!currentPath) {

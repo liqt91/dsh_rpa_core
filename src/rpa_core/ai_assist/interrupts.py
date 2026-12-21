@@ -15,6 +15,35 @@ class DraftInterrupt(HumanInterrupt, total=False):
     review: dict[str, Any]
 
 
+class PageProbeInterrupt(HumanInterrupt, total=False):
+    """网页只读探页授权：明确 URL 和动作范围，accept 之前不得探页。"""
+
+    kind: Literal["page_probe_authorization"]
+    draft_id: str
+    url: str
+    scope: list[str]
+
+
+def make_page_probe_interrupt(draft_id: str, url: str) -> PageProbeInterrupt:
+    return PageProbeInterrupt(
+        action_request=ActionRequest(
+            action="probe_webpage",
+            args={"draft_id": draft_id, "url": url},
+        ),
+        config=HumanInterruptConfig(
+            allow_ignore=False,
+            allow_respond=False,
+            allow_edit=False,
+            allow_accept=True,
+        ),
+        description="授权后打开该页面，只读标题和可交互元素，再据页面结构生成步骤",
+        kind="page_probe_authorization",
+        draft_id=draft_id,
+        url=url,
+        scope=["新建独立标签页", "读取标题和前 30 个可交互元素", "读取后关闭标签页"],
+    )
+
+
 def make_draft_interrupt(draft_id: str, review: dict[str, Any]) -> DraftInterrupt:
     """创建草稿审阅中断负载；不携带密钥或模型原始配置。"""
     return DraftInterrupt(

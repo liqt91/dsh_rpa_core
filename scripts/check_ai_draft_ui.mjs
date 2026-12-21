@@ -106,7 +106,7 @@ check('结构层：右侧聊天侧边栏 + 流式 RPC，动作只在对话内选
   assert(html.includes('class="aiSidebar"'), '不是右侧聊天侧边栏')
   assert(!html.includes('id="aiDraftApply"'), '仍有固定的应用按钮')
   assert(!html.includes('id="aiDraftRevalidate"'), '仍有固定的重校验按钮')
-  for (const rpc of ['rpa.aiDraftStart', 'rpa.aiDraftPoll', 'rpa.aiDraftRevalidate', 'rpa.aiDraftApply']) {
+  for (const rpc of ['rpa.aiDraftStart', 'rpa.aiDraftAuthorize', 'rpa.aiDraftPoll', 'rpa.aiDraftRevalidate', 'rpa.aiDraftApply']) {
     assert(mainSrc.includes(`'${rpc}'`), `没有 ${rpc}`)
   }
   const from = mainSrc.indexOf('/* ---- 设计期 AI 草稿审阅')
@@ -253,6 +253,7 @@ const doc = {
 
 const calls = []
 let startResponse = null
+let authorizeResponse = null
 let pollResponses = []
 let revalidateResponse = null
 let applyResponse = null
@@ -265,6 +266,7 @@ const sandbox = {
         return { commands: [], flows: [], catalogDigest: '', python: '', catalogMs: 0 }
       }
       if (name === 'rpa.aiDraftStart') return startResponse
+      if (name === 'rpa.aiDraftAuthorize') return authorizeResponse
       if (name === 'rpa.aiDraftPoll') {
         return pollResponses.length
           ? pollResponses.shift()
@@ -409,6 +411,40 @@ await checkAsync('后续补充沿用同一 draft，新对话可重新开始', as
   assert(allText(nodeById('aiChatLog')).includes('补充：保存到 out.json'), '补充没有上屏')
   await nodeById('aiDraftNew').click()
   assert(run('AI_DRAFT.id') === '', '新对话没有清空草稿 id')
+})
+
+await checkAsync('网页目标先列探页动作，点击授权后才继续生成', async () => {
+  await nodeById('aiDraftNew').click()
+  startResponse = { ok: true, turn_id: 'ta0', draft_id: 'da' }
+  pollResponses = [{
+    ok: true, delta: '', done: true, draft_id: 'da',
+    authorization: {
+      kind: 'page_probe_authorization', draft_id: 'da', url: 'https://demo.test/',
+      scope: ['新建独立标签页', '读取标题和可交互元素', '读取后关闭标签页'],
+    },
+  }]
+  await sendText('打开 https://demo.test/ 抓标题')
+  const shown = allText(nodeById('aiDraftReview'))
+  assert(shown.includes('只读探页') && shown.includes('https://demo.test/'), '没有明确列出探页动作和 URL')
+  assert(shown.includes('读取标题和可交互元素'), '没有说明探页范围')
+  assert(calls.filter((call) => call.name === 'rpa.aiDraftAuthorize').length === 0,
+    '未点击就自动授权探页')
+  const beforePendingSend = startsWith().length
+  nodeById('aiDraftMessage').value = '还没授权就继续'
+  await nodeById('aiDraftSend').click()
+  await settle()
+  assert(startsWith().length === beforePendingSend, '等待授权时仍能绕过卡片发送补充')
+  const authorizeButtons = findByClass(nodeById('aiDraftReview'), 'aiActProbeAuthorize')
+  assert(authorizeButtons.length === 1, '没有探页授权按钮')
+  authorizeResponse = { ok: true, turn_id: 'ta1', draft_id: 'da' }
+  pollResponses = [{ ok: true, delta: '{}', done: true, draft_id: 'da', review: readyReview }]
+  await authorizeButtons[0].click()
+  await settle()
+  await drainStream()
+  const authorized = calls.find((call) => call.name === 'rpa.aiDraftAuthorize')
+  assert(authorized?.args.draft_id === 'da', '授权 RPC 没有沿用草稿会话')
+  assert(run('AI_DRAFT.review.status') === 'ready', '授权后没有继续到草稿审阅')
+  assert(allText(nodeById('aiChatLog')).includes('需要探页授权'), '授权历史卡片没有保留')
 })
 
 await checkAsync('待确认信息用表单批量回答一次提交，回车发送、Shift+Enter 不发送', async () => {

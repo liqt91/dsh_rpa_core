@@ -255,6 +255,17 @@ def test_missing_provider_config_returns_structured_error(editor, monkeypatch) -
     assert "api_key" in result["error"] and "sk-" not in result["error"]
 
 
+def test_legacy_generate_endpoints_cannot_bypass_probe_authorization(editor) -> None:
+    rel = _make_flow(editor)
+    preview = editor.ai_draft_preview(rel, "打开 https://demo.test/ 采集", provider="fake")
+    assert preview["ok"] is False and preview["code"] == "PROBE_AUTH_REQUIRED"
+    ready = _preview(editor, rel)
+    follow = editor.ai_draft_message(
+        ready["draft_id"], rel, "改为 https://new.test/ 采集", provider="fake",
+    )
+    assert follow["ok"] is False and follow["code"] == "PROBE_AUTH_REQUIRED"
+
+
 class _StreamFake:
     """带 stream() 的假 Provider：按脚本发 delta，返回完整 JSON 文本。"""
 
@@ -480,7 +491,14 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
         },
     )
     started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
-    result, _ = _wait_stream(editor, started["turn_id"])
+    pending, _ = _wait_stream(editor, started["turn_id"])
+    assert pending["authorization"]["kind"] == "page_probe_authorization"
+    assert pending["authorization"]["url"] == "https://demo.test/"
+    assert calls == []
+    assert editor._AI_TEST_PROVIDER.calls == []
+
+    authorized = editor.ai_draft_authorize(started["draft_id"], rel)
+    result, _ = _wait_stream(editor, authorized["turn_id"])
     assert result["review"]["status"] == "ready"
     assert calls == ["https://demo.test/"]
 
@@ -490,6 +508,42 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
     )
     _wait_stream(editor, follow["turn_id"])
     assert calls == ["https://demo.test/"]
+
+
+def test_new_url_in_followup_requires_authorization_and_survives_memory_reset(
+    editor, monkeypatch,
+) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
+    editor._AI_TEST_PROVIDER = provider
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    _wait_stream(editor, started["turn_id"])
+    calls = []
+    monkeypatch.setattr(
+        editor, "probe_page",
+        lambda url, **kwargs: calls.append(url) or {
+            "ok": True, "url": url, "title": "新页面", "interactive": [],
+        },
+    )
+    follow = editor.ai_draft_start(
+        rel, "改为打开 https://new.test/list 再采集", provider="fake",
+        draft_id=started["draft_id"],
+    )
+    pending, _ = _wait_stream(editor, follow["turn_id"])
+    assert pending["authorization"]["url"] == "https://new.test/list"
+    assert calls == []
+    assert len(provider.calls) == 1
+
+    # 授权点也能脱离内存恢复；授权后才允许探页和第二次模型生成。
+    editor._AI_DRAFTS.clear()
+    authorized = editor.ai_draft_authorize(started["draft_id"], rel)
+    result, _ = _wait_stream(editor, authorized["turn_id"])
+    assert result["review"]["status"] == "ready"
+    assert calls == ["https://new.test/list"]
+    assert len(provider.calls) == 2
+    assert provider.calls[-1].notes == ["改为打开 https://new.test/list 再采集"]
 
 
 def test_ai_config_save_masks_secret_and_blank_key_preserves_it(editor, monkeypatch) -> None:

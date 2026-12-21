@@ -83,6 +83,22 @@ AcceptanceSpec 至少表达：前置/后置谓词、输出结构、必要证据�
 每次生成时现算，包含 catalog digest、按任务裁剪的 agent_view 卡片、当前 AST/符号、元素摘要、
 环境可用性、本次授权和输出契约。系统能力与本次授权分开；提示词不是安全边界。
 
+### 2.2.1 网页探页必须先列动作并获得授权
+
+2026-12-21 维护者明确：涉及网页的操作，必须明确列出探页动作，获得授权后开始探页，先弄清
+页面结构，再结合需求生成步骤。该约束由 LangGraph 路由保证，不靠模型自觉遵守：
+
+`PageProbeInterrupt(accept) → explore → generate → DraftInterrupt`。
+
+- 首轮目标含 URL，或后续补充出现新 URL 时，先停 `PageProbeInterrupt`；未授权时探页次数和
+  模型调用均为 0。无 URL 的网页目标先澄清，给出 URL 后同样进入授权。
+- 授权卡明确 URL 与只读范围：新建独立标签页、读取标题和前 30 个可交互元素、读完关闭；
+  不点击、不输入、不保存。授权 RPC 只恢复该中断，不能代替草稿审阅。
+- 同一页面后续文字补充不重复探页；补充不同 URL 会清掉旧 facts 并重新授权。授权点持久化，
+  内存清空后可恢复。兼容 preview/message 对 URL 也返回 `PROBE_AUTH_REQUIRED`，不能绕过。
+- 实测本地测试页 + 真实 DeepSeek：授权前 HTTP 请求=0、模型 delta=0；授权后读到
+  「授权探页测试」标题并生成 ready 草稿。绕过图授权、隐藏前端授权卡两刀均精确红并还原。
+
 ### 2.3 WorkflowDraft / WorkflowPatch / ElementRequest
 
 - 新建返回 `WorkflowDraft`，修改后续返回有限 `WorkflowPatch`；携带 catalog digest，Patch 另带 base hash。

@@ -9,7 +9,10 @@ import pytest
 
 pytest.importorskip("langgraph")
 
-from rpa_core.ai_assist.interrupts import make_draft_interrupt  # noqa: E402, I001
+from rpa_core.ai_assist.interrupts import (  # noqa: E402, I001
+    make_draft_interrupt,
+    make_page_probe_interrupt,
+)
 from rpa_core.ai_assist.langgraph_dialog import run_turn  # noqa: E402, I001
 
 
@@ -28,6 +31,21 @@ def test_draft_interrupt_extends_standard_human_interrupt_fields() -> None:
     assert payload["kind"] == "draft_review"
     assert payload["draft_id"] == "d1"
     assert payload["review"] == {"status": "ready"}
+
+
+def test_page_probe_interrupt_lists_action_url_scope_and_only_accept() -> None:
+    payload = make_page_probe_interrupt("d1", "https://demo.test/")
+    assert payload["action_request"]["action"] == "probe_webpage"
+    assert payload["action_request"]["args"]["url"] == "https://demo.test/"
+    assert payload["config"] == {
+        "allow_ignore": False,
+        "allow_respond": False,
+        "allow_edit": False,
+        "allow_accept": True,
+    }
+    assert payload["kind"] == "page_probe_authorization"
+    assert payload["url"] == "https://demo.test/"
+    assert len(payload["scope"]) == 3
 
 
 def test_review_uses_draft_interrupt_and_plain_text_resume_still_works(tmp_path: Path) -> None:
@@ -61,7 +79,7 @@ def test_review_uses_draft_interrupt_and_plain_text_resume_still_works(tmp_path:
     assert factory.call_count == 1
     payload = factory.call_args.args[1]
     assert payload["status"] == "ready"
-    assert explored == [1]
+    assert explored == []
     assert generated == [[]]
 
     resumed = run_turn(
@@ -70,4 +88,4 @@ def test_review_uses_draft_interrupt_and_plain_text_resume_still_works(tmp_path:
     )
     assert resumed["messages"] == ["补充保存路径"]
     assert generated == [[], ["补充保存路径"]]
-    assert explored == [1]
+    assert explored == []

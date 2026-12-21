@@ -1011,6 +1011,11 @@
       "id": "ppx-stale-reply-guard",
       "title": "PPX 页面切换迟到回执守卫：旧 value_id no-op+debug，当前回调与异常不吞；3 判据+负向复现后还原，vite 重建",
       "passes": true
+    },
+    {
+      "id": "m139-page-probe-authorization",
+      "title": "M139 网页探页前置授权：PageProbeInterrupt→只读探页→生成，URL 卡片明确范围，未授权零探页零模型；49 测试+12 UI+两刀负向",
+      "passes": true
     }
   ]
 }

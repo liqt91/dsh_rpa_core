@@ -2699,6 +2699,12 @@ def ai_draft_preview(
     target_text = (goal or "").strip()
     if not target_text:
         return {"ok": False, "code": "EMPTY_GOAL", "error": "请先说明要用自然语言做什么"}
+    if extract_url(target_text):
+        return {
+            "ok": False,
+            "code": "PROBE_AUTH_REQUIRED",
+            "error": "网页目标必须先列出探页动作并获得授权，请走流式对话入口",
+        }
     draft_id = uuid.uuid4().hex
     try:
         result, raw = _ai_generate_review(
@@ -2752,6 +2758,12 @@ def ai_draft_message(
     text = (message or "").strip()
     if not text:
         return {"ok": False, "code": "EMPTY_MESSAGE", "error": "请先输入补充说明或回答"}
+    if extract_url(text):
+        return {
+            "ok": False,
+            "code": "PROBE_AUTH_REQUIRED",
+            "error": "新网页地址必须先列出探页动作并获得授权，请走流式对话入口",
+        }
     notes = [*entry.get("messages", []), text]
     try:
         result, raw = _ai_generate_review(
@@ -2854,6 +2866,9 @@ def _ai_entry_from_dialog(state: dict[str, Any]) -> dict[str, Any]:
         "review": DraftReview.model_validate(state["review"]),
         "draft": WorkflowDraft.model_validate(state["draft"]),
         "page_facts": state.get("page_facts"),
+        "requires_explore": bool(state.get("requires_explore", False)),
+        "probe_url": state.get("probe_url", ""),
+        "probe_authorized": bool(state.get("probe_authorized", False)),
         "applied": bool(state.get("applied", False)),
     }
 
@@ -2894,8 +2909,22 @@ def _ai_stream_worker(turn_id: str) -> None:
             state["buffer"].append(text)
 
     def explore_fn(dialog_state: dict[str, Any]) -> dict[str, Any] | None:
-        url = extract_url(dialog_state["goal"])
-        return probe_page(url, client=ExtensionExecClient()) if url else None
+        return probe_page(dialog_state["probe_url"], client=ExtensionExecClient())
+
+    def detect_probe_fn(
+        dialog_state: dict[str, Any], message: str,
+    ) -> dict[str, Any]:
+        url = extract_url(message)
+        if not url or (
+            url == dialog_state.get("probe_url") and dialog_state.get("page_facts") is not None
+        ):
+            return {}
+        return {
+            "requires_explore": True,
+            "probe_url": url,
+            "probe_authorized": False,
+            "page_facts": None,
+        }
 
     def generate_fn(dialog_state: dict[str, Any]) -> dict[str, Any]:
         result, raw = _ai_generate_review(
@@ -2920,14 +2949,23 @@ def _ai_stream_worker(turn_id: str) -> None:
             "provider": state["provider"],
             "config_path": state["config_path"],
             "page_facts": state.get("page_facts"),
+            "requires_explore": state.get("requires_explore", False),
+            "probe_url": state.get("probe_url", ""),
+            "probe_authorized": state.get("probe_authorized", False),
             "applied": False,
         }
         dialog = run_turn(
             _ai_dialog_db_path(), state["draft_id"], initial,
             explore_fn=explore_fn,
             generate_fn=generate_fn,
+            detect_probe_fn=detect_probe_fn,
             resume_message=state["message"] if state["resume"] else None,
+            authorize_probe=state.get("authorize_probe", False),
         )
+        pending = dialog.get("pending_interrupt") or {}
+        if pending.get("kind") == "page_probe_authorization":
+            state["authorization"] = pending
+            return
         entry = _ai_entry_from_dialog(dialog)
         _AI_DRAFTS[state["draft_id"]] = entry
         state["review"] = entry["review"]
@@ -2972,12 +3010,18 @@ def ai_draft_start(
         goal = entry["goal"]
         notes = list(entry.get("messages", []))
         page_facts = entry.get("page_facts")
+        requires_explore = entry.get("requires_explore", False)
+        probe_url = entry.get("probe_url", "")
+        probe_authorized = entry.get("probe_authorized", False)
         resume = True
     else:
         draft_id = uuid.uuid4().hex
         goal = text
         notes = []
         page_facts = None
+        probe_url = extract_url(goal) or ""
+        requires_explore = bool(probe_url)
+        probe_authorized = False
         resume = False
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
@@ -2988,12 +3032,58 @@ def ai_draft_start(
         "config_path": config_path,
         "draft_id": draft_id,
         "page_facts": page_facts,
+        "requires_explore": requires_explore,
+        "probe_url": probe_url,
+        "probe_authorized": probe_authorized,
         "message": text,
         "resume": resume,
+        "authorize_probe": False,
         "buffer": [],
         "done": False,
         "error": None,
         "review": None,
+        "authorization": None,
+    }
+    threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
+    return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
+
+
+@api_method("rpa.aiDraftAuthorize")
+def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
+    """用户明确授权后，从 PageProbeInterrupt 恢复；先探页再生成。"""
+    try:
+        from rpa_core.ai_assist.langgraph_dialog import read_conversation
+        saved = read_conversation(_ai_dialog_db_path(), draft_id)
+    except ImportError:
+        return {"ok": False, "code": "agent_dependency_missing", "error": "请先安装 agent extra"}
+    if not saved:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "探页授权会话不存在"}
+    if saved.get("path") != path:
+        return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "授权会话与流程不一致"}
+    if not saved.get("requires_explore") or not saved.get("probe_url"):
+        return {"ok": False, "code": "PROBE_AUTH_NOT_REQUIRED", "error": "当前没有待授权探页"}
+    if saved.get("probe_authorized"):
+        return {"ok": False, "code": "PROBE_ALREADY_AUTHORIZED", "error": "该页面已授权探页"}
+    turn_id = uuid.uuid4().hex
+    _AI_STREAMS[turn_id] = {
+        "path": path,
+        "goal": saved["goal"],
+        "notes": list(saved.get("messages", [])),
+        "provider": saved.get("provider", "deepseek"),
+        "config_path": saved.get("config_path", ""),
+        "draft_id": draft_id,
+        "page_facts": saved.get("page_facts"),
+        "requires_explore": True,
+        "probe_url": saved["probe_url"],
+        "probe_authorized": False,
+        "message": "",
+        "resume": False,
+        "authorize_probe": True,
+        "buffer": [],
+        "done": False,
+        "error": None,
+        "review": None,
+        "authorization": None,
     }
     threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
     return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
@@ -3020,6 +3110,8 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
         payload["error"] = state["error"]
     if state["done"] and state["error"] is None and state["review"] is not None:
         payload["review"] = state["review"].model_dump(mode="json")
+    if state["done"] and state["error"] is None and state["authorization"] is not None:
+        payload["authorization"] = state["authorization"]
     return payload
 
 

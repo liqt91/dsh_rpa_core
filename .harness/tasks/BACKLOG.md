@@ -1330,6 +1330,8 @@
     兼容字符串 resume；2 测试+裸字典负向还原。
     **PPX 迟到回执（2026-12-21）**：页面刷新后旧 value_id no-op+debug，当前回调异常不吞；
     3 判据+负向复现还原，vite 重建。
+    **网页探页授权（2026-12-21）**：PageProbeInterrupt→授权→只读探页→生成，首轮/新 URL 都触发；
+    未授权零探页零模型，授权卡列 URL/范围，SQLite 恢复；49 测试+12 UI+两刀负向，真 DeepSeek 实测。
     Kimi 检查实测 `missing_credentials`（缺 key，未泄密），真调仍阻塞；`check_all.py` 重跑输出末尾
     FULL GATE PASSED（外层工具仍报安全策略拦截）。
     **仍欠**：雪球/小红书实机验收需真机浏览器+站点登录态+占机操作，当前环境不具备、未执行；
