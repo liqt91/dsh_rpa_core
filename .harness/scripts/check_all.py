@@ -119,6 +119,8 @@ PURE_FUNCTION_SCRIPTS = (
     # 「删除先预览连带范围」「打开中的流程不许删」「历史按流程筛选」这些接线，
     # 而不是只断言 HTML 里有容器。
     "check_console_views.mjs",
+    # 页面刷新后 pywebview 旧线程仍会回传：只兜底失效数字回调，当前回调异常不许吞。
+    "check_ppx_bridge_guard.mjs",
     # 捕获高亮框几何（content.js）：框线带必须整条落在元素**之外**、且碰不到指针
     # ±2px 热区（M41「框要躲着鼠标」）。同样是「只在浏览器里跑」的几何——Python
     # 侧读源码只能证明写了 `left - OVERLAY_OUTSET`，证明不了算出来的带落在哪。

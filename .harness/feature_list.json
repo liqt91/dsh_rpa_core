@@ -1006,6 +1006,11 @@
       "id": "m139-draft-interrupt-protocol",
       "title": "M139 DraftInterrupt：继承 HumanInterrupt，标准四操作+draft_id/review 扩展，兼容字符串 resume；2 测试+裸字典负向还原",
       "passes": true
+    },
+    {
+      "id": "ppx-stale-reply-guard",
+      "title": "PPX 页面切换迟到回执守卫：旧 value_id no-op+debug，当前回调与异常不吞；3 判据+负向复现后还原，vite 重建",
+      "passes": true
     }
   ]
 }

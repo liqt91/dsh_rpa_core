@@ -430,6 +430,15 @@ AI 只在设计期，正式运行不生成代码；引擎不得出现雪球/小�
   扩展 `kind=draft_review/draft_id/review`；`first_interrupt_response` 兼容原字符串 resume。
   2 条协议/接线测试通过，退回裸字典的注入精确红并 md5 还原。它是数据协议，不自动产生领域 UI。
 
+## PPX 页面切换迟到回执修复（2026-12-21）
+
+- 异常 `window.pywebview._returnValuesCallbacks... is not a function` 的根因是页面刷新重建 JS
+  回调注册表，而 Python 工作线程未取消，旧请求返回时调用了已销毁的 value_id。
+- `bridgeGuard.js` 在工作台与编辑器入口安装：只对失效数字 value_id 返回 no-op 并记 debug；
+  当前页面回调照常执行，回调自身异常继续抛出，不做 blanket swallow。
+- `check_ppx_bridge_guard.mjs` 3/3：覆盖双入口接线、正常回调/异常透传、刷新后旧回执与新回调。
+  撤掉兜底精确复现 `registry.789 is not a function`，md5 还原后复绿；vite dist 已重建。
+
 ## 欠账边界（不冒充通过）
 
 - **雪球/小红书实机验收**：需真机浏览器 + 站点登录态 + 占机操作，当前环境不具备，未执行；

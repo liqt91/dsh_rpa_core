@@ -1,5 +1,6 @@
 import { ppx } from 'ppx-js'
 import './style.css'
+import './bridgeGuard.js'
 // 信息板（M117）已随 M118 搬到管理后台页：`src/boards/panel.js` + `src/console.js`。
 // 这里不再 import Tabulator——它是信息板的依赖，编辑器用不到，引进来只会撑大包体。
 // 判据脚本仍会剥掉 import 后在 vm 里跑本文件，所以**顶层不许 new 任何外部控件**。
