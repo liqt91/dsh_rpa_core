@@ -136,11 +136,27 @@ class ProviderSettings(BaseModel):
         return value.strip()
 
 
+class CustomProviderSettings(ProviderSettings):
+    """一个独立自定义服务；别名是 GUI 展示名称，不参与模型请求。"""
+
+    id: str = Field(pattern=r"^custom:[a-f0-9]{32}$")
+    alias: str = Field(min_length=1, max_length=80)
+
+    @field_validator("alias")
+    @classmethod
+    def _strip_alias(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("自定义服务别名不能为空")
+        return value
+
+
 class LocalSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     kimi: ProviderSettings = Field(default_factory=ProviderSettings)
     deepseek: ProviderSettings = Field(default_factory=ProviderSettings)
+    custom_providers: list[CustomProviderSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_provider_extras(self):
@@ -154,6 +170,9 @@ class LocalSettings(BaseModel):
         if name in {"kimi", "deepseek"}:
             return getattr(self, name)
         return ProviderSettings.model_validate((self.model_extra or {}).get(name, {}))
+
+    def custom_provider(self, name: str) -> CustomProviderSettings | None:
+        return next((item for item in self.custom_providers if item.id == name), None)
 
 
 def provider_presets() -> list[dict[str, Any]]:
@@ -214,6 +233,27 @@ def resolve_provider(
     """按 环境变量 > 本地文件 > 预设默认 的优先级组装 Provider。"""
     env = os.environ if environ is None else environ
     provider_key = name.strip().lower()
+    if provider_key.startswith("custom:"):
+        entry = load_settings(config_path).custom_provider(provider_key)
+        if entry is None:
+            raise ProviderError("unknown_provider", f"不支持的模型提供方: {provider_key}")
+        missing = []
+        if not entry.model:
+            missing.append(f"{provider_key}.model")
+        if not entry.base_url:
+            missing.append(f"{provider_key}.base_url")
+        if missing:
+            raise ProviderError("missing_credentials", "缺少模型配置: " + "; ".join(missing))
+        return OpenAICompatibleProvider(
+            ProviderConfig(
+                base_url=entry.base_url,
+                api_key=entry.api_key.get_secret_value() or "unused",
+                model=entry.model,
+                temperature=0,
+                structured_output="json_object",
+            ),
+            transport=transport,
+        )
     preset = PROVIDER_PRESETS.get(provider_key)
     if preset is None:
         return provider_from_env(name, environ=env, transport=transport)

@@ -32,12 +32,22 @@ class ElementCaptureInterrupt(HumanInterrupt, total=False):
 
 
 class PageProbeInterrupt(HumanInterrupt, total=False):
-    """网页只读探页授权：明确 URL 和动作范围，accept 之前不得探页。"""
+    """网页有界交互探页授权：明确 URL、交互层级、预算与验证码停止边界。"""
 
     kind: Literal["page_probe_authorization"]
     draft_id: str
     url: str
     scope: list[str]
+    policy: dict[str, Any]
+
+
+class PageActionInterrupt(HumanInterrupt, total=False):
+    """工具内单动作授权负载；同一 action_id 只放行当前页面现场的一次执行。"""
+
+    kind: Literal["page_action_authorization"]
+    draft_id: str
+    url: str
+    action: dict[str, Any]
 
 
 def make_clarify_interrupt(
@@ -84,7 +94,17 @@ def make_element_capture_interrupt(
     )
 
 
-def make_page_probe_interrupt(draft_id: str, url: str) -> PageProbeInterrupt:
+def make_page_probe_interrupt(
+    draft_id: str,
+    url: str,
+    policy: dict[str, Any] | None = None,
+) -> PageProbeInterrupt:
+    current = {
+        "interaction_level": "guided",
+        "hover_limit": 50,
+        "click_limit": 50,
+        **(policy or {}),
+    }
     return PageProbeInterrupt(
         action_request=ActionRequest(
             action="probe_webpage",
@@ -93,14 +113,47 @@ def make_page_probe_interrupt(draft_id: str, url: str) -> PageProbeInterrupt:
         config=HumanInterruptConfig(
             allow_ignore=False,
             allow_respond=False,
-            allow_edit=False,
+            allow_edit=True,
             allow_accept=True,
         ),
-        description="授权后打开该页面，只读标题和可交互元素，再继续设计期编排",
+        description="授权后按所选层级探页；风险动作逐项再次授权，验证码立即停止",
         kind="page_probe_authorization",
         draft_id=draft_id,
         url=url,
-        scope=["新建独立标签页", "读取标题和前 30 个可交互元素", "读取后关闭标签页"],
+        scope=[
+            "新建独立标签页并读取标题/可见控件",
+            "检测弹窗与人机校验，验证码立即停止且不代填",
+            f"悬浮最多 {current['hover_limit']} 次；点击总预算最多 {current['click_limit']} 次",
+            "引导探索中，提交/登录/下载/删除/支付/关注/交易/导航逐项再次授权",
+            "一次动作授权只执行一次；记录新增控件、目标与可达路径",
+            "非预期跳转立即停止；结束后关闭标签页",
+        ],
+        policy=current,
+    )
+
+
+def make_page_action_interrupt(
+    draft_id: str,
+    url: str,
+    action: dict[str, Any],
+) -> PageActionInterrupt:
+    """创建工具内风险动作授权卡；这里只描述动作，不授予永久范围。"""
+    return PageActionInterrupt(
+        action_request=ActionRequest(
+            action="execute_page_action_once",
+            args={"draft_id": draft_id, "action_id": action.get("action_id", "")},
+        ),
+        config=HumanInterruptConfig(
+            allow_ignore=False,
+            allow_respond=True,
+            allow_edit=False,
+            allow_accept=True,
+        ),
+        description="该动作可能改变页面、账号或服务状态；仅授权当前动作执行一次",
+        kind="page_action_authorization",
+        draft_id=draft_id,
+        url=url,
+        action=action,
     )
 
 

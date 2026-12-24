@@ -51,6 +51,17 @@ class CaptureItem(ContractModel):
     captured: bool = False
 
 
+class CapturePlanItem(ContractModel):
+    """向导中的逐项捕获计划；顺序按 AST 首次引用，再按请求声明顺序。"""
+
+    name: str
+    purpose: str = ""
+    element_kind: Literal["element", "group"] = "element"
+    capture_after: str | None = None
+    order: int
+    captured: bool = False
+
+
 class DraftReview(ContractModel):
     """给 GUI 看的只读审阅面；不包含模型原文、密钥或完整能力包。"""
 
@@ -65,6 +76,7 @@ class DraftReview(ContractModel):
     unresolved: list[str]
     questions: list[ClarifyQuestion] = Field(default_factory=list)
     capture_items: list[CaptureItem] = Field(default_factory=list)
+    capture_plan: list[CapturePlanItem] = Field(default_factory=list)
     changes: list[DraftChange]
     workflow: dict[str, Any]
     validation: dict[str, Any]
@@ -161,15 +173,47 @@ def diff_workflows(
     return changes
 
 
-def referenced_elements(workflow: dict[str, Any]) -> set[str]:
-    """草稿里真正被节点引用的中文元素名，含循环相似元素组。"""
-    names: set[str] = set()
+def referenced_elements_in_order(workflow: dict[str, Any]) -> list[str]:
+    """按 AST 首次使用顺序返回中文元素名；后续引用不重复追加。"""
+    names: list[str] = []
     for node in _walk_nodes(workflow.get("root") or workflow):
         refs = node.get("elementRefs") or {}
         for value in refs.values():
             if isinstance(value, str) and value.strip():
-                names.add(value.strip())
+                name = value.strip()
+                if name not in names:
+                    names.append(name)
     return names
+
+
+def referenced_elements(workflow: dict[str, Any]) -> set[str]:
+    """草稿里真正被节点引用的中文元素名，含循环相似元素组。"""
+    return set(referenced_elements_in_order(workflow))
+
+
+def capture_plan_for(draft: WorkflowDraft, known: set[str]) -> list[CapturePlanItem]:
+    """把缺失元素变成用户可逐项执行的捕获计划，而不是无顺序的徽标堆。"""
+    referenced = referenced_elements_in_order(draft.workflow)
+    order = {name: index for index, name in enumerate(referenced)}
+    requests = {
+        item.name: (index, item)
+        for index, item in enumerate(draft.element_requests)
+    }
+    names = sorted(
+        (name for name in referenced if name in requests),
+        key=lambda name: (order[name], requests[name][0]),
+    )
+    return [
+        CapturePlanItem(
+            name=name,
+            purpose=requests[name][1].purpose,
+            element_kind=requests[name][1].element_kind,
+            capture_after=requests[name][1].capture_after,
+            order=index,
+            captured=name in known,
+        )
+        for index, name in enumerate(names)
+    ]
 
 
 def review_validated(
@@ -215,6 +259,7 @@ def review_validated(
             for item in unresolved
             if item.startswith("capture:")
         ],
+        capture_plan=capture_plan_for(result.draft, known),
         changes=diff_workflows(base_workflow, result.draft.workflow),
         workflow=result.draft.workflow,
         validation={"ok": True, "status": status, "repair_rounds": repair_round},

@@ -116,6 +116,7 @@ from rpa_core.ai_assist import (  # noqa: E402
     WorkflowDraft,
     build_capability_package,
     build_review,
+    capture_plan_for,
     extract_url,
     load_settings,
     probe,
@@ -2534,6 +2535,8 @@ def _ai_public_config(config_path: str = "") -> dict[str, Any]:
     settings = load_settings(path)
     entries: dict[str, Any] = {}
     for key, preset in PROVIDER_PRESETS.items():
+        if key == "custom":
+            continue
         entry = settings.provider_settings(key)
         from_env = bool(os.environ.get(preset.api_key_env))
         from_file = bool(entry.api_key.get_secret_value())
@@ -2543,9 +2546,28 @@ def _ai_public_config(config_path: str = "") -> dict[str, Any]:
             "api_key_configured": from_env or from_file,
             "api_key_source": "environment" if from_env else ("file" if from_file else ""),
         }
+    providers = [item for item in provider_presets() if item["id"] != "custom"]
+    for custom in settings.custom_providers:
+        providers.append({
+            "id": custom.id,
+            "label": custom.alias,
+            "alias": custom.alias,
+            "custom": True,
+            "base_url": custom.base_url,
+            "model_placeholder": "填写该服务的模型 ID",
+            "requires_key": False,
+            "note": "自定义 OpenAI Chat Completions 兼容服务。",
+        })
+        entries[custom.id] = {
+            "alias": custom.alias,
+            "model": custom.model,
+            "base_url": custom.base_url,
+            "api_key_configured": bool(custom.api_key.get_secret_value()),
+            "api_key_source": "file" if custom.api_key.get_secret_value() else "",
+        }
     return {
         "ok": True,
-        "providers": provider_presets(),
+        "providers": providers,
         "settings": entries,
         "config_path": str(path),
         "secret_policy": "密钥不回显；留空保留，输入新值替换；环境变量优先于文件。",
@@ -2569,6 +2591,12 @@ def ai_config_save(
     config_path: str = "",
 ) -> dict[str, Any]:
     key = provider.strip().lower()
+    if key == "custom" or key.startswith("custom:"):
+        return {
+            "ok": False,
+            "code": "CUSTOM_PROVIDER_REQUIRED",
+            "error": "自定义服务必须通过独立入口保存，并填写展示别名",
+        }
     preset = PROVIDER_PRESETS.get(key)
     if preset is None:
         return {"ok": False, "code": "unknown_provider", "error": f"不支持的模型提供方: {provider}"}
@@ -2609,6 +2637,106 @@ def ai_config_save(
         return _ai_failure(exc)
     public = _ai_public_config(config_path)
     public["saved"] = key
+    return public
+
+
+def _ai_write_config(path: Path, raw: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(
+            json.dumps(raw, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@api_method("rpa.aiConfigCustomSave")
+def ai_config_custom_save(
+    provider_id: str = "",
+    alias: str = "",
+    model: str = "",
+    base_url: str = "",
+    api_key: str = "",
+    config_path: str = "",
+) -> dict[str, Any]:
+    alias_text = alias.strip()
+    model_text = model.strip()
+    base_text = base_url.strip()
+    if not alias_text:
+        return {"ok": False, "code": "ALIAS_REQUIRED", "error": "请填写自定义服务别名"}
+    if not model_text:
+        return {"ok": False, "code": "MODEL_REQUIRED", "error": "请填写模型 ID"}
+    if not base_text:
+        return {"ok": False, "code": "BASE_URL_REQUIRED", "error": "请填写 Base URL"}
+    key = provider_id.strip().lower() or f"custom:{uuid.uuid4().hex}"
+    if not re.fullmatch(r"custom:[a-f0-9]{32}", key):
+        return {"ok": False, "code": "unknown_provider", "error": "自定义服务 ID 不合法"}
+    try:
+        ProviderConfig(base_url=base_text, api_key="unused", model=model_text)
+        path = _ai_config_path(config_path)
+        settings = load_settings(path)
+        if any(
+            item.id != key and item.alias.casefold() == alias_text.casefold()
+            for item in settings.custom_providers
+        ):
+            return {"ok": False, "code": "ALIAS_DUPLICATE", "error": "别名已被其他自定义服务使用"}
+        raw: dict[str, Any] = {}
+        if path.exists():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ProviderError("config_invalid", "本地配置必须是 JSON 对象")
+        custom_raw = raw.get("custom_providers") or []
+        previous = next(
+            (item for item in custom_raw if isinstance(item, dict) and item.get("id") == key),
+            {},
+        )
+        entry = {
+            "id": key,
+            "alias": alias_text,
+            "api_key": api_key or previous.get("api_key", ""),
+            "model": model_text,
+            "base_url": base_text,
+        }
+        replaced = False
+        updated = []
+        for item in custom_raw:
+            if isinstance(item, dict) and item.get("id") == key:
+                updated.append(entry)
+                replaced = True
+            else:
+                updated.append(item)
+        if not replaced:
+            updated.append(entry)
+        raw["custom_providers"] = updated
+        _ai_write_config(path, raw)
+    except (ProviderError, ValueError, OSError, json.JSONDecodeError) as exc:
+        return _ai_failure(exc)
+    public = _ai_public_config(config_path)
+    public["saved"] = key
+    return public
+
+
+@api_method("rpa.aiConfigCustomDelete")
+def ai_config_custom_delete(provider_id: str, config_path: str = "") -> dict[str, Any]:
+    key = provider_id.strip().lower()
+    try:
+        path = _ai_config_path(config_path)
+        settings = load_settings(path)
+        if settings.custom_provider(key) is None:
+            return {"ok": False, "code": "unknown_provider", "error": "自定义服务不存在"}
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["custom_providers"] = [
+            item for item in raw.get("custom_providers", []) if item.get("id") != key
+        ]
+        _ai_write_config(path, raw)
+    except (ProviderError, ValueError, OSError, json.JSONDecodeError) as exc:
+        return _ai_failure(exc)
+    public = _ai_public_config(config_path)
+    public["deleted"] = key
     return public
 
 
@@ -2839,6 +2967,7 @@ def ai_draft_revalidate(draft_id: str, path: str) -> dict[str, Any]:
             for item in unresolved
             if item.startswith("capture:")
         ],
+        "capture_plan": capture_plan_for(entry["draft"], known),
         "validation": {
             "ok": True,
             "status": status,
@@ -2927,6 +3056,210 @@ def _ai_update_dialog(draft_id: str, values: dict[str, Any]) -> None:
     update_exploration_state(_ai_dialog_db_path(), draft_id, updates)
 
 
+def _candidate_text(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or "").casefold())
+
+
+def _ai_candidate_score(request: dict[str, Any], row: dict[str, Any]) -> int:
+    texts = [
+        _candidate_text(row.get(key))
+        for key in ("text", "accessibleName", "placeholder", "label")
+    ]
+    texts = [text for text in texts if text]
+    if not texts:
+        return 0
+    score = 0
+    expected = _candidate_text(request.get("expected_text"))
+    name = _candidate_text(request.get("name"))
+    for wanted in (expected, name):
+        if len(wanted) < 2:
+            continue
+        if any(text == wanted for text in texts):
+            score = max(score, 100)
+        elif any(wanted in text or text in wanted for text in texts):
+            score = max(score, 60)
+    semantic = (
+        "搜索", "输入", "日k", "k线", "按钮", "标签", "股票", "行情", "结果", "列表", "正文",
+    )
+    request_text = _candidate_text(
+        f"{request.get('name', '')}{request.get('purpose', '')}{request.get('expected_role', '')}"
+    )
+    for term in semantic:
+        if term in request_text and any(term in text for text in texts):
+            score += 20
+    tag = str(row.get("tag") or "")
+    role = str(row.get("role") or "")
+    expected_role = _candidate_text(request.get("expected_role"))
+    if "输入" in request_text and tag in {"input", "textarea"}:
+        score += 15
+    if "标签" in expected_role and role == "tab":
+        score += 15
+    if "按钮" in expected_role and (tag == "button" or role == "button"):
+        score += 10
+    return score
+
+
+def _ai_capture_candidates(saved: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    review = saved.get("review") or {}
+    request = next(
+        (item for item in review.get("element_requests", []) if item.get("name") == name),
+        None,
+    )
+    if request is None or request.get("kind") == "group" or request.get("element_kind") == "group":
+        return []
+    candidates = []
+    for observation_index, observation in enumerate(saved.get("observations") or []):
+        output = ((observation.get("result") or {}).get("output") or {})
+        for row_index, row in enumerate(output.get("interactive") or []):
+            css = str(row.get("css") or "")
+            if not css or row.get("verifyCount") != 1:
+                continue
+            score = _ai_candidate_score(request, row)
+            if score < 30:
+                continue
+            candidates.append({
+                "candidate_id": f"c{observation_index}-{row_index}",
+                "score": score,
+                "css": css,
+                "tag": row.get("tag", ""),
+                "role": row.get("role", ""),
+                "text": row.get("text") or row.get("accessibleName") or row.get("placeholder", ""),
+            })
+    candidates.sort(key=lambda item: (-item["score"], item["candidate_id"]))
+    return candidates[:3]
+
+
+@api_method("rpa.aiDraftCaptureCandidates")
+def ai_draft_capture_candidates(draft_id: str, name: str) -> dict[str, Any]:
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
+    if not saved or not saved.get("review"):
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在"}
+    return {"ok": True, "candidates": _ai_capture_candidates(saved, name)}
+
+
+@api_method("rpa.aiDraftUseCandidate")
+def ai_draft_use_candidate(
+    draft_id: str, path: str, name: str, candidate_id: str,
+) -> dict[str, Any]:
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_state
+    saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
+    if not saved or not saved.get("review"):
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿不存在"}
+    session = saved.get("session") or {}
+    if session.get("path") != path:
+        return {"ok": False, "code": "DRAFT_PATH_MISMATCH", "error": "草稿与流程不一致"}
+    candidates = _ai_capture_candidates(saved, name)
+    candidate = next((item for item in candidates if item["candidate_id"] == candidate_id), None)
+    if candidate is None:
+        return {"ok": False, "code": "CANDIDATE_NOT_FOUND", "error": "候选不存在或已不匹配"}
+    observation_index, row_index = candidate_id.removeprefix("c").split("-", 1)
+    output = saved["observations"][int(observation_index)]["result"]["output"]
+    row = output["interactive"][int(row_index)]
+    descriptor = {
+        "kind": "browser",
+        "selector": {"css": candidate["css"], "path": [], "candidates": []},
+        "verifyCount": 1,
+        "metadata": {
+            "tag": row.get("tag"),
+            "text": row.get("text"),
+            "role": row.get("role"),
+            "accessibleName": row.get("accessibleName"),
+            "placeholder": row.get("placeholder"),
+            "label": row.get("label"),
+            "url": output.get("url"),
+        },
+    }
+    committed = _do_commit({
+        "path": path,
+        "name": name,
+        "captured": descriptor,
+        "overwrite": False,
+        "replace": None,
+        "nodeId": None,
+        "shot": None,
+    }, name)
+    if not committed.get("ok"):
+        return committed
+    result = ai_draft_revalidate(draft_id, path)
+    result["candidate"] = candidate
+    return result
+
+
+def _ai_history_item(snapshot: dict[str, Any]) -> dict[str, Any]:
+    state = snapshot["state"]
+    session = state.get("session") or {}
+    agent = state.get("agent") or {}
+    pending = snapshot.get("pending") or {}
+    waiting = pending.get("kind")
+    applied = bool(agent.get("applied", False))
+    stop = state.get("stop") or {}
+    if applied:
+        status = "applied"
+    elif waiting:
+        status = str(waiting)
+    elif stop:
+        status = "stopped"
+    else:
+        status = "in_progress"
+    return {
+        "draft_id": state.get("thread_id", ""),
+        "goal": state.get("goal", ""),
+        "path": session.get("path", ""),
+        "status": status,
+        "updated_at": snapshot.get("updated_at"),
+        "applied": applied,
+        "resumable": bool(
+            not applied
+            and waiting in {
+                "page_probe_authorization",
+                "clarify",
+                "element_capture",
+                "draft_review",
+            }
+        ),
+        "review_status": (state.get("review") or {}).get("status"),
+        "stop_code": stop.get("code"),
+    }
+
+
+@api_method("rpa.aiDraftHistory")
+def ai_draft_history() -> dict[str, Any]:
+    """列出最近草稿的摘要；不返回模型原文、配置来源或密钥。"""
+    from rpa_core.ai_assist.langgraph_agent import list_exploration_snapshots
+    snapshots = list_exploration_snapshots(_ai_dialog_db_path())
+    items = [
+        _ai_history_item(snapshot)
+        for snapshot in snapshots
+        if snapshot["state"].get("thread_id") and snapshot["state"].get("goal")
+    ]
+    return {"ok": True, "drafts": items}
+
+
+@api_method("rpa.aiDraftRestore")
+def ai_draft_restore(draft_id: str) -> dict[str, Any]:
+    """恢复原等待点所需的只读视图；恢复操作本身不推进图。"""
+    from rpa_core.ai_assist.langgraph_agent import read_exploration_snapshot
+    snapshot = read_exploration_snapshot(_ai_dialog_db_path(), draft_id)
+    if snapshot is None:
+        return {"ok": False, "code": "DRAFT_NOT_FOUND", "error": "草稿会话不存在"}
+    state = snapshot["state"]
+    item = _ai_history_item(snapshot)
+    result = {"ok": True, **item}
+    if state.get("review") and state.get("draft"):
+        entry = _ai_entry_from_dialog(state)
+        _AI_DRAFTS[draft_id] = entry
+        result["review"] = entry["review"].model_dump(mode="json")
+    pending = snapshot.get("pending") or {}
+    kind = pending.get("kind")
+    if kind == "page_probe_authorization":
+        result["authorization"] = pending
+    elif kind == "clarify":
+        result["clarification"] = pending
+    result["stop"] = state.get("stop")
+    return result
+
+
 def _ai_stream_worker(turn_id: str) -> None:
     state = _AI_STREAMS[turn_id]
 
@@ -2939,11 +3272,58 @@ def _ai_stream_worker(turn_id: str) -> None:
             state["steps"].append(event)
             del state["steps"][:-100]
 
-    def probe_fn(url: str, timeout_seconds: float) -> dict[str, Any]:
+    def authorize_page_action(action: dict[str, Any]) -> bool:
+        from rpa_core.ai_assist.interrupts import make_page_action_interrupt
+        event = threading.Event()
+        pending = make_page_action_interrupt(state["draft_id"], action["url"], action)
+        with _AI_STREAM_LOCK:
+            if state.get("action_authorization") is not None:
+                return False
+            state["action_authorization"] = pending
+            state["action_event"] = event
+            state["action_decision"] = None
+            state["waiting"] = "page_action_authorization"
+        on_event({
+            "kind": "risk_action",
+            "status": "waiting",
+            "detail": f"{action['category']} {action['text']}",
+        })
+        signaled = event.wait(timeout=300)
+        with _AI_STREAM_LOCK:
+            decision = state.get("action_decision")
+            state["action_authorization"] = None
+            state["action_event"] = None
+            state["action_decision"] = None
+            state["waiting"] = None
+        accepted = bool(signaled and decision is True)
+        on_event({
+            "kind": "risk_action",
+            "status": "authorized" if accepted else "denied",
+            "detail": action["action_id"],
+        })
+        return accepted
+
+    def probe_fn(
+        url: str,
+        timeout_seconds: float,
+        policy=None,
+        action_runner=None,
+    ) -> dict[str, Any]:
         return probe_page(
             url,
             client=ExtensionExecClient(),
             timeout_seconds=timeout_seconds,
+            explore=True,
+            policy=policy,
+            action_runner=action_runner,
+            on_step=lambda step: on_event({
+                "kind": "explore",
+                "status": step["status"],
+                "detail": (
+                    f"{step['kind']} {step['text']} · 新增 {step['added_count']} 个控件"
+                    + (f" · {step['error']}" if step.get("error") else "")
+                ),
+            }),
         )
 
     try:
@@ -2996,6 +3376,7 @@ def _ai_stream_worker(turn_id: str) -> None:
             base_workflow=document,
             session=session,
             on_event=on_event,
+            authorize_page_action=authorize_page_action,
             resume=resume_value,
         )
         pending = result.get("interrupt") or {}
@@ -3017,10 +3398,12 @@ def _ai_stream_worker(turn_id: str) -> None:
             return
         stop = result.get("stop") or {}
         code = str(stop.get("code") or "DRAFT_NOT_GENERATED")
+        saved = read_exploration_state(_ai_dialog_db_path(), state["draft_id"])
         state["error"] = {
             "ok": False,
             "code": code,
             "error": f"APA 编排停止：{code}",
+            "details": list((saved or {}).get("validation_errors") or []),
         }
     except ImportError:
         state["error"] = {
@@ -3093,8 +3476,12 @@ def ai_draft_start(
 
 
 @api_method("rpa.aiDraftAuthorize")
-def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
-    """从 APA PageProbeInterrupt 恢复；授权范围仍由图和 RunScope 裁决。"""
+def ai_draft_authorize(
+    draft_id: str,
+    path: str,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """恢复 PageProbeInterrupt；用户可显式配置本次交互层级和硬预算。"""
     try:
         from rpa_core.ai_assist.langgraph_agent import read_exploration_state
         saved = read_exploration_state(_ai_dialog_db_path(), draft_id)
@@ -3114,6 +3501,17 @@ def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
     agent = saved.get("agent") or {}
     if agent.get("authorized_probe_url") == url:
         return {"ok": False, "code": "PROBE_ALREADY_AUTHORIZED", "error": "该页面已授权探页"}
+    from rpa_core.ai_assist import ProbePolicy
+    try:
+        probe_policy = ProbePolicy.model_validate(
+            policy if policy is not None else session.get("probe_policy") or {}
+        )
+    except ValueError:
+        return {
+            "ok": False,
+            "code": "PROBE_POLICY_INVALID",
+            "error": "探页层级或预算无效：层级为 read_only/safe/guided，次数为 0～50",
+        }
     turn_id = uuid.uuid4().hex
     _AI_STREAMS[turn_id] = {
         "path": path,
@@ -3123,7 +3521,10 @@ def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
         "draft_id": draft_id,
         "message": "",
         "resume": True,
-        "resume_value": {"authorized": True},
+        "resume_value": {
+            "authorized": True,
+            "policy": probe_policy.model_dump(mode="json"),
+        },
         "buffer": [],
         "steps": [],
         "done": False,
@@ -3134,6 +3535,33 @@ def ai_draft_authorize(draft_id: str, path: str) -> dict[str, Any]:
     }
     threading.Thread(target=_ai_stream_worker, args=(turn_id,), daemon=True).start()
     return {"ok": True, "turn_id": turn_id, "draft_id": draft_id}
+
+
+@api_method("rpa.aiDraftAuthorizeAction")
+def ai_draft_authorize_action(
+    turn_id: str,
+    action_id: str,
+    authorized: bool,
+) -> dict[str, Any]:
+    """答复当前风险动作；只唤醒匹配 action_id 的等待，不授权其它动作。"""
+    state = _AI_STREAMS.get(turn_id)
+    if state is None:
+        return {"ok": False, "code": "STREAM_NOT_FOUND", "error": "探页会话不存在"}
+    with _AI_STREAM_LOCK:
+        pending = state.get("action_authorization") or {}
+        action = pending.get("action") or {}
+        event = state.get("action_event")
+        if not action or action.get("action_id") != action_id or event is None:
+            return {
+                "ok": False,
+                "code": "ACTION_AUTH_NOT_PENDING",
+                "error": "该动作不在等待授权，可能已答复、超时或页面已变化",
+            }
+        if state.get("action_decision") is not None:
+            return {"ok": False, "code": "ACTION_ALREADY_DECIDED", "error": "该动作已答复"}
+        state["action_decision"] = bool(authorized)
+        event.set()
+    return {"ok": True, "action_id": action_id, "authorized": bool(authorized)}
 
 
 @api_method("rpa.aiDraftRespond")
@@ -3191,6 +3619,8 @@ def ai_draft_poll(turn_id: str, offset: int = 0) -> dict[str, Any]:
         "steps": steps,
         "waiting": state.get("waiting"),
     }
+    if state.get("action_authorization") is not None:
+        payload["action_authorization"] = state["action_authorization"]
     if state["error"] is not None:
         payload["error"] = state["error"]
     if state["done"] and state["error"] is None and state["review"] is not None:

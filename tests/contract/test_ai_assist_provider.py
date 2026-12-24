@@ -63,6 +63,8 @@ def test_prompt_contains_allowed_capabilities_schema_and_safe_environment() -> N
         "platform": "windows", "browserType": "msedge", "extensionOnline": True,
     }
     assert "must-not-be-sent" not in messages[1]["content"]
+    assert '"sessionId":"web"' in facts["output_alias_rules"]
+    assert "严禁反转" in facts["output_alias_rules"]
 
 
 def test_prompt_teaches_scroll_commands_when_they_are_granted() -> None:

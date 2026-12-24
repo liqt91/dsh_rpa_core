@@ -42,7 +42,7 @@ def test_page_effect_crash_recovers_without_replaying_tool(tmp_path: Path) -> No
     effects = []
     provider = FakeDecisionProvider([action("probe_page", "p1")])
 
-    def probe(url: str, timeout_seconds: int) -> dict:
+    def probe(url: str, timeout_seconds: int, **_kwargs) -> dict:
         effects.append(url)
         raise Crash("process died after page effect")
 
@@ -66,7 +66,7 @@ def test_page_effect_crash_recovers_without_replaying_tool(tmp_path: Path) -> No
             resume=True,
         )
     journal = ActionJournal(tmp_path / "agent.actions.sqlite")
-    assert journal.get("p1").status == "running"
+    assert journal.records()[0].status == "running"
     assert effects == [URL]
 
     recovered = run_exploration(
@@ -80,6 +80,67 @@ def test_page_effect_crash_recovers_without_replaying_tool(tmp_path: Path) -> No
     assert recovered["status"] == "stopped"
     assert recovered["stop"] == {"code": "ACTION_RECOVERY_REQUIRED"}
     assert effects == [URL]
+
+
+def test_authorized_page_action_crash_recovers_without_replaying_click(tmp_path: Path) -> None:
+    db_path = tmp_path / "agent.sqlite"
+    effects = []
+    provider = FakeDecisionProvider([action("probe_page", "p1")])
+
+    def probe(url: str, timeout_seconds: int, **kwargs) -> dict:
+        def execute():
+            effects.append("login")
+            raise Crash("process died after authorized click")
+
+        kwargs["action_runner"]({
+            "action_id": "risk-login-crash",
+            "kind": "click",
+            "category": "login",
+            "text": "登录",
+            "selector": "#login",
+            "url": url,
+            "target_url": "",
+            "path": [],
+        }, execute)
+        raise AssertionError("崩溃不应返回正常页面结果")
+
+    started = run_exploration(
+        db_path,
+        "crash-risk-action",
+        provider=provider,
+        probe_fn=probe,
+        snapshot_fn=probe,
+        goal=f"打开 {URL}",
+        scope=scope(),
+        authorize_page_action=lambda _action: True,
+    )
+    assert started["status"] == "interrupted"
+    with pytest.raises(Crash):
+        run_exploration(
+            db_path,
+            "crash-risk-action",
+            provider=provider,
+            probe_fn=probe,
+            snapshot_fn=probe,
+            authorize_page_action=lambda _action: True,
+            resume=True,
+        )
+    records = ActionJournal(db_path.with_suffix(".actions.sqlite")).records()
+    assert [record.status for record in records] == ["running", "running"]
+    assert records[1].action_id.startswith("r")
+    assert effects == ["login"]
+
+    recovered = run_exploration(
+        db_path,
+        "crash-risk-action",
+        provider=provider,
+        probe_fn=probe,
+        snapshot_fn=probe,
+        recover=True,
+    )
+    assert recovered["status"] == "stopped"
+    assert recovered["stop"] == {"code": "ACTION_RECOVERY_REQUIRED"}
+    assert effects == ["login"]
 
 
 def test_generation_crash_recovers_without_second_model_call(tmp_path: Path) -> None:
@@ -118,7 +179,7 @@ def test_generation_crash_recovers_without_second_model_call(tmp_path: Path) -> 
             package=package,
         )
     journal = ActionJournal(tmp_path / "agent.actions.sqlite")
-    assert journal.get("g1").status == "running"
+    assert journal.records()[0].status == "running"
     assert len(calls) == 1
 
     recovered = run_exploration(
@@ -143,7 +204,7 @@ def test_first_authorization_binds_wildcard_scope_and_blocks_cross_origin(tmp_pa
     provider = FakeDecisionProvider([action("probe_page", "p1"), second])
     calls = []
 
-    def probe(url: str, timeout_seconds: int) -> dict:
+    def probe(url: str, timeout_seconds: int, **_kwargs) -> dict:
         calls.append(url)
         return {"ok": True, "url": url, "title": "页面", "interactive": []}
 

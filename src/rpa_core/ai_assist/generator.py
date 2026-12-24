@@ -97,6 +97,29 @@ def _validate_action(
         raise DraftValidationError(
             "command_not_granted", f"节点 {node_id} 的命令未获本次授权: {command}", node_id=node_id
         )
+    aliases = node.get("output_aliases") or {}
+    if isinstance(aliases, dict):
+        output_fields = set(card.get("x_outputs") or {})
+        for field, alias in aliases.items():
+            if not isinstance(alias, str):
+                continue  # 非字符串别名交给后面的 Workflow Schema 统一报错
+            if field in output_fields:
+                continue
+            if alias in output_fields:
+                wrong = json.dumps({field: alias}, ensure_ascii=False)
+                corrected = json.dumps({alias: field}, ensure_ascii=False)
+                raise DraftValidationError(
+                    "invalid_output_alias",
+                    f"节点 {node_id} 的 output_aliases 写反了：{wrong} 应改为 {corrected}；"
+                    "键是命令输出字段，值才是后续引用变量名",
+                    node_id=node_id,
+                )
+            raise DraftValidationError(
+                "invalid_output_alias",
+                f"节点 {node_id} 的 output_aliases 含未知输出字段 {field}；"
+                f"可选字段为 {sorted(output_fields)}",
+                node_id=node_id,
+            )
     params = card.get("params") or {}
     element_params = set(card.get("element_params") or [])
     with_values = node.get("with") or {}

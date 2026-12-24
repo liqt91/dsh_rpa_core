@@ -162,6 +162,31 @@ def test_missing_element_asset_blocks_save_even_without_unresolved() -> None:
     assert "capture:帖子列表" in result.review.unresolved
 
 
+def test_capture_plan_uses_ast_reference_order_not_request_declaration_order() -> None:
+    document = valid_document()
+    document["element_requests"][1]["capture_after"] = "latest_selected"
+    document["element_requests"].reverse()
+    result = _review(document, existing=())
+    assert [item.model_dump() for item in result.review.capture_plan] == [
+        {
+            "name": "雪球搜索框",
+            "purpose": "输入关键词",
+            "element_kind": "element",
+            "capture_after": None,
+            "order": 0,
+            "captured": False,
+        },
+        {
+            "name": "帖子列表",
+            "purpose": "采集作者、时间和完整正文",
+            "element_kind": "element",
+            "capture_after": "latest_selected",
+            "order": 1,
+            "captured": False,
+        },
+    ]
+
+
 def test_bounded_repair_feeds_errors_back_to_model() -> None:
     bad = deepcopy(valid_document())
     bad["workflow"]["root"]["children"][0]["command"] = "browser.fly"

@@ -541,6 +541,241 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
     assert calls == ["https://demo.test/"]
 
 
+@pytest.mark.parametrize("accepted", [True, False])
+def test_risk_action_rpc_authorizes_only_matching_action_once(
+    editor, monkeypatch, accepted: bool,
+) -> None:
+    from rpa_core.ai_assist import ActionJournal
+
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    editor._AI_TEST_PROVIDER = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
+    effects = []
+    policies = []
+
+    def fake_probe(url, **kwargs):
+        policies.append(kwargs["policy"])
+        action_runner = kwargs["action_runner"]
+        outcome = action_runner({
+            "action_id": "risk-login-rpc",
+            "kind": "click",
+            "category": "login",
+            "text": "登录",
+            "selector": "#login",
+            "url": url,
+            "target_url": "",
+            "path": [],
+        }, lambda: effects.append("login"))
+        assert outcome["authorized"] is accepted
+        return {
+            "ok": True,
+            "url": url,
+            "title": "首页",
+            "interactive": [],
+            "exploration": {
+                "status": "completed" if accepted else "authorization_declined",
+                "steps": [],
+                "paths": [],
+                "hover_count": 0,
+                "click_count": int(accepted),
+            },
+        }
+
+    monkeypatch.setattr(editor, "probe_page", fake_probe)
+    started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
+    pending, _ = _wait_stream(editor, started["turn_id"])
+    assert pending["authorization"]["policy"]["hover_limit"] == 50
+    authorized = editor.ai_draft_authorize(
+        started["draft_id"],
+        rel,
+        policy={"interaction_level": "guided", "hover_limit": 23, "click_limit": 24},
+    )
+    turn_id = authorized["turn_id"]
+    deadline = time.time() + 8
+    while True:
+        current = editor.ai_draft_poll(turn_id)
+        if current.get("action_authorization"):
+            break
+        assert not current["done"], current
+        assert time.time() < deadline, "风险动作授权卡没有出现"
+        time.sleep(0.01)
+    action = current["action_authorization"]["action"]
+    assert current["waiting"] == "page_action_authorization"
+    assert current["done"] is False
+    assert effects == []
+    wrong = editor.ai_draft_authorize_action(turn_id, "risk-other", True)
+    assert wrong["ok"] is False and wrong["code"] == "ACTION_AUTH_NOT_PENDING"
+    decided = editor.ai_draft_authorize_action(turn_id, action["action_id"], accepted)
+    assert decided["ok"] is True
+    result, _ = _wait_stream(editor, turn_id)
+    assert result.get("error") is None, result
+    assert result["review"]["status"] == "ready"
+    assert effects == (["login"] if accepted else [])
+    assert policies[0].hover_limit == 23
+    assert policies[0].click_limit == 24
+    records = ActionJournal(editor._ai_dialog_db_path().with_suffix(".actions.sqlite")).records()
+    children = [record for record in records if record.action_id.startswith("r")]
+    assert len(children) == int(accepted)
+    if accepted:
+        assert children[0].status == "succeeded"
+        repeated = editor.ai_draft_authorize_action(turn_id, action["action_id"], True)
+        assert repeated["ok"] is False and repeated["code"] == "ACTION_AUTH_NOT_PENDING"
+
+
+def test_two_draft_chats_can_probe_same_url_with_same_model_action_ids(
+    editor, monkeypatch,
+) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    raw = json.dumps(document, ensure_ascii=False)
+    calls = []
+    monkeypatch.setattr(
+        editor, "probe_page",
+        lambda url, **kwargs: calls.append(url) or {
+            "ok": True, "url": url, "title": "首页", "interactive": [],
+        },
+    )
+    for _ in range(2):
+        # 新对话从相同的模型剧本开始，action_id 与上一对话完全相同。
+        editor._AI_TEST_PROVIDER = _StreamFake(document, [raw])
+        started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
+        pending, _ = _wait_stream(editor, started["turn_id"])
+        assert pending["authorization"]["kind"] == "page_probe_authorization"
+        authorized = editor.ai_draft_authorize(started["draft_id"], rel)
+        result, _ = _wait_stream(editor, authorized["turn_id"])
+        assert result.get("error") is None
+        assert result["review"]["status"] == "ready"
+    assert calls == ["https://demo.test/", "https://demo.test/"]
+
+
+def test_repair_limit_error_includes_actual_validation_details(editor) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    document["workflow"]["root"]["children"][0]["output_aliases"] = {
+        "webpage": "sessionId",
+    }
+    editor._AI_TEST_PROVIDER = _StreamFake(document, ["{}"])
+    started = editor.ai_draft_start(rel, GOAL, provider="fake")
+    result, _ = _wait_stream(editor, started["turn_id"])
+    assert result["error"]["code"] == "REPAIR_LIMIT_EXCEEDED"
+    details = result["error"]["details"]
+    assert len(details) == 1
+    assert "invalid_output_alias" in details[0]
+    assert '"sessionId": "webpage"' in details[0]
+    assert len(editor._AI_TEST_PROVIDER.calls) == 3
+
+
+def test_history_lists_and_restores_waiting_points_without_model_or_page_calls(
+    editor, monkeypatch,
+) -> None:
+    rel = _make_flow(editor)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    provider = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
+    editor._AI_TEST_PROVIDER = provider
+    ready = editor.ai_draft_start(rel, GOAL, provider="fake")
+    ready_result, _ = _wait_stream(editor, ready["turn_id"])
+    assert ready_result["review"]["status"] == "ready"
+    waiting = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
+    pending, _ = _wait_stream(editor, waiting["turn_id"])
+    assert pending["authorization"]["kind"] == "page_probe_authorization"
+    page_calls = []
+    monkeypatch.setattr(editor, "probe_page", lambda *args, **kwargs: page_calls.append(args))
+    decision_count = len(provider.decision_calls)
+    model_count = len(provider.calls)
+
+    history = editor.ai_draft_history()
+    assert history["ok"] is True
+    assert [item["draft_id"] for item in history["drafts"]] == [
+        waiting["draft_id"], ready["draft_id"],
+    ]
+    waiting_item, ready_item = history["drafts"]
+    assert waiting_item["status"] == "page_probe_authorization"
+    assert waiting_item["resumable"] is True
+    assert ready_item["status"] == "draft_review"
+    assert ready_item["review_status"] == "ready"
+    assert waiting_item["path"] == rel and waiting_item["updated_at"]
+    serialized = json.dumps(history, ensure_ascii=False)
+    assert "raw_draft" not in serialized and "config_path" not in serialized
+
+    restored_waiting = editor.ai_draft_restore(waiting["draft_id"])
+    assert restored_waiting["authorization"]["kind"] == "page_probe_authorization"
+    assert restored_waiting["resumable"] is True
+    restored_ready = editor.ai_draft_restore(ready["draft_id"])
+    assert restored_ready["review"]["status"] == "ready"
+    assert len(provider.decision_calls) == decision_count
+    assert len(provider.calls) == model_count
+    assert page_calls == []
+
+    applied = editor.ai_draft_apply(ready["draft_id"], rel)
+    assert applied["ok"] is True
+    applied_item = next(
+        item for item in editor.ai_draft_history()["drafts"]
+        if item["draft_id"] == ready["draft_id"]
+    )
+    assert applied_item["status"] == "applied"
+    assert applied_item["applied"] is True
+    assert editor.ai_draft_restore(ready["draft_id"])["applied"] is True
+
+
+def test_probe_candidates_can_be_confirmed_into_library_without_model(
+    editor, monkeypatch,
+) -> None:
+    rel = _make_flow(editor, with_elements=False)
+    document = valid_document()
+    document["catalog_digest"] = editor._catalog_snapshot().digest
+    document["element_requests"][1]["element_kind"] = "group"
+    document["element_requests"][1]["expected_text"] = "雪球搜索框"
+    editor._AI_TEST_PROVIDER = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
+    monkeypatch.setattr(
+        editor, "probe_page",
+        lambda url, **kwargs: {
+            "ok": True,
+            "url": url,
+            "title": "雪球",
+            "interactive": [{
+                "tag": "input",
+                "role": "searchbox",
+                "text": "雪球搜索框",
+                "css": "input[placeholder=\"雪球搜索框\"]",
+                "accessibleName": "雪球搜索框",
+                "placeholder": "雪球搜索框",
+                "label": "",
+                "verifyCount": 1,
+            }],
+        },
+    )
+    started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
+    _wait_stream(editor, started["turn_id"])
+    authorized = editor.ai_draft_authorize(started["draft_id"], rel)
+    result, _ = _wait_stream(editor, authorized["turn_id"])
+    assert result["review"]["status"] == "needs_capture"
+    candidates = editor.ai_draft_capture_candidates(started["draft_id"], "雪球搜索框")
+    assert candidates["ok"] is True and len(candidates["candidates"]) == 1
+    candidate = candidates["candidates"][0]
+    assert editor.ai_draft_capture_candidates(started["draft_id"], "帖子列表")["candidates"] == []
+    model_calls = len(editor._AI_TEST_PROVIDER.calls)
+
+    used = editor.ai_draft_use_candidate(
+        started["draft_id"], rel, "雪球搜索框", candidate["candidate_id"],
+    )
+    assert used["ok"] is True
+    assert used["review"]["status"] == "needs_capture"
+    element_path = (editor.WORKSPACE / rel).parent / "elements" / "雪球搜索框.json"
+    saved = json.loads(element_path.read_text(encoding="utf-8"))
+    assert saved["selector"]["css"] == candidate["css"]
+    assert saved["verifyCount"] == 1
+    assert saved["metadata"]["accessibleName"] == "雪球搜索框"
+    assert len(editor._AI_TEST_PROVIDER.calls) == model_calls
+    rejected = editor.ai_draft_use_candidate(
+        started["draft_id"], rel, "雪球搜索框", "c0-99",
+    )
+    assert rejected["ok"] is False and rejected["code"] == "CANDIDATE_NOT_FOUND"
+
+
 def test_new_url_in_followup_requires_authorization_and_survives_memory_reset(
     editor, monkeypatch,
 ) -> None:
@@ -600,8 +835,57 @@ def test_ai_config_save_masks_secret_and_blank_key_preserves_it(editor, monkeypa
     assert "SECRET_GUI_KEY" not in json.dumps(public, ensure_ascii=False)
     assert {item["id"] for item in public["providers"]} >= {
         "openai", "deepseek", "kimi", "qwen", "zhipu", "doubao", "openrouter",
-        "gemini", "anthropic", "ollama", "lmstudio", "custom",
+        "gemini", "anthropic", "ollama", "lmstudio",
     }
+
+
+def test_custom_ai_multiple_entries_require_alias_and_keep_independent_secrets(editor) -> None:
+    missing = editor.ai_config_custom_save(
+        alias="", model="m1", base_url="https://a.test/v1",
+    )
+    assert missing["ok"] is False and missing["code"] == "ALIAS_REQUIRED"
+    legacy = editor.ai_config_save("custom", "m1", "https://a.test/v1")
+    assert legacy["ok"] is False and legacy["code"] == "CUSTOM_PROVIDER_REQUIRED"
+    first = editor.ai_config_custom_save(
+        alias="内部推理 A", model="model-a", base_url="https://a.test/v1", api_key="SECRET_A",
+    )
+    second = editor.ai_config_custom_save(
+        alias="备用推理 B", model="model-b", base_url="https://b.test/v1", api_key="SECRET_B",
+    )
+    assert first["ok"] is True and second["ok"] is True
+    first_id = first["saved"]
+    second_id = second["saved"]
+    assert first_id != second_id
+    labels = {item["id"]: item["label"] for item in second["providers"]}
+    assert labels[first_id] == "内部推理 A"
+    assert labels[second_id] == "备用推理 B"
+    assert second["settings"][first_id]["alias"] == "内部推理 A"
+
+    duplicate = editor.ai_config_custom_save(
+        provider_id=first_id, alias="备用推理 B", model="model-a2",
+        base_url="https://a.test/v1",
+    )
+    assert duplicate["ok"] is False and duplicate["code"] == "ALIAS_DUPLICATE"
+    updated = editor.ai_config_custom_save(
+        provider_id=first_id, alias="内部推理 A1", model="model-a2",
+        base_url="https://a.test/v1", api_key="",
+    )
+    assert updated["settings"][first_id]["alias"] == "内部推理 A1"
+    path = editor._ai_config_path("")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    entries = {item["id"]: item for item in raw["custom_providers"]}
+    assert entries[first_id]["api_key"] == "SECRET_A"
+    assert entries[second_id]["api_key"] == "SECRET_B"
+    public_text = json.dumps(updated, ensure_ascii=False)
+    assert "SECRET_A" not in public_text and "SECRET_B" not in public_text
+
+    resolved = editor.resolve_provider(first_id, config_path=path, environ={})
+    assert resolved.config.model == "model-a2"
+    assert resolved.config.api_key.get_secret_value() == "SECRET_A"
+    deleted = editor.ai_config_custom_delete(second_id)
+    assert deleted["ok"] is True
+    assert second_id not in deleted["settings"]
+    assert first_id in deleted["settings"]
 
 
 def test_ai_config_probe_uses_saved_provider_without_echoing_secret(editor, monkeypatch) -> None:
@@ -714,6 +998,8 @@ def test_capture_revalidate_updates_checkpoint_ready_after_memory_reset(editor) 
     restored = read_exploration_state(editor._ai_dialog_db_path(), started["draft_id"])
     assert restored["agent"]["ready"] is True
     assert restored["review"]["status"] == "ready"
+    assert restored["review"]["capture_plan"]
+    assert all(item["captured"] for item in restored["review"]["capture_plan"])
 
 
 def _start_apa_ready(editor, rel: str) -> dict:

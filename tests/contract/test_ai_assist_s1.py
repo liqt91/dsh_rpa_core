@@ -165,6 +165,19 @@ def test_invalid_drafts_fail_with_specific_code(mutate, expected: str) -> None:
     assert caught.value.code == expected
 
 
+def test_reversed_output_alias_reports_the_exact_correction() -> None:
+    document = deepcopy(valid_document())
+    document["workflow"]["root"]["children"][0]["output_aliases"] = {
+        "webpage": "sessionId",
+    }
+    with pytest.raises(DraftValidationError) as caught:
+        validate_draft(json.dumps(document), PACKAGE, CATALOG)
+    assert caught.value.code == "invalid_output_alias"
+    message = str(caught.value)
+    assert "写反了" in message
+    assert '"sessionId": "webpage"' in message
+
+
 def test_invalid_json_is_distinct_from_schema_failure() -> None:
     with pytest.raises(DraftValidationError) as caught:
         validate_draft("{not json", PACKAGE, CATALOG)

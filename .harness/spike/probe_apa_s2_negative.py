@@ -117,11 +117,15 @@ def main() -> None:
             "repeated action guard bypass",
             AGENT,
             "        if action.kind in _PAGE_ACTIONS and any(\n"
-            "            record.kind == action.kind and record.args_hash == args_hash\n"
+            "            record.kind == action.kind\n"
+            "            and record.args_hash == args_hash\n"
+            "            and record.scope.get(\"session_id\") == scope.session_id\n"
             "            for record in self.journal.records()\n"
             "        ):\n",
             f"        if False and any(  # {SENTINEL}\n"
-            "            record.kind == action.kind and record.args_hash == args_hash\n"
+            "            record.kind == action.kind\n"
+            "            and record.args_hash == args_hash\n"
+            "            and record.scope.get(\"session_id\") == scope.session_id\n"
             "            for record in self.journal.records()\n"
             "        ):\n",
             "test_repeated_action_is_stopped_before_second_tool_call",
@@ -223,10 +227,12 @@ def main() -> None:
             GRAPH,
             "        self.journal.mark_running(action.action_id)\n"
             "        try:\n"
-            "            tool_fn = self.probe_fn if action.kind == \"probe_page\" else self.snapshot_fn\n",
+            "            tool_fn = self.probe_fn if action.kind == \"probe_page\""
+            " else self.snapshot_fn\n",
             f"        pass  # {SENTINEL}\n"
             "        try:\n"
-            "            tool_fn = self.probe_fn if action.kind == \"probe_page\" else self.snapshot_fn\n",
+            "            tool_fn = self.probe_fn if action.kind == \"probe_page\""
+            " else self.snapshot_fn\n",
             "test_tool_marks_running_before_page_effect",
         ),
     ]

@@ -568,6 +568,139 @@ Draft/Interrupt、PPX UI 与 compiler/runtime，在现有图上增加
 - 真实窗口肉眼视觉验收未单独执行；UI 证据为真实 main.js+DOM shim。S5 的文件已写/checkpoint 未回写
   幂等恢复仍未做，不因现有原子应用而提前记完成。
 
+#### AI 交互三阶段向导修正（2026-12-24，维护者按推荐方案拍板）
+
+- 问题：业务回答、元素捕获、节点差异和最终提交同屏堆叠，用户不知道先做什么。改为
+  **回答信息 → 逐项捕获 → 审阅应用**，阶段由真实 DraftReview 状态驱动，不在回答页混入捕获步骤。
+- `review.py` 新增 `capture_plan_for`：按 AST 首次引用顺序，再按 ElementRequest 声明顺序生成计划，
+  每项含用途、单/组、capture_after 和 captured；`aiDraftRevalidate` 同步重算计划并写回 checkpoint。
+- 捕获页只高亮当前项，后续项显示“等待前一项”；点击后复用既有 `rpa.startCapture`，完成入库才推进下一项，
+  不自动连续弹窗。全部完成后才显示统一重校验，ready 后才展示完整差异和应用入口。
+- UI 判据 14/14：首屏无捕获干扰、批注归位、逐项顺序、捕获名传递、2/2 后重校验、ready 后应用。
+  36 条相关 Python 测试、AI/editor 211 条、桥接 3/3 通过；6 组负向覆盖 AST 顺序、重校验计划、
+  提前捕获、提前重校验、完成状态丢失和元素名丢失，均精确变红并 md5 还原。
+- dist 已重建；最终 `check_all.py`：1983 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、
+  脚本 exit=0，外层仍 failed。证据 `_sandbox/capture-wizard-check-all.out`、
+  `_sandbox/capture-wizard-negative.out`。真实窗口肉眼复核仍单列欠账。
+
+#### 会话动作 ID 隔离修复（2026-12-24）
+
+- 真机截图报 `DUPLICATE_ACTION_ID`。本地动作日志证实：另一草稿已登记同名 `probe_eastmoney_home`，
+  故障草稿 usage.actions=0；根因是全局动作表把模型短 ID 当跨会话主键，且重复探页检查也未按会话隔离。
+- `DecisionNode` 在图内按 thread 命名空间散列 + usage.actions 序号签发执行 ID，模型 action_id 仅作提议标签；
+  页面重复动作判重增加 `scope.session_id` 限制。同会话重复探页仍报 REPEATED_ACTION，崩溃恢复与重复主键门不放宽。
+- 新增底层双会话和 PPX 双对话回归：相同 URL、相同模型 action_id 均各自授权并探页成功；同会话模型重用 ID
+  不再把 REPEATED_ACTION 遮成 DUPLICATE_ACTION_ID。AI/editor 213 条通过，ruff+architecture 通过。
+- 新增 3 组负向：撤系统 ID、撤 thread 接线、撤 session 判重，分别精确红 3/3/2 条并 md5 还原；
+  S1～S5 既有负向全部复验通过。证据 `_sandbox/action-namespace-negative.out`。
+- 最终 `check_all.py`：1985 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/action-namespace-check-all.out`。已停止的旧草稿需新开对话，不伪造原会话恢复。
+
+#### 最近草稿列表与等待点恢复（2026-12-24）
+
+- AI 助手新增「最近草稿」：只读列出目标、所属流程、中文状态与 checkpoint 更新时间；摘要不含模型原文、
+  Provider 配置来源或密钥。停止记录展示但不可恢复，不伪装成可继续。
+- 新增 `aiDraftHistory/aiDraftRestore` 与 checkpoint snapshot 列表；恢复授权、Clarify、元素捕获或草稿审阅的
+  原等待点，已应用草稿打开所属流程。浏览和恢复均不执行图节点，模型/页面调用保持为零。
+- PPX 首轮判据抓到 HTML 有按钮但 `el.aiDraftHistory` 漏登记导致点击无反应，已修接线。最终 AI/editor 214 条、
+  UI 15/15、桥接 3/3 通过，dist 重建。
+- 6 组负向覆盖 interrupt 丢失、授权恢复丢失、摘要泄露配置、按钮漏登记、列表不渲染和授权状态未恢复，
+  均精确变红并 md5 还原；证据 `_sandbox/ai-history-negative.out`。
+- 最终 `check_all.py`：1986 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/ai-history-check-all.out`。真实窗口肉眼复核仍单列欠账。
+
+#### 输出别名方向与失败诊断修正（2026-12-24）
+
+- 真机东方财富草稿 REPAIR_LIMIT_EXCEEDED：第 1/3 轮把 output_aliases 写成 `{web:sessionId}` 等反向映射，
+  校验只回喂 Unsupported reference root，模型无法定位真实修法。正确契约是 `{sessionId:web}`：键为 x-outputs
+  输出字段，值为后续引用变量名。
+- 生成提示新增 output_alias_rules 正例/反例；`validate_draft` 按命令 x-outputs 检查未知键与反向映射，
+  直接返回「写反了 + 应改成的精确 JSON」，不静默替模型改 AST。修复耗尽时 RPC 携带真实 validation_errors。
+- PPX 新增失败卡：展示停止码和实际校验错误，清除旧授权/澄清等待态，提供新开对话和最近草稿入口，
+  不再只在底部小字显示 REPAIR_LIMIT_EXCEEDED。已停止旧会话仍需新开对话。
+- AI/editor 216 条、UI 16/16、桥接 3/3 通过；5 组负向覆盖反向校验、提示规则、错误详情、失败卡和详情上屏，
+  均精确变红并 md5 还原，dist 重建。证据 `_sandbox/output-alias-failure-negative.out`。
+- 真实 DeepSeek `deepseek-flash` 不访问网页、不运行流程：1 次生成即 ready，output_aliases={sessionId:web}，
+  generation_calls=1、page_calls=0；证据 `_sandbox/real-model-output-alias.json`。
+- 最终 `check_all.py`：1988 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/output-alias-failure-check-all.out`。真实东方财富全流程未重跑。
+
+#### 多自定义 Provider 与必填别名（2026-12-24）
+
+- 本地配置新增 `custom_providers` 清单：每项有稳定 `custom:<uuid>`、必填 alias、独立 model/base_url/api_key；
+  解析按 ID 读取，不共享环境变量或互相覆盖。内置 Provider 保持原保存/环境变量优先级。
+- 新增 `aiConfigCustomSave/Delete`，支持新增、编辑、删除多个自定义 OpenAI 兼容服务；别名空值报
+  ALIAS_REQUIRED，跨服务重名报 ALIAS_DUPLICATE，留空 Key 保留当前服务旧值，公开配置不回显密钥。
+  旧 `aiConfigSave(provider=custom)` 报 CUSTOM_PROVIDER_REQUIRED，不能绕过别名约束。
+- 配置页下拉提供「＋ 新建自定义服务」；自定义项显示别名输入框和删除入口。配置页与 AI 流程助手下拉
+  均展示 alias，不展示内部 ID。
+- AI/editor 218 条、配置 UI 4/4、助手 UI 16/16、桥接 3/3 通过，dist 重建；8 组负向覆盖别名必填、
+  重名、旧 RPC 旁路、ID 展示、未知 ID、别名框、工厂 ID 和助手展示，均精确变红并 md5 还原。
+  证据 `_sandbox/custom-providers-negative.out`。
+- 最终 `check_all.py`：1990 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/custom-providers-check-all.out`。未对自定义服务做真实网络调用。
+
+#### 探页候选元素预捕获（2026-12-24）
+
+- 探页实际边界：新建标签页→打开授权 URL→读标题/可见交互控件→关闭标签页；不输入、不点击、不滚动。
+  现扩展为收集前 30 个可见控件的文本/角色/语义属性与唯一 CSS；稳定 ID、唯一语义属性优先，
+  重复属性回退 nth-of-type，隐藏控件和非唯一定位不进入候选。
+- 新增 `aiDraftCaptureCandidates/UseCandidate`：按 ElementRequest 语义匹配前 3 个候选，用户点选后才走
+  `_do_commit` 入库并重校验；选择器从 checkpoint 重新取，不信任前端回传。确认过程零模型调用。
+  相似元素组不自动候选，仍走原双样本人工捕获；候选读取失败不挡手动框选。
+- AI/editor 219 条、探页脚本 3/3、助手 UI 17/17、桥接 3/3 通过，dist 重建；6 组负向覆盖隐藏控件、
+  CSS 裁剪、组元素绕过、未知候选、候选不渲染和错误元素名，均精确变红并 md5 还原。
+  证据 `_sandbox/page-candidates-negative.out`。
+- 最终 `check_all.py`：1991 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/page-candidates-check-all.out`。真实东方财富候选尚未肉眼复核。
+
+#### 有界交互探页与可达路径（2026-12-24）
+
+- ADR 0028 §2.2.2 与授权卡升级为有界交互：先只读检测弹窗/悬浮入口/验证码，hover 最多 2 次，
+  安全点击最多 2 次，仅 `<summary>`、`role=tab` 和明确弹窗关闭按钮；禁止表单提交、登录、下载、
+  删除、支付、关注、买入卖出和导航链接。CAPTCHA_REQUIRED 在任何动作前停止，不识别、不代填、不绕过。
+- 每步记录选择器、首次弹窗文本、新增控件与 initial→step 路径，动作前重新检测验证码，URL 非预期变化即停；
+  on_step 实时展示悬浮/点击和新增控件数。blocked 观察不置 exploration_ready，决策改为 ask_user。
+- AI/editor 224 条、交互规划器 5/5、助手 UI 17/17、桥接 3/3 通过，dist 重建；7 组负向覆盖危险点击、
+  验证码、点击预算、弹窗证据、路径事件、观察丢失和 ready 污染，均精确变红并 md5 还原。
+  证据 `_sandbox/interactive-probe-negative.out`。
+- 最终 `check_all.py`：1996 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/interactive-probe-check-all-final.out`。真实网站弹窗/悬浮样式未肉眼复核。
+
+#### 可配置分层探页与风险动作逐项授权（2026-12-24）
+
+- 维护者明确把 hover/click 默认预算提高到 50，并把静态禁止改为授权提示。新增 `ProbePolicy`：
+  `interaction_level=read_only/safe/guided`，hover/click 均为 0～50、默认 50；整页授权卡可编辑，
+  配置随 checkpoint 的 `session.probe_policy` 保存并真实传入页面工具。
+- `read_only` 不悬浮/点击；`safe` 只做展开、页签、弹窗关闭；`guided` 将表单提交、登录/注册、
+  下载/导出、删除、支付/购买、关注/点赞/收藏/分享、交易和导航链接分类为风险候选。
+- 风险动作在真实工具现场内等待 `PageActionInterrupt`，卡片展示类别、文本、唯一 CSS、目标 URL 和
+  到达路径；`aiDraftAuthorizeAction` 必须匹配当前 turn_id+action_id。一次 accept 只执行一次，
+  拒绝/300 秒超时/通道异常均不执行；等待期间不能从聊天框绕过并发起新探页。
+- 获批子动作在独立 ActionJournal 先写 running 再点火；故障注入覆盖点击后、结果写回前进程崩溃，
+  恢复报 ACTION_RECOVERY_REQUIRED 且副作用计数不增加。验证码始终停止，导航实际目标与卡片不符即停。
+- AI/editor 234 条、交互规划器 6/6、助手 UI 18/18、桥接 3/3 通过，dist 重建；16 组负向覆盖分类、
+  验证码、未授权先点、50 次预算、层级、配置传递、宿主拒绝、子日志、错误 ID、崩溃、授权卡和防重复，
+  均精确变红并 md5 还原；S1～S5 既有负向全部复验通过。证据 `_sandbox/interactive-probe-negative.out`。
+- 最终 `check_all.py`：2006 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/configurable-probe-check-all.out`。工具内风险授权等待不是可跨进程恢复的
+  LangGraph pending interrupt；真实网站登录/支付/下载等动作未做实机测试。
+
+#### 浮层遮挡自主恢复与路径收敛（2026-12-24）
+
+- 真机会话证实旧实现首轮 ELEMENT_COVERED 后 steps=0、dialogs=[]，随即关标签页并由模型转人工；
+  根因是只认少量 dialog/按钮、没有在遮挡后重读页面，也没有关闭→重试恢复链。
+- 现识别 role/aria-modal 及常见 dialog/modal/popup/overlay 容器，支持文字关闭、data-dismiss、class 和
+  ×/✕ 图标；安全动作 covered 后立即重新规划，点击另一个未执行的安全关闭入口，再重试原动作一次。
+  关闭后无新增控件也不提前 no_progress；covered→close→retry 的选择器、错误码和新增控件全留证。
+- 没有其他安全关闭入口时才保留 ELEMENT_COVERED，不再以零步骤请求手动处理；未恢复覆盖由图直接停止，
+  不让模型对已关闭标签页生成「已处理，继续」。风险动作遮挡恢复后生成新 action_id 并再次请求授权，
+  绝不借用上一次同意或自动重放。
+- 新增 4 条场景，AI/editor 238 条、规划器 6/6、助手 UI 18/18 通过，dist 重建；累计 23 组负向覆盖
+  旧计划恢复、跳过恢复、失败证据丢失、风险 ID 重用、错误裁剪、假手动恢复及既有授权边界，均精确红并还原。
+- 最终 `check_all.py`：2010 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/overlay-recovery-check-all-final.out`。真实东方财富浮层尚未重跑肉眼复核。
+
 ### APA-S5：幂等定稿与确定性运行回归
 
 - 复用现有原子保存、base sha、catalog digest、人工审阅和 compiler/runtime；按草稿 hash 与文件 hash

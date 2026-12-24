@@ -83,6 +83,7 @@ const el = {
   aiDraftMessage: document.querySelector('#aiDraftMessage'),
   aiDraftSend: document.querySelector('#aiDraftSend'),
   aiDraftNew: document.querySelector('#aiDraftNew'),
+  aiDraftHistory: document.querySelector('#aiDraftHistory'),
   run: document.querySelector('#runBtn'),
   stop: document.querySelector('#stopBtn'),
   runBox: document.querySelector('#runBox'),
@@ -3302,7 +3303,9 @@ function revertParams() {
  */
 const AI_DRAFT = {
   id: '', review: null, path: '',
-  awaitingProbe: false, awaitingClarify: false,
+  stage: 'review', captureBusy: '', candidates: {},
+  awaitingProbe: false, awaitingClarify: false, awaitingAction: false,
+  probePolicy: { interaction_level: 'guided', hover_limit: 50, click_limit: 50 },
   pending: null, pendingTimer: null, pendingStarted: 0, pendingElapsed: null,
 }
 const AI_STATUS_LABEL = {
@@ -3380,15 +3383,18 @@ function endAiPending() {
 /* 真正的流式：start 后按 offset 轮询 delta，生成过程实时上屏；完成再渲染最终回复。 */
 const AI_STREAM = {
   turnId: '', offset: 0, text: '', node: null, pre: null, stepsNode: null, done: false,
+  shownAction: '', actionBusy: false, actionButtons: [],
 }
 const AI_STEP_KIND = {
-  decide: '判断下一步', probe: '探页授权', probe_page: '只读探页',
+  decide: '判断下一步', probe: '探页授权', probe_page: '交互探页', explore: '交互探索',
+  risk_action: '风险动作授权',
   snapshot_page: '读取页面快照', generate_draft: '生成草稿', repair_draft: '修复草稿',
   validate: '真实 Schema / compiler 校验', clarify: '等待补充信息',
   capture: '等待元素捕获', review: '等待草稿审阅', finish: '完成探索',
 }
 const AI_STEP_STATUS = {
   running: '进行中', done: '完成', failed: '失败', waiting: '等待人工', authorized: '已授权',
+  denied: '已拒绝', covered: '被遮挡，正在尝试关闭浮层',
 }
 
 function renderAiSteps(steps) {
@@ -3432,6 +3438,8 @@ function beginAiStreaming() {
   AI_STREAM.text = ''
   AI_STREAM.offset = 0
   AI_STREAM.done = false
+  AI_STREAM.shownAction = ''
+  AI_STREAM.actionButtons = []
   card.scrollIntoView({ block: 'nearest' })
 }
 
@@ -3451,6 +3459,40 @@ function endAiStreaming() {
   AI_STREAM.turnId = ''
   AI_STREAM.offset = 0
   AI_STREAM.done = false
+  AI_STREAM.shownAction = ''
+  AI_STREAM.actionButtons = []
+}
+
+function renderAiFailure(failure) {
+  const previous = document.querySelector('#aiDraftReview')
+  if (previous) previous.removeAttribute('id')
+  AI_DRAFT.awaitingProbe = false
+  AI_DRAFT.awaitingClarify = false
+  AI_DRAFT.awaitingAction = false
+  AI_DRAFT.review = null
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble aiFailureCard')
+  bubble.id = 'aiDraftReview'
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', '生成已停止'),
+  )
+  bubble.append(head)
+  bubble.append(mk('p', 'aiDraftParagraph', '这次草稿没有生成成功，不会应用到流程。请按下面的真实错误调整后新开对话。'))
+  bubble.append(aiBlock(failure.code || 'AI_ERROR', [aiRow(failure.error || '生成失败')]))
+  const details = failure.details || []
+  if (details.length) bubble.append(aiBlock('实际校验错误', details.map((item) => aiRow(item))))
+  const actions = mk('div', 'aiDraftActionsInline')
+  actions.append(
+    aiActionButton('新开对话', 'primary aiFailureNew', () => resetAiChat()),
+    aiActionButton('查看最近草稿', 'aiFailureHistory', () => showAiDraftHistory()),
+  )
+  bubble.append(actions)
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  card.scrollIntoView({ block: 'nearest' })
 }
 
 async function pumpAiStream() {
@@ -3473,6 +3515,16 @@ async function pumpAiStream() {
   AI_STREAM.offset += res.delta.length
   renderAiSteps(res.steps || [])
   appendAiStream(res.delta)
+  const pendingAction = res.action_authorization || null
+  const pendingActionId = pendingAction?.action?.action_id || ''
+  AI_DRAFT.awaitingAction = Boolean(pendingAction)
+  if (pendingAction && AI_STREAM.shownAction !== pendingActionId) {
+    AI_STREAM.shownAction = pendingActionId
+    renderAiActionAuthorization(pendingAction)
+    aiSetNote('发现一个需要单独授权的页面动作；未答复前不会执行。', 'warn')
+  } else if (!pendingAction) {
+    AI_STREAM.shownAction = ''
+  }
   if (!res.done) {
     setTimeout(pumpAiStream, 250)
     return
@@ -3481,6 +3533,7 @@ async function pumpAiStream() {
   const draftId = res.draft_id
   endAiStreaming()
   if (res.error) {
+    renderAiFailure(res.error)
     aiSetNote(`${res.error.code}: ${res.error.error}`, 'error')
     return
   }
@@ -3488,7 +3541,7 @@ async function pumpAiStream() {
   if (res.authorization) {
     AI_DRAFT.awaitingProbe = true
     renderAiProbeAuthorization(res.authorization)
-    aiSetNote('等待你授权只读探页；未授权不会打开页面或生成步骤。', 'warn')
+    aiSetNote('等待你授权探页；未授权不会打开页面或生成步骤。', 'warn')
     return
   }
   if (res.clarification) {
@@ -3498,6 +3551,7 @@ async function pumpAiStream() {
     return
   }
   AI_DRAFT.awaitingClarify = false
+  AI_DRAFT.candidates = {}
   AI_DRAFT.review = res.review
   renderAiReview(res.review)
   aiSetNote(
@@ -3522,21 +3576,57 @@ function renderAiProbeAuthorization(info) {
   card.append(bubble)
   el.aiChatLog.append(card)
   el.aiDraftReview = bubble
+  AI_DRAFT.probePolicy = {
+    interaction_level: 'guided', hover_limit: 50, click_limit: 50, ...(info.policy || {}),
+  }
   const head = mk('div', 'aiDraftCardHead')
   head.append(
     mk('span', 'aiDraftAgent', 'AI 助手'),
     mk('span', 'aiDraftBadge blocked', '需要探页授权'),
   )
   const rows = [
-    aiRow('下一步动作：只读探页。先看真实页面结构，再结合你的需求生成步骤。'),
+    aiRow('下一步动作：按所选层级探页，先弄清真实页面和可达路径，再生成步骤。'),
     aiRow(`目标页面：${info.url || ''}`),
   ]
   const scope = info.scope || []
   if (scope.length) rows.push(aiBlock('探页范围', scope.map((item) => aiRow(item))))
+
+  const config = mk('div', 'aiProbeConfig')
+  const levelLabel = mk('label', 'aiProbeConfigRow', '探索层级')
+  const level = mk('select', 'aiProbeLevel')
+  for (const [value, text] of [
+    ['guided', '引导探索：安全交互，风险动作逐项授权'],
+    ['safe', '安全探索：只悬浮、展开、页签和关闭弹窗'],
+    ['read_only', '只读：不悬浮、不点击'],
+  ]) {
+    const option = mk('option', '', text)
+    option.value = value
+    level.append(option)
+  }
+  level.value = AI_DRAFT.probePolicy.interaction_level
+  level.addEventListener('change', () => {
+    AI_DRAFT.probePolicy.interaction_level = level.value
+  })
+  levelLabel.append(level)
+  config.append(levelLabel)
+  for (const [key, text] of [['hover_limit', '悬浮上限'], ['click_limit', '点击总上限']]) {
+    const label = mk('label', 'aiProbeConfigRow', text)
+    const input = mk('input', `aiProbeLimit ${key}`)
+    input.type = 'number'
+    input.min = '0'
+    input.max = '50'
+    input.value = String(AI_DRAFT.probePolicy[key])
+    input.addEventListener('input', () => {
+      AI_DRAFT.probePolicy[key] = Number(input.value)
+    })
+    label.append(input)
+    config.append(label)
+  }
+  rows.push(config)
   rows.push(aiRow('未授权前不会打开页面，也不会调用模型生成网页步骤。'))
   const actions = mk('div', 'aiDraftActionsInline')
   actions.append(
-    aiActionButton('授权探页并生成', 'primary aiActProbeAuthorize', () => authorizeAiProbe()),
+    aiActionButton('按此配置授权探页', 'primary aiActProbeAuthorize', () => authorizeAiProbe()),
     aiActionButton('取消', 'aiActProbeCancel', () => {
       resetAiChat()
       aiSetNote('已取消探页，没有执行网页动作。', 'warn')
@@ -3554,12 +3644,13 @@ async function authorizeAiProbe() {
     const started = await ppx.call('rpa.aiDraftAuthorize', {
       draft_id: AI_DRAFT.id,
       path: AI_DRAFT.path || currentPath,
+      policy: AI_DRAFT.probePolicy,
     })
     if (!started || !started.ok) {
       aiSetNote(`${started?.code || 'AI_ERROR'}: ${started?.error || '授权失败'}`, 'error')
       return
     }
-    aiSetNote('授权已确认：正在只读探页，并根据页面结构生成步骤…')
+    aiSetNote('授权已确认：正在按配置探页；风险动作仍会逐项询问。')
     AI_DRAFT.awaitingProbe = false
     beginAiStreaming()
     AI_STREAM.turnId = started.turn_id
@@ -3570,6 +3661,83 @@ async function authorizeAiProbe() {
     aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
   } finally {
     AI_DRAFT.probeBusy = false
+  }
+}
+
+const AI_RISK_LABEL = {
+  form_submit: '表单提交', login: '登录或注册', download: '下载或导出', delete: '删除',
+  payment: '支付或购买', follow: '关注/点赞/收藏/分享', trade: '买入卖出或交易',
+  navigate: '导航链接', other_sensitive: '敏感页面操作',
+}
+
+function renderAiActionAuthorization(info) {
+  const previous = document.querySelector('#aiDraftReview')
+  if (previous) previous.removeAttribute('id')
+  const action = info.action || {}
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble aiActionAuthorization')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  AI_STREAM.actionBusy = false
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', '风险动作 · 需要单独授权'),
+  )
+  const rows = [
+    aiRow(`动作类别：${AI_RISK_LABEL[action.category] || action.category || '敏感操作'}`),
+    aiRow(`控件文本：${action.text || '(无文本)'}`),
+    aiRow(`选择器：${action.selector || ''}`),
+    aiRow(`当前页面：${action.url || info.url || ''}`),
+  ]
+  if (action.target_url) rows.push(aiRow(`目标链接：${action.target_url}`))
+  const path = action.path || []
+  if (path.length) {
+    const details = mk('details', 'aiActionPath')
+    details.append(mk('summary', '', `到达路径（${path.length} 步）`))
+    for (const [index, step] of path.entries()) {
+      details.append(aiRow(`${index + 1}. ${step.kind} · ${step.text || step.selector}`))
+    }
+    rows.push(details)
+  }
+  rows.push(aiRow('只会执行当前动作一次；不代表授权后续动作。验证码和异常跳转仍会停止。'))
+  const actions = mk('div', 'aiDraftActionsInline')
+  const allowButton = aiActionButton('仅授权执行这一次', 'primary aiActActionAuthorize', () => {
+    authorizeAiAction(action.action_id, true)
+  })
+  const denyButton = aiActionButton('拒绝并停止风险动作', 'aiActActionDeny', () => {
+    authorizeAiAction(action.action_id, false)
+  })
+  AI_STREAM.actionButtons = [allowButton, denyButton]
+  actions.append(allowButton, denyButton)
+  bubble.replaceChildren(head, ...rows, actions)
+  card.scrollIntoView({ block: 'nearest' })
+}
+
+async function authorizeAiAction(actionId, authorized) {
+  if (!AI_STREAM.turnId || !actionId || AI_STREAM.actionBusy) return
+  AI_STREAM.actionBusy = true
+  const buttons = AI_STREAM.actionButtons
+  for (const button of buttons) button.disabled = true
+  try {
+    const result = await ppx.call('rpa.aiDraftAuthorizeAction', {
+      turn_id: AI_STREAM.turnId,
+      action_id: actionId,
+      authorized,
+    })
+    if (!result?.ok) {
+      aiSetNote(`${result?.code || 'AI_ERROR'}：${result?.error || '动作授权失败'}`, 'error')
+      for (const button of buttons) button.disabled = false
+      return
+    }
+    aiSetNote(authorized ? '已授权当前动作一次，正在执行并读取结果。' : '已拒绝，保留现有探页结果。')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}：${error?.message || error}`, 'error')
+    for (const button of buttons) button.disabled = false
+  } finally {
+    AI_STREAM.actionBusy = false
   }
 }
 
@@ -3701,6 +3869,237 @@ function aiSummaryParts(review, captureItems, otherItems) {
   return parts
 }
 
+function aiStageHeader(stage) {
+  const current = { clarify: 1, capture: 2, review: 3 }[stage] || 3
+  const flow = mk('div', 'aiStageFlow')
+  flow.append(mk('span', 'aiStageFlowTitle', `第 ${current} 步，共 3 步`))
+  const labels = ['回答信息', '逐项捕获', '审阅应用']
+  labels.forEach((label, index) => {
+    const number = index + 1
+    const state = number < current ? 'done' : (number === current ? 'active' : 'pending')
+    flow.append(mk('span', `aiStageStep ${state}`, `${number}. ${label}`))
+  })
+  return flow
+}
+
+function aiStageFor(review, captureItems) {
+  if (review.status === 'needs_clarification') return 'clarify'
+  if (review.status === 'needs_capture' || captureItems.length) return 'capture'
+  return 'review'
+}
+
+function renderAiClarifyStage(review, otherItems) {
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', '先回答，再捕获'),
+    mk('span', 'aiDraftModel', `${review.provider || ''}/${review.model || ''}`),
+  )
+  const fields = []
+  AI_DRAFT.answerFields = fields
+  const spec = review.goal_spec || {}
+  const blocks = [aiStageHeader('clarify'), head]
+  const questionCount = otherItems.length + (review.questions || []).length
+  blocks.push(mk('p', 'aiDraftParagraph',
+    `先集中回答 ${questionCount} 个业务问题。这里不用处理元素，答完后我会按顺序带你逐项捕获。`))
+  const questions = review.questions || []
+  if (questions.length) {
+    blocks.push(aiBlock('选择题', questions.map((question) => aiChoiceCard(question, fields))))
+  }
+  const annotations = buildAnnotations(review)
+  const goalRows = [
+    aiRow(spec.goal || ''),
+    ...annotations.general.map((text) => aiAnnotationRow(text, fields)),
+  ]
+  blocks.push(aiBlock('目标', goalRows))
+  const elementAnnotations = Object.entries(annotations.byElement || {})
+  if (elementAnnotations.length) {
+    const rows = elementAnnotations.map(([name, items]) => {
+      const row = mk('div', 'aiDraftElementRow')
+      row.append(aiRow(name))
+      for (const text of items) row.append(aiAnnotationRow(text, fields))
+      return row
+    })
+    blocks.push(aiBlock('中文元素', rows))
+  }
+  const nodeAnnotations = Object.entries(annotations.byNode || {})
+  if (nodeAnnotations.length) {
+    const rows = nodeAnnotations.map(([name, items]) => {
+      const row = mk('div', 'aiDraftNodeRow')
+      row.append(aiRow(name))
+      for (const text of items) row.append(aiAnnotationRow(text, fields))
+      return row
+    })
+    blocks.push(aiBlock('节点差异', rows))
+  }
+  if (fields.length) {
+    blocks.push(aiActionButton('提交回答，进入下一步', 'primary aiActAnswerAll', () => submitAiAnswers()))
+  } else {
+    blocks.push(mk('p', 'aiDraftParagraph', '请在下方补充说明，发送后继续。'))
+  }
+  bubble.replaceChildren(...blocks)
+  card.scrollIntoView({ block: 'nearest' })
+}
+
+function aiCapturePlan(review) {
+  const plan = review.capture_plan || []
+  if (plan.length) return plan
+  return (review.capture_items || []).map((item, index) => ({
+    name: item.name,
+    purpose: '',
+    element_kind: 'element',
+    capture_after: null,
+    order: index,
+    captured: Boolean(item.captured),
+  }))
+}
+
+async function ensureAiCaptureCandidates(item) {
+  if (!item || AI_DRAFT.candidates[item.name] !== undefined) return
+  AI_DRAFT.candidates[item.name] = []
+  const draftId = AI_DRAFT.id
+  try {
+    const res = await ppx.call('rpa.aiDraftCaptureCandidates', {
+      draft_id: draftId,
+      name: item.name,
+    })
+    if (res?.ok && AI_DRAFT.id === draftId && AI_DRAFT.review) {
+      AI_DRAFT.candidates[item.name] = res.candidates || []
+      const current = aiCapturePlan(AI_DRAFT.review).find((candidate) => !candidate.captured)
+      if (current?.name === item.name) renderAiCaptureStage(AI_DRAFT.review)
+    }
+  } catch {
+    // 候选只是减少手工操作的增强；读取失败仍保留手动框选。
+  }
+}
+
+async function useAiCaptureCandidate(item, candidate) {
+  if (AI_DRAFT.captureBusy) return
+  AI_DRAFT.captureBusy = item.name
+  try {
+    const res = await ppx.call('rpa.aiDraftUseCandidate', {
+      draft_id: AI_DRAFT.id,
+      path: AI_DRAFT.path,
+      name: item.name,
+      candidate_id: candidate.candidate_id,
+    })
+    if (!res?.ok) {
+      aiSetNote(`${res?.code || 'CANDIDATE_FAILED'}: ${res?.error || '候选入库失败'}`, 'error')
+      return
+    }
+    AI_DRAFT.review = res.review
+    AI_DRAFT.captureBusy = ''
+    await refreshElements()
+    renderAiReview(res.review)
+    aiSetNote(`「${item.name}」已使用探页候选入库。`, 'ok')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'CANDIDATE_FAILED'}: ${error?.message || error}`, 'error')
+  } finally {
+    AI_DRAFT.captureBusy = ''
+  }
+}
+
+function renderAiCaptureStage(review) {
+  const plan = aiCapturePlan(review)
+  const completed = plan.filter((item) => item.captured).length
+  const current = plan.find((item) => !item.captured)
+  const card = mk('div', 'aiChatMsg assistant')
+  const bubble = mk('div', 'aiChatBubble aiAssistantBubble')
+  bubble.id = 'aiDraftReview'
+  card.append(bubble)
+  el.aiChatLog.append(card)
+  el.aiDraftReview = bubble
+  const head = mk('div', 'aiDraftCardHead')
+  head.append(
+    mk('span', 'aiDraftAgent', 'AI 助手'),
+    mk('span', 'aiDraftBadge blocked', `已捕获 ${completed}/${plan.length}`),
+    mk('span', 'aiDraftModel', `${review.provider || ''}/${review.model || ''}`),
+  )
+  const blocks = [aiStageHeader('capture'), head]
+  blocks.push(mk('p', 'aiDraftParagraph',
+    current
+      ? `现在只处理「${current.name}」。完成后点下一个，不用自己判断顺序。`
+      : '元素已经全部捕获。点击统一重校验，确认通过后进入最终审阅。'))
+  const rows = plan.map((item, index) => {
+    const row = mk('div', `aiCaptureStep ${item.captured ? 'done' : (item === current ? 'active' : 'pending')}`)
+    row.append(mk('span', 'aiCaptureStepIndex', String(index + 1)))
+    const text = `${item.name}（${item.element_kind === 'group' ? '组' : '单个'}）${item.purpose ? ` · ${item.purpose}` : ''}`
+    row.append(aiRow(text))
+    if (item.capture_after) row.append(aiRow(`前置条件：${item.capture_after}`))
+    if (item.captured) row.append(mk('span', 'aiCaptureBadge ok', '已捕获'))
+    else if (item === current) {
+      const busy = AI_DRAFT.captureBusy === item.name
+      const candidates = AI_DRAFT.candidates[item.name] || []
+      if (candidates.length) {
+        const box = mk('div', 'aiCandidateList')
+        box.append(mk('div', 'aiCandidateTitle', '探页预捕获候选：点选即入库，也可手动框选。'))
+        for (const candidate of candidates) {
+          const option = aiActionButton(
+            `${candidate.text || candidate.tag} · ${candidate.css}`,
+            'aiCandidateUse',
+            () => useAiCaptureCandidate(item, candidate),
+          )
+          option.disabled = Boolean(AI_DRAFT.captureBusy)
+          box.append(option)
+        }
+        row.append(box)
+      }
+      const button = aiActionButton(
+        busy ? '正在捕获…' : (index === 0 && completed === 0 ? '开始捕获' : '继续捕获下一个'),
+        'primary aiActCapture',
+        () => startAiCapture(item),
+      )
+      button.disabled = Boolean(AI_DRAFT.captureBusy)
+      row.append(button)
+    } else {
+      row.append(mk('span', 'aiCaptureBadge pending', '等待前一项'))
+    }
+    return row
+  })
+  blocks.push(aiBlock('按顺序捕获', rows))
+  if (!current) {
+    blocks.push(aiActionButton('统一重校验并进入审阅', 'primary aiActRevalidate', () => revalidateAiDraft()))
+  }
+  bubble.replaceChildren(...blocks)
+  card.scrollIntoView({ block: 'nearest' })
+  if (current) ensureAiCaptureCandidates(current)
+}
+
+async function startAiCapture(item) {
+  if (AI_DRAFT.captureBusy) return
+  AI_DRAFT.captureBusy = item.name
+  renderAiCaptureStage(AI_DRAFT.review)
+  await startCapture(item.name)
+  if (!captureSession && AI_DRAFT.captureBusy === item.name) {
+    AI_DRAFT.captureBusy = ''
+    renderAiCaptureStage(AI_DRAFT.review)
+  }
+}
+
+function completeAiCapture(name) {
+  const expected = AI_DRAFT.captureBusy
+  if (!expected) return
+  AI_DRAFT.captureBusy = ''
+  if (name === expected) {
+    const plan = aiCapturePlan(AI_DRAFT.review)
+    const item = plan.find((candidate) => candidate.name === expected)
+    if (item) item.captured = true
+    const legacy = (AI_DRAFT.review.capture_items || [])
+      .find((candidate) => candidate.name === expected)
+    if (legacy) legacy.captured = true
+    aiSetNote(`「${expected}」已入库，继续下一项。`, 'ok')
+  } else {
+    aiSetNote(`捕获名「${name}」与计划「${expected}」不一致，请按计划名称重捕获。`, 'warn')
+  }
+  renderAiCaptureStage(AI_DRAFT.review)
+}
+
 function renderAiReview(review) {
   if (!el.aiChatLog) return
   // #aiDraftReview 始终指向最新一条助手气泡；旧气泡保留为对话历史。
@@ -3725,6 +4124,16 @@ function renderAiReview(review) {
       .filter((item) => String(item).startsWith('capture:'))
       .map((item) => ({ name: String(item).slice('capture:'.length), captured: false }))
     const otherItems = (review.unresolved || []).filter((item) => !String(item).startsWith('capture:'))
+    const stage = aiStageFor(review, captureItems)
+    AI_DRAFT.stage = stage
+    if (stage === 'clarify') {
+      renderAiClarifyStage(review, otherItems)
+      return
+    }
+    if (stage === 'capture') {
+      renderAiCaptureStage(review)
+      return
+    }
     const annotations = buildAnnotations(review)
     const fields = []
     AI_DRAFT.answerFields = fields
@@ -3740,7 +4149,7 @@ function renderAiReview(review) {
       badge,
       mk('span', 'aiDraftModel', `${review.provider || ''}/${review.model || ''}`),
     )
-    const blocks = [head]
+    const blocks = [aiStageHeader('review'), head]
     for (const part of aiSummaryParts(review, captureItems, otherItems)) {
       blocks.push(mk('p', 'aiDraftParagraph', part))
     }
@@ -3831,10 +4240,122 @@ function resetAiChat() {
   endAiPending()
   AI_DRAFT.id = ''
   AI_DRAFT.review = null
+  AI_DRAFT.stage = 'review'
+  AI_DRAFT.captureBusy = ''
+  AI_DRAFT.candidates = {}
   AI_DRAFT.awaitingProbe = false
   AI_DRAFT.awaitingClarify = false
+  AI_DRAFT.awaitingAction = false
   AI_DRAFT.path = currentPath || ''
   renderAiReview(null)
+}
+
+const AI_HISTORY_STATUS = {
+  page_probe_authorization: '等待探页授权',
+  clarify: '等待回答',
+  element_capture: '等待捕获元素',
+  draft_review: '等待审阅',
+  applied: '已应用',
+  stopped: '已停止',
+  in_progress: '未停在等待点',
+}
+
+function aiHistoryTime(value) {
+  if (!value) return '时间未知'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+async function showAiDraftHistory() {
+  if (AI_DRAFT.pending) {
+    aiSetNote('请先等当前步骤完成，再查看最近草稿。', 'warn')
+    return
+  }
+  aiSetNote('正在读取最近草稿…')
+  try {
+    const res = await ppx.call('rpa.aiDraftHistory', {})
+    if (!res || !res.ok) {
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '读取草稿历史失败'}`, 'error')
+      return
+    }
+    resetAiChat()
+    const card = mk('div', 'aiChatMsg assistant')
+    const bubble = mk('div', 'aiChatBubble aiAssistantBubble aiHistoryCard')
+    const head = mk('div', 'aiDraftCardHead')
+    head.append(mk('span', 'aiDraftAgent', '最近草稿'), mk('span', 'aiDraftBadge', `${(res.drafts || []).length} 条`))
+    bubble.append(head)
+    if (!(res.drafts || []).length) {
+      bubble.append(mk('div', 'aiDraftEmpty', '还没有保存过对话草稿。'))
+    }
+    const list = mk('div', 'aiHistoryList')
+    for (const item of res.drafts || []) {
+      const row = mk('div', 'aiHistoryItem')
+      const title = mk('div', 'aiHistoryItemHead')
+      title.append(
+        mk('span', `aiDraftBadge ${item.resumable ? 'blocked' : ''}`, AI_HISTORY_STATUS[item.status] || item.status),
+        mk('span', 'aiHistoryTime', aiHistoryTime(item.updated_at)),
+      )
+      row.append(title)
+      row.append(mk('div', 'aiHistoryGoal', item.goal || '（无目标）'))
+      row.append(mk('div', 'aiHistoryPath', item.path || '未绑定流程'))
+      const action = aiActionButton(
+        item.applied ? '打开对应流程' : (item.resumable ? '恢复到当前等待点' : '不可恢复'),
+        item.applied || item.resumable ? 'primary aiHistoryRestore' : 'aiHistoryRestore',
+        () => restoreAiDraft(item.draft_id),
+      )
+      action.disabled = !(item.applied || item.resumable)
+      row.append(action)
+      list.append(row)
+    }
+    bubble.append(list)
+    card.append(bubble)
+    el.aiChatLog.replaceChildren(card)
+    aiSetNote('恢复只读取本地 checkpoint，不会调用模型或打开页面。')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  }
+}
+
+async function restoreAiDraft(draftId) {
+  aiSetNote('正在恢复草稿…')
+  try {
+    const res = await ppx.call('rpa.aiDraftRestore', { draft_id: draftId })
+    if (!res || !res.ok) {
+      aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '恢复草稿失败'}`, 'error')
+      return
+    }
+    if (res.path && res.path !== currentPath) {
+      await openFlow(res.path)
+      if (currentPath !== res.path) throw new Error('草稿所属流程打开失败')
+    }
+    if (res.applied) {
+      aiSetNote('这份草稿已应用，已打开对应流程。', 'ok')
+      showToast('草稿已应用，已打开对应流程')
+      return
+    }
+    if (!res.resumable) {
+      aiSetNote(`草稿停在 ${res.stop_code || '非等待状态'}，不能从这里继续。`, 'warn')
+      return
+    }
+    resetAiChat()
+    AI_DRAFT.id = res.draft_id
+    AI_DRAFT.path = res.path || currentPath || ''
+    AI_DRAFT.review = res.review || null
+    if (res.authorization) {
+      AI_DRAFT.awaitingProbe = true
+      renderAiProbeAuthorization(res.authorization)
+    } else if (res.clarification) {
+      AI_DRAFT.awaitingClarify = true
+      renderAiClarification(res.clarification)
+    } else if (res.review) {
+      renderAiReview(res.review)
+    } else {
+      throw new Error('草稿等待点缺少可恢复的界面数据')
+    }
+    aiSetNote(`已恢复到「${AI_HISTORY_STATUS[res.status] || res.status}」。`, 'ok')
+  } catch (error) {
+    aiSetNote(`${error?.code || 'AI_ERROR'}: ${error?.message || error}`, 'error')
+  }
 }
 
 async function openAiDraftPanel() {
@@ -3885,8 +4406,12 @@ async function sendAiChat(overrideText = null) {
     aiSetNote(AI_DRAFT.id ? '先输入补充或回答。' : '先用一句话描述要做的流程。', 'error')
     return
   }
+  if (AI_DRAFT.awaitingAction) {
+    aiSetNote('请先授权或拒绝当前风险动作，再继续对话。', 'warn')
+    return
+  }
   if (AI_DRAFT.awaitingProbe) {
-    aiSetNote('请先点击「授权探页并生成」，或取消这次探页。', 'warn')
+    aiSetNote('请先按当前卡片授权探页，或取消这次探页。', 'warn')
     return
   }
   if (!currentPath) {
@@ -3953,6 +4478,7 @@ async function revalidateAiDraft() {
       aiSetNote(`${res?.code || 'AI_ERROR'}: ${res?.error || '重校验失败'}`, 'error')
       return
     }
+    AI_DRAFT.candidates = {}
     AI_DRAFT.review = res.review
     renderAiReview(res.review)
     const cleared = res.cleared || []
@@ -4476,6 +5002,7 @@ async function pollCapture() {
       await restoreApp()
       endCapture()
       await refreshElements()
+      completeAiCapture(res.name || '')
       if (warning) showToast(warning, 6000)
       if (keepGoing) await startCapture(null)
       return
@@ -6270,6 +6797,7 @@ el.compile.addEventListener('click', async () => {
 el.aiDraft?.addEventListener('click', openAiDraftPanel)
 el.aiDraftClose?.addEventListener('click', closeAiDraftPanel)
 el.aiDraftCancel?.addEventListener('click', closeAiDraftPanel)
+el.aiDraftHistory?.addEventListener('click', showAiDraftHistory)
 el.aiDraftNew?.addEventListener('click', resetAiChat)
 el.aiDraftSend?.addEventListener('click', sendAiChat)
 el.aiDraftMessage?.addEventListener('keydown', (event) => {

@@ -163,6 +163,14 @@ class ToolResult(ContractModel):
         return self
 
 
+class ProbePolicy(ContractModel):
+    """一次网页探索的交互层级与硬预算；高风险动作始终逐次授权。"""
+
+    interaction_level: Literal["read_only", "safe", "guided"] = "guided"
+    hover_limit: int = Field(default=50, ge=0, le=50)
+    click_limit: int = Field(default=50, ge=0, le=50)
+
+
 class AgentBudget(ContractModel):
     max_decisions: int = Field(default=12, ge=1)
     max_actions: int = Field(default=12, ge=1)

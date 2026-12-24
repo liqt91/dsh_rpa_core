@@ -156,6 +156,26 @@ def test_claude_compat_uses_json_schema_and_omits_temperature(tmp_path: Path) ->
     assert payload["response_format"]["json_schema"]["strict"] is True
 
 
+def test_custom_provider_resolves_its_own_alias_entry(tmp_path: Path) -> None:
+    provider_id = "custom:" + "1" * 32
+    path = write_cfg(tmp_path, {
+        "custom_providers": [{
+            "id": provider_id,
+            "alias": "内部推理 A",
+            "api_key": "custom-secret",
+            "model": "model-a",
+            "base_url": "https://custom-a.test/v1",
+        }],
+    })
+    provider = resolve_provider(provider_id, config_path=path, environ={})
+    assert provider.config.model == "model-a"
+    assert provider.config.base_url == "https://custom-a.test/v1"
+    assert provider.config.api_key.get_secret_value() == "custom-secret"
+    with pytest.raises(ProviderError) as caught:
+        resolve_provider("custom:" + "2" * 32, config_path=path, environ={})
+    assert caught.value.code == "unknown_provider"
+
+
 # --- 连通性探测 ---
 
 def test_probe_success_does_not_echo_key(tmp_path: Path) -> None:

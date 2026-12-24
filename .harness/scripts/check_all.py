@@ -104,6 +104,10 @@ PURE_FUNCTION_SCRIPTS = (
     "check_ai_draft_ui.mjs",
     # 首页 AI 配置：Provider 预设切换、密钥不回显/保存后清空、保存并探测的真实接线。
     "check_ai_config_ui.mjs",
+    # 探页候选：真跑 page_probe 的浏览器脚本，隐藏元素不收集，重复语义属性回退 nth-of-type。
+    "check_page_probe_candidates.mjs",
+    # 有界交互探页：悬浮/页签/弹窗关闭可探，登录/提交/导航链接不进安全点击，验证码先停。
+    "check_interactive_probe.mjs",
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",

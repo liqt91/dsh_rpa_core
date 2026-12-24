@@ -1069,6 +1069,45 @@ button.aiChoiceOption.selected:hover:not(:disabled) {
 .aiStepRow.done, .aiStepRow.authorized { border-left-color: var(--success); }
 .aiStepRow.failed { border-left-color: var(--error); color: var(--error); }
 .aiStepRow.waiting { border-left-color: var(--warning); color: var(--text); }
+.aiStepRow.denied { border-left-color: var(--warning); color: var(--warning); }
+.aiProbeConfig { display: grid; gap: 8px; margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.aiProbeConfigRow { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; }
+.aiProbeConfigRow input, .aiProbeConfigRow select { min-width: 0; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.aiActionAuthorization { border-color: var(--warning); }
+.aiActionPath { margin: 8px 0; font-size: 12px; }
+.aiActionPath .aiRow { margin: 4px 0 4px 12px; }
+
+.aiHistoryList { display: grid; gap: 10px; margin-top: 12px; }
+.aiHistoryItem {
+  display: grid; gap: 7px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+}
+.aiHistoryItemHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aiHistoryGoal { color: var(--text); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.aiHistoryPath, .aiHistoryTime { color: var(--muted); font-size: 12px; word-break: break-all; }
+.aiHistoryRestore { justify-self: start; }
+.aiStageFlow {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  margin-bottom: 10px; color: var(--muted); font-size: 12px;
+}
+.aiStageFlowTitle { margin-right: 6px; color: var(--text); font-weight: 600; }
+.aiStageStep { padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; }
+.aiStageStep.active { border-color: var(--info); background: var(--info); color: #fff; }
+.aiStageStep.done { border-color: var(--success); color: var(--success); }
+.aiCaptureStep {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface);
+}
+.aiCaptureStep + .aiCaptureStep { margin-top: 8px; }
+.aiCaptureStep.active { border-color: var(--info); }
+.aiCaptureStep.done { opacity: .72; }
+.aiCaptureStepIndex {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--border); color: var(--text); font-size: 12px;
+}
+.aiCaptureStep.active .aiCaptureStepIndex { background: var(--info); color: #fff; }
 
 /* 批量确认表单与元素捕获状态徽标（不再逐条回复/逐条重校验）。 */
 .aiDraftQuestionFormRow { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
@@ -1085,6 +1124,12 @@ button.aiChoiceOption.selected:hover:not(:disabled) {
 }
 .aiCaptureBadge.ok { color: var(--success); border-color: var(--success); }
 .aiCaptureBadge.pending { color: var(--warn); border-color: var(--warn); }
+.aiCandidateList { display: grid; gap: 6px; margin: 8px 0; }
+.aiCandidateTitle { color: var(--muted); font-size: 12px; }
+.aiCandidateUse {
+  white-space: normal; text-align: left; line-height: 1.45; word-break: break-all;
+  border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px;
+}
 
 /* 草稿批注：挂在目标/元素/节点旁，输入框紧跟批注。 */
 .aiDraftAnnotation {

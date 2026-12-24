@@ -1046,6 +1046,51 @@
       "id": "m139-apa-s5-idempotent-apply",
       "title": "M139 APA-S5：draft/file hash 幂等定稿与无模型真实运行，32 契约+7 组负向，全门禁通过",
       "passes": true
+    },
+    {
+      "id": "m139-ai-capture-wizard",
+      "title": "M139 AI 三阶段向导：先回答→按 AST 顺序逐项捕获→再审阅，14 UI+36 契约+6 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-action-session-isolation",
+      "title": "M139 会话动作隔离：系统签发执行 ID+按 session 判重，双对话 213 回归+3 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-ai-draft-history",
+      "title": "M139 最近草稿：列表/等待点恢复/已应用开流程，214 回归+15 UI+6 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-output-alias-diagnostics",
+      "title": "M139 输出别名方向校验+真实失败卡，216 回归+16 UI+5 组负向，DeepSeek ready，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-custom-provider-aliases",
+      "title": "M139 多自定义 Provider：独立配置+必填别名展示/增删，218 回归+8 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-probe-element-candidates",
+      "title": "M139 探页候选元素：唯一 CSS 预捕获+点选入库+组元素人工确认，219 回归+6 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-interactive-page-probe",
+      "title": "M139 有界交互探页：弹窗/悬浮/安全页签+路径证据+验证码停止，224 回归+7 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-configurable-probe-authorization",
+      "title": "M139 可配置探页：50 次预算+风险动作逐次授权+独立恢复日志，234 回归+16 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-overlay-autonomous-recovery",
+      "title": "M139 浮层自主恢复：遮挡后关闭→重试+路径证据+风险重新授权，238 回归+23 组负向，全门禁通过",
+      "passes": true
     }
   ]
 }

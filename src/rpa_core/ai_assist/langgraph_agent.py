@@ -29,6 +29,7 @@ from .contracts import (
     ContractModel,
     GenerationRequest,
     NextAction,
+    ProbePolicy,
     ToolResult,
 )
 from .evidence import redact_url
@@ -118,6 +119,68 @@ def _clean_text(value: Any, limit: int) -> str:
     return str(value or "").replace("\x00", "")[:limit]
 
 
+def _exploration_output(payload: Any) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    steps = []
+    for step in (payload.get("steps") or [])[:100]:
+        if not isinstance(step, dict):
+            continue
+        steps.append({
+            "kind": _clean_text(step.get("kind"), 16),
+            "selector": _clean_text(step.get("selector"), 500),
+            "text": _clean_text(step.get("text"), 80),
+            "status": _clean_text(step.get("status"), 32),
+            "category": _clean_text(step.get("category"), 32),
+            "action_id": _clean_text(step.get("action_id"), 64),
+            "target_url": redact_url(_clean_text(step.get("target_url"), 1000)),
+            "error": _clean_text(step.get("error"), 64),
+            "added": [
+                {
+                    "css": _clean_text(item.get("css"), 500),
+                    "text": _clean_text(item.get("text"), 60),
+                }
+                for item in (step.get("added") or [])[:10]
+                if isinstance(item, dict)
+            ],
+        })
+    paths = []
+    for path in (payload.get("paths") or [])[:100]:
+        if not isinstance(path, dict):
+            continue
+        action = path.get("action") or {}
+        paths.append({
+            "from": _clean_text(path.get("from"), 32),
+            "to": _clean_text(path.get("to"), 32),
+            "action": {
+                "kind": _clean_text(action.get("kind"), 16),
+                "selector": _clean_text(action.get("selector"), 500),
+                "text": _clean_text(action.get("text"), 80),
+                "category": _clean_text(action.get("category"), 32),
+                "action_id": _clean_text(action.get("action_id"), 64),
+            },
+        })
+    status = _clean_text(payload.get("status"), 32) or "exhausted"
+    return {
+        "status": status,
+        "blocked": status == "blocked",
+        "blockers": [
+            _clean_text(item, 64)
+            for item in (payload.get("blockers") or [])[:5]
+        ],
+        "dialogs": [
+            {"text": _clean_text(item.get("text"), 200)}
+            for item in (payload.get("dialogs") or [])[:3]
+            if isinstance(item, dict)
+        ],
+        "steps": steps,
+        "paths": paths,
+        "hover_count": min(int(payload.get("hover_count") or 0), 50),
+        "click_count": min(int(payload.get("click_count") or 0), 50),
+        "final_url": redact_url(_clean_text(payload.get("final_url"), 1000)),
+    }
+
+
 def _page_result(action: NextAction, payload: Any) -> ToolResult:
     """把页面工具返回值裁剪成不可信、脱敏、有界的观察数据。"""
     if not isinstance(payload, dict):
@@ -151,10 +214,16 @@ def _page_result(action: NextAction, payload: Any) -> ToolResult:
         for row in rows[:30]:
             if not isinstance(row, dict):
                 continue
+            css = _clean_text(row.get("css"), 500)
             interactive.append({
                 "tag": _clean_text(row.get("tag"), 32),
                 "role": _clean_text(row.get("role"), 32),
                 "text": _clean_text(row.get("text"), 60),
+                "css": css,
+                "accessibleName": _clean_text(row.get("accessibleName"), 200),
+                "placeholder": _clean_text(row.get("placeholder"), 200),
+                "label": _clean_text(row.get("label"), 200),
+                "verifyCount": 1 if css else 0,
             })
     refs = payload.get("evidence_refs")
     evidence_refs = []
@@ -164,6 +233,7 @@ def _page_result(action: NextAction, payload: Any) -> ToolResult:
             for item in refs
             if isinstance(item, str) and item and not item.startswith("data:")
         ][:20]
+    exploration = _exploration_output(payload.get("exploration"))
     return ToolResult(
         action_id=action.action_id,
         state_version=action.state_version,
@@ -172,6 +242,8 @@ def _page_result(action: NextAction, payload: Any) -> ToolResult:
             "url": url,
             "title": _clean_text(payload.get("title"), 200),
             "interactive": interactive,
+            "exploration": exploration,
+            "blocked": bool(exploration and exploration["blocked"]),
         },
         evidence_refs=evidence_refs,
     )
@@ -195,6 +267,8 @@ class ReadOnlyAgentRuntime:
         package: CapabilityPackage | None = None,
         base_workflow: dict[str, Any] | None = None,
         on_event=None,
+        action_namespace: str = "",
+        authorize_page_action=None,
     ):
         self.provider = provider
         self.journal = journal
@@ -205,7 +279,11 @@ class ReadOnlyAgentRuntime:
         self.base_workflow = base_workflow
         self.on_event = on_event
         self.gate = PolicyGate(journal, budget)
-        self.decision = DecisionNode(provider, self.gate)
+        self.decision = DecisionNode(provider, self.gate, namespace=action_namespace)
+        self.action_namespace = action_namespace
+        self.authorize_page_action = authorize_page_action
+        self._active_page_action: NextAction | None = None
+        self._active_scope: RunScope | None = None
 
     def set_budget(self, budget: AgentBudget) -> None:
         self.gate.budget = budget
@@ -225,6 +303,62 @@ class ReadOnlyAgentRuntime:
             return "authorize"
         return "decide"
 
+    def run_page_action(self, action: dict[str, Any], execute) -> dict[str, Any]:
+        """风险动作：宿主逐项同意后才建立独立日志并点火，绝不自动重放。"""
+        if self.authorize_page_action is None:
+            return {"authorized": False}
+        try:
+            accepted = self.authorize_page_action(action) is True
+        except Exception:  # noqa: BLE001 - 授权通道失败等价于未授权，不得点火
+            return {"authorized": False}
+        if not accepted:
+            return {"authorized": False}
+        parent = self._active_page_action
+        scope = self._active_scope
+        if parent is None or scope is None:
+            return {"authorized": True, "status": "failed", "error": "ACTION_CONTEXT_MISSING"}
+        digest = hashlib.sha256(self.action_namespace.encode("utf-8")).hexdigest()[:12]
+        child_id = f"r{digest}-{str(action.get('action_id', '')).removeprefix('risk-')}"
+        child = NextAction(
+            kind="probe_page",
+            action_id=child_id,
+            state_version=parent.state_version,
+            args={"url": action["url"]},
+            reason="用户逐项授权的设计期页面动作",
+        )
+        try:
+            self.journal.begin(child, scope)
+            self.journal.mark_running(child_id)
+        except AgentError as exc:
+            return {"authorized": True, "status": "failed", "error": exc.code}
+        try:
+            execute()
+        except Exception as exc:  # noqa: BLE001 - 子动作失败也必须完成日志，不覆盖真实错误码
+            result = ToolResult(
+                action_id=child_id,
+                state_version=parent.state_version,
+                status="failed",
+                error_code=_safe_error(exc, "EXPLORE_ACTION_FAILED"),
+            )
+            self.journal.fail(result)
+            return {
+                "authorized": True,
+                "status": "failed",
+                "error": result.error_code,
+            }
+        result = ToolResult(
+            action_id=child_id,
+            state_version=parent.state_version,
+            status="succeeded",
+            output={
+                "category": action["category"],
+                "target_url": redact_url(str(action.get("target_url") or "")),
+                "authorized_once": True,
+            },
+        )
+        self.journal.complete(result)
+        return {"authorized": True, "status": "succeeded"}
+
     def authorize(self, state: ExplorationState) -> dict[str, Any]:
         proposal = state.get("proposal")
         if proposal:
@@ -237,8 +371,10 @@ class ReadOnlyAgentRuntime:
         if not url:
             return {"stop": _stop("START_PAGE_URL_REQUIRED")}
         self.emit("probe", "waiting", redact_url(url))
+        session = dict(state.get("session") or {})
+        policy = ProbePolicy.model_validate(session.get("probe_policy") or {})
         response = interrupt([
-            make_page_probe_interrupt(state["thread_id"], url),
+            make_page_probe_interrupt(state["thread_id"], url, policy.model_dump(mode="json")),
         ])
         decision = first_interrupt_response(response)
         accepted = decision is True or (
@@ -247,6 +383,9 @@ class ReadOnlyAgentRuntime:
         if not accepted:
             self.emit("probe", "failed", "PAGE_PROBE_AUTH_REQUIRED")
             return {"stop": _stop("PAGE_PROBE_AUTH_REQUIRED")}
+        if isinstance(decision, dict) and "policy" in decision:
+            policy = ProbePolicy.model_validate(decision["policy"])
+        session["probe_policy"] = policy.model_dump(mode="json")
         current = _agent(state)
         current.authorized_probe_url = url
         current.no_progress = 0
@@ -256,7 +395,11 @@ class ReadOnlyAgentRuntime:
             current_scope.allowed_origins = [urlsplit_origin(url)]
             scope_update = {"scope": current_scope.model_dump(mode="json")}
         self.emit("probe", "authorized", redact_url(url))
-        return {"agent": current.model_dump(mode="json"), **scope_update}
+        return {
+            "agent": current.model_dump(mode="json"),
+            "session": session,
+            **scope_update,
+        }
 
     def after_authorize(self, state: ExplorationState) -> str:
         if state.get("stop"):
@@ -353,7 +496,20 @@ class ReadOnlyAgentRuntime:
         self.journal.mark_running(action.action_id)
         try:
             tool_fn = self.probe_fn if action.kind == "probe_page" else self.snapshot_fn
-            payload = tool_fn(action.args["url"], timeout_seconds=timeout)
+            if action.kind == "probe_page":
+                self._active_page_action = action
+                self._active_scope = _scope(state)
+                policy = ProbePolicy.model_validate(
+                    (state.get("session") or {}).get("probe_policy") or {}
+                )
+                payload = tool_fn(
+                    action.args["url"],
+                    timeout_seconds=timeout,
+                    policy=policy,
+                    action_runner=self.run_page_action,
+                )
+            else:
+                payload = tool_fn(action.args["url"], timeout_seconds=timeout)
             result = _page_result(action, payload)
         except Exception as exc:  # noqa: BLE001 - 工具异常进入失败回执，保留结构化错误码
             result = ToolResult(
@@ -362,6 +518,9 @@ class ReadOnlyAgentRuntime:
                 status="failed",
                 error_code=_safe_error(exc, "PAGE_TOOL_FAILED"),
             )
+        finally:
+            self._active_page_action = None
+            self._active_scope = None
         if result.status == "succeeded":
             self.journal.complete(result)
         else:
@@ -394,7 +553,7 @@ class ReadOnlyAgentRuntime:
         else:
             current.no_progress = 0
         current.state_version += 1
-        if result.status == "succeeded":
+        if result.status == "succeeded" and not result.output.get("blocked", False):
             current.exploration_ready = True
         observation = Observation(
             observation_id=action.action_id,
@@ -407,6 +566,9 @@ class ReadOnlyAgentRuntime:
         stop = None
         if result.status == "failed":
             stop = _stop(result.error_code or "PAGE_TOOL_FAILED")
+        elif "ELEMENT_COVERED" in (result.output.get("exploration") or {}).get("blockers", []):
+            # 探页标签页已按契约关闭；不得再让模型生成「手动处理后继续」的假恢复入口。
+            stop = _stop("ELEMENT_COVERED")
         elif current.no_progress >= self.budget(state).no_progress_limit:
             stop = _stop("NO_PROGRESS")
         return {
@@ -775,6 +937,7 @@ def run_exploration(
     base_workflow: dict[str, Any] | None = None,
     session: dict[str, Any] | None = None,
     on_event=None,
+    authorize_page_action=None,
     recover: bool = False,
     resume: Any | None = None,
 ) -> dict[str, Any]:
@@ -791,6 +954,8 @@ def run_exploration(
         package=package,
         base_workflow=base_workflow,
         on_event=on_event,
+        action_namespace=thread_id,
+        authorize_page_action=authorize_page_action,
     )
     connection = sqlite3.connect(db_path, check_same_thread=False)
     try:
@@ -845,10 +1010,25 @@ def run_exploration(
         connection.close()
 
 
-def read_exploration_state(db_path: Path, thread_id: str) -> dict[str, Any] | None:
-    """只读 checkpoint，用于宿主窗口恢复；不执行节点、模型或页面工具。"""
-    if not db_path.exists():
-        return None
+def _snapshot_payload(snapshot) -> dict[str, Any]:
+    pending = None
+    for task in snapshot.tasks:
+        for item in task.interrupts:
+            value = item.value
+            if isinstance(value, list) and len(value) == 1:
+                value = value[0]
+            pending = _plain(value)
+            break
+        if pending is not None:
+            break
+    return {
+        "state": _plain(dict(snapshot.values)),
+        "updated_at": snapshot.created_at,
+        "pending": pending,
+    }
+
+
+def _read_only_graph(db_path: Path, connection: sqlite3.Connection):
     runtime = ReadOnlyAgentRuntime(
         None,
         ActionJournal(db_path.with_suffix(".actions.sqlite")),
@@ -856,13 +1036,49 @@ def read_exploration_state(db_path: Path, thread_id: str) -> dict[str, Any] | No
         lambda *args, **kwargs: None,
         AgentBudget(),
     )
+    return _compile(runtime, SqliteSaver(connection))
+
+
+def read_exploration_snapshot(db_path: Path, thread_id: str) -> dict[str, Any] | None:
+    """读取单个会话的状态、更新时间和等待中断，不执行任何图节点。"""
+    if not db_path.exists():
+        return None
     connection = sqlite3.connect(db_path, check_same_thread=False)
     try:
-        graph = _compile(runtime, SqliteSaver(connection))
-        values = graph.get_state(_config(thread_id)).values
-        return _plain(dict(values)) if values else None
+        graph = _read_only_graph(db_path, connection)
+        snapshot = graph.get_state(_config(thread_id))
+        return _snapshot_payload(snapshot) if snapshot.values else None
     finally:
         connection.close()
+
+
+def list_exploration_snapshots(db_path: Path, limit: int = 50) -> list[dict[str, Any]]:
+    """按最近 checkpoint 列出会话；只读状态和 interrupt，不调用模型或页面工具。"""
+    if not db_path.exists():
+        return []
+    limit = max(1, min(int(limit), 100))
+    connection = sqlite3.connect(db_path, check_same_thread=False)
+    try:
+        graph = _read_only_graph(db_path, connection)
+        thread_ids = [
+            row[0]
+            for row in connection.execute("SELECT DISTINCT thread_id FROM checkpoints")
+        ]
+        items = []
+        for thread_id in thread_ids:
+            snapshot = graph.get_state(_config(thread_id))
+            if snapshot.values:
+                items.append(_snapshot_payload(snapshot))
+        items.sort(key=lambda item: item["updated_at"] or "", reverse=True)
+        return items[:limit]
+    finally:
+        connection.close()
+
+
+def read_exploration_state(db_path: Path, thread_id: str) -> dict[str, Any] | None:
+    """只读 checkpoint，用于宿主窗口恢复；不执行节点、模型或页面工具。"""
+    snapshot = read_exploration_snapshot(db_path, thread_id)
+    return snapshot["state"] if snapshot else None
 
 
 def update_exploration_state(

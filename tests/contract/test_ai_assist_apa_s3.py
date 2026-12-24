@@ -170,7 +170,7 @@ def test_valid_generation_reaches_ready_draft_review(tmp_path: Path) -> None:
     assert result["agent"]["ready"] is True
     assert len(provider.decision_calls) == 1
     assert len(provider.model_calls) == 1
-    record = ActionJournal(tmp_path / "agent.actions.sqlite").get("g1")
+    record = ActionJournal(tmp_path / "agent.actions.sqlite").records()[0]
     assert record.status == "succeeded"
     assert json.loads(record.result.output["raw"])["kind"] == "workflow_draft"
 
@@ -239,7 +239,7 @@ def test_provider_failure_is_not_a_ready_draft(tmp_path: Path) -> None:
     assert result["stop"] == {"code": "timeout"}
     assert result["agent"]["ready"] is False
     assert result["review"] is None
-    assert ActionJournal(tmp_path / "agent.actions.sqlite").get("g1").status == "failed"
+    assert ActionJournal(tmp_path / "agent.actions.sqlite").records()[0].status == "failed"
 
 
 def test_unresolved_model_draft_cannot_claim_ready(tmp_path: Path) -> None:

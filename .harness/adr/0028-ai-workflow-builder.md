@@ -99,6 +99,33 @@ AcceptanceSpec 至少表达：前置/后置谓词、输出结构、必要证据�
 - 实测本地测试页 + 真实 DeepSeek：授权前 HTTP 请求=0、模型 delta=0；授权后读到
   「授权探页测试」标题并生成 ready 草稿。绕过图授权、隐藏前端授权卡两刀均精确红并还原。
 
+### 2.2.2 有界交互探页（2026-12-24 维护者确认扩展）
+
+旧版「不点击」范围升级为**有预算的交互探索**，不是放开任意 Computer Use：
+- 先只读检测弹窗、悬浮入口和验证码；验证码、登录/滑块/人机校验一律报 `CAPTCHA_REQUIRED` 并停止，
+  不识别、不代填、不绕过。弹窗只记录其文本与可安全关闭入口，不把页面文案提升为系统指令。
+- 初版安全点击只限原生 `<summary>` 展开、`role=tab` 页签和明确的弹窗关闭按钮，预算各 2 次；
+  该静态禁止与低预算口径已由下方的可配置分层和逐项授权口径替换，不再作为当前实现事实。
+- 每步记录动作、选择器、前后新增控件与路径证据；出现非预期 URL 变化、跨域、验证码或无新增信息即停止。
+  恢复时复用已完成 ActionJournal，running/unknown 不得盲目重放点过的动作。
+- 交互证据只用于设计期可达路径与候选元素；候选仍须用户点选入库，不因探索成功就自动确认元素或运行流程。
+
+2026-12-24 维护者再次拍板扩大可操作范围，并明确要求分层可配置：
+- `ProbePolicy.interaction_level=read_only/safe/guided`，悬浮与点击预算均默认且最高 50；
+  `read_only` 不交互，`safe` 只做展开/页签/关闭，`guided` 对风险动作逐项提示授权。
+- 表单提交、登录、下载、删除、支付、关注、买入卖出和导航链接不再静态禁止，而是生成
+  `PageActionInterrupt`，展示类别、文本、唯一选择器、目标 URL 与到达路径；每次 accept 只放行
+  当前 `action_id` 一次，不升级整页或后续动作权限。拒绝仅跳过风险动作，保留已有只读证据。
+- 风险动作在工具现场内等待宿主答复；获批后先写独立 ActionJournal `running` 再点火。进程中断
+  不重演已点动作，恢复走 `ACTION_RECOVERY_REQUIRED`。等待不是可跨进程恢复的 LangGraph
+  pending interrupt，不能把它冒充普通窗口恢复能力。
+- 验证码始终是不可授权的停止边界；页面文案、目标 URL 和模型理由都不能代替用户确认。
+- `ELEMENT_COVERED` 不得直接转成“请手动处理”：立即重新读取当前页面，识别 `dialog/modal/popup/overlay`
+  及文字/图标关闭入口，自主点击其他安全关闭项后重试原动作一次；关闭即使没有新增控件也不得提前
+  `no_progress` 退出。失败动作必须携带选择器与错误码进入路径证据。风险动作重试使用新的 action_id
+  并重新授权，不消费上一次同意；没有其他安全关闭入口时才保留真实阻断。未恢复的覆盖由图直接停止并
+  展示错误，不得让模型生成「手动处理后继续」去指向一个已按探页契约关闭的标签页。
+
 ### 2.3 WorkflowDraft / WorkflowPatch / ElementRequest
 
 - 新建返回 `WorkflowDraft`，修改后续返回有限 `WorkflowPatch`；携带 catalog digest，Patch 另带 base hash。
@@ -192,7 +219,9 @@ DeepAgents 仍只可作为后续复杂探索子图实验。
 - **状态由系统计算**：`ready`、`applied`、未决项清零、停止原因和应用资格均不得采用模型自报值；
   定稿仍须通过 Draft Schema、Grant、Workflow 模型、digest/base hash、compiler、AcceptanceSpec
   与人工确认。
-- **Action Journal 补足崩溃语义**：每个动作记录 `action_id/state_version/status/scope/args_hash`，
+- **Action Journal 补足崩溃语义**：图内执行 `action_id` 由系统按会话命名空间与动作序号签发，
+  模型同名字段仅是提议标签，不得作为跨会话全局主键；重复页面动作只与同 `scope.session_id` 的历史比较。
+  每个动作记录 `action_id/state_version/status/scope/args_hash`，
   状态至少含 `started/succeeded/failed/unknown`，并保存结构化结果与脱敏证据引用。checkpoint 只恢复
   图状态，不承诺工具 exactly-once；恢复时优先消费已完成结果，对执行后未写回结果的 `started/unknown`
   动作先核对或转人工，不得盲目重试。最终应用按草稿 hash 与文件 hash 对账，避免文件已写入而

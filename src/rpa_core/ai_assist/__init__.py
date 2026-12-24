@@ -43,6 +43,7 @@ from .contracts import (
     GenerationRequest,
     GoalSpec,
     NextAction,
+    ProbePolicy,
     ToolResult,
     WorkflowDraft,
 )
@@ -88,11 +89,13 @@ from .real_provider import (
 )
 from .review import (
     CaptureItem,
+    CapturePlanItem,
     DraftChange,
     DraftReview,
     ReviewError,
     ReviewResult,
     build_review,
+    capture_plan_for,
     diff_workflows,
     referenced_elements,
     review_validated,
@@ -130,6 +133,7 @@ __all__ = [
     "extract_url",
     "probe_page",
     "ProviderSettings",
+    "ProbePolicy",
     "load_settings",
     "probe",
     "provider_presets",
@@ -139,6 +143,8 @@ __all__ = [
     "FakePage",
     "RunScope",
     "CaptureItem",
+    "CapturePlanItem",
+    "capture_plan_for",
     "CapabilityPackage",
     "DraftChange",
     "DraftReview",

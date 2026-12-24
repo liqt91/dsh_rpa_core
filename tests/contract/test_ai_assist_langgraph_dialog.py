@@ -33,19 +33,24 @@ def test_draft_interrupt_extends_standard_human_interrupt_fields() -> None:
     assert payload["review"] == {"status": "ready"}
 
 
-def test_page_probe_interrupt_lists_action_url_scope_and_only_accept() -> None:
+def test_page_probe_interrupt_lists_scope_policy_and_allows_configuration() -> None:
     payload = make_page_probe_interrupt("d1", "https://demo.test/")
     assert payload["action_request"]["action"] == "probe_webpage"
     assert payload["action_request"]["args"]["url"] == "https://demo.test/"
     assert payload["config"] == {
         "allow_ignore": False,
         "allow_respond": False,
-        "allow_edit": False,
+        "allow_edit": True,
         "allow_accept": True,
     }
     assert payload["kind"] == "page_probe_authorization"
     assert payload["url"] == "https://demo.test/"
-    assert len(payload["scope"]) == 3
+    assert len(payload["scope"]) == 6
+    assert payload["policy"] == {
+        "interaction_level": "guided",
+        "hover_limit": 50,
+        "click_limit": 50,
+    }
 
 
 def test_review_uses_draft_interrupt_and_plain_text_resume_still_works(tmp_path: Path) -> None:

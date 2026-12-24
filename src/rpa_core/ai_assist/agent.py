@@ -363,7 +363,9 @@ class PolicyGate:
             raise AgentError("DUPLICATE_ACTION_ID")
         args_hash = _args_hash(action)
         if action.kind in _PAGE_ACTIONS and any(
-            record.kind == action.kind and record.args_hash == args_hash
+            record.kind == action.kind
+            and record.args_hash == args_hash
+            and record.scope.get("session_id") == scope.session_id
             for record in self.journal.records()
         ):
             raise AgentError("REPEATED_ACTION")
@@ -378,14 +380,21 @@ class PolicyGate:
 class DecisionNode:
     """假/真决策 Provider 的统一接线；Provider 只返回数据，不执行动作。"""
 
-    def __init__(self, provider, gate: PolicyGate):
+    def __init__(self, provider, gate: PolicyGate, *, namespace: str = ""):
         self.provider = provider
         self.gate = gate
+        self.namespace = namespace
 
     def propose(self, state: AgentState) -> NextAction:
-        """只生成并校验提议；需要人工授权时由图暂停，不在这里强行执行。"""
+        """只生成并校验提议；图内执行 ID 由系统按会话和动作序号签发。"""
         self.gate.note_decision(state)
-        return parse_next_action(self.provider.decide(state))
+        action = parse_next_action(self.provider.decide(state))
+        if self.namespace:
+            digest = hashlib.sha256(self.namespace.encode("utf-8")).hexdigest()[:12]
+            action = action.model_copy(update={
+                "action_id": f"a{digest}-{state.usage.actions}",
+            })
+        return action
 
     def decide(self, state: AgentState, scope: RunScope) -> AuthorizedAction:
         action = self.propose(state)
