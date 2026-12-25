@@ -701,6 +701,30 @@ Draft/Interrupt、PPX UI 与 compiler/runtime，在现有图上增加
 - 最终 `check_all.py`：2010 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
   外层仍 failed；证据 `_sandbox/overlay-recovery-check-all-final.out`。真实东方财富浮层尚未重跑肉眼复核。
 
+#### 探页动态加载、持续探索与生命周期可见（2026-12-25）
+
+- 最新真机会话证明授权和 tabs.create/navigate 已执行，且真实 hover 到「存储芯片」；但首次观察
+  title=""、interactive=0，单步无新增后立即 no_progress 并关闭标签页，造成“网页没打开”的观感与空事实。
+- 核实 page.eval 每次均由扩展 new Function 包裹，不据猜测改脚本作用域。现导航后空标题且零控件时
+  最长 5 秒短窗重读；若后续探索已加载，最终非空事实替换初次空观察，避免陈旧空数据进入生成。
+- 单步无新增只记录 no_progress 并继续其它未执行候选，由 hover/click 预算收敛；不再一步结束。
+  created/navigated/closed 通过宿主进入 PPX 过程步骤，明确探页是打开、读取后关闭的短生命周期。
+- 新增 3 条场景并加强 RPC 接线断言；AI/editor 241 条、规划器 6/6、助手 UI 18/18 通过，dist 重建。
+  累计 28 组负向覆盖空观察重读、提前停止、最终事实、生命周期及既有授权/恢复边界，均精确红并还原。
+- 最终 `check_all.py`：2013 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/probe-load-lifecycle-check-all.out`。真实东方财富新逻辑尚未重跑。
+
+#### 可选悬浮遮挡不得拖死整页探索（2026-12-25）
+
+- 新真机会话仍报 ELEMENT_COVERED，但证据精确到 `hover a[title="东方财富"]`，dialogs=[]、无关闭动作；
+  这是带 title 的导航链接被误列为辅助 hover，单个非必要悬浮失败却终止整页，不是可关闭弹窗恢复失败。
+- 现 a/role=link 只进入需授权点击候选，不进入 hover；可选 hover 被挡且没有其他安全关闭入口时保留
+  covered 步骤并跳过，继续其它候选。必需安全 click 或风险动作不可恢复时仍真实停止，不放宽失败语义。
+- 新增东方财富选择器回归：covered hover 后继续执行日 K click，最终 completed 且无整页 blocker；
+  AI/editor 242 条、规划器 6/6 通过。累计 30 组负向覆盖链接 hover 误列和辅助失败拖死全页，均精确红并还原。
+- 最终 `check_all.py`：2014 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 exit=0，
+  外层仍 failed；证据 `_sandbox/probe-optional-hover-check-all.out`。真实东方财富新逻辑尚未重跑。
+
 ### APA-S5：幂等定稿与确定性运行回归
 
 - 复用现有原子保存、base sha、catalog digest、人工审阅和 compiler/runtime；按草稿 hash 与文件 hash
@@ -725,6 +749,63 @@ Draft/Interrupt、PPX UI 与 compiler/runtime，在现有图上增加
   外层任务仍 failed；证据 `_sandbox/apa-s5-check-all.out`、`_sandbox/apa-s5-negative.out`。
 - **APA-S1～S5 全部验收完成**：受限决策、只读探索、真实生成/修复、PPX 人工介入、崩溃恢复、幂等定稿和
   确定性运行形成闭环。真实网站登录态业务验收、真实窗口肉眼视觉检查仍是本任务单列欠账，不并入通过结论。
+
+### APA-S6：DOM 语义探索（接入方案已定，待实施）
+
+- `docs/web-exploration-sop.md` 已沉淀 S0～S7：授权初始化→稳定现场→有界 DOM 快照→模型一步规划→
+  PolicyGate→单步执行→新标签跟随与观察差异→确定性完成/人工接管。
+- 真实试验证明旧硬规则候选漏掉日K/周K；完整快照后，公司plan 连续真实点击 n410 日K、n411 周K，
+  再依据 class_name 确认周K active、日K非 active 后 finish。独立 DOM 复核一致，页面保留。
+  证据 `_sandbox/real-model-eastmoney-company-plan-dom-snapshot-final.json`，试验 exit=0、ruff 通过。
+- 接入按 SOP §13：保留 APA 外层 NextAction/草稿/审阅/定稿，在 probe_page 内嵌
+  observe→decide→gate→act→settle→verify；新增 dom_snapshot/explore_contracts/explore_policy/explore_runtime，
+  snapshot store 只存引用，子动作复用 ActionJournal。S6A 快照契约→S6B 执行策略→S6C 子图→S6D PPX→
+  S6E 真实矩阵；全绿后硬切并删除旧启发式，不留长期双主链。
+- 通用边界处理已写入 SOP §6～§7：大 DOM 完整采集+分页 observe+覆盖目录；跨域 iframe 用 frame_id
+  贯穿快照/授权/执行；Canvas/封闭 Shadow/无 DOM 走 VisualRegion+截图/OCR/模板；动态 DOM 重算节点签名，
+  stale 重观察，持久资产仍多证据捕获。验收矩阵另含跨域误点、截图过期、伪 cursor、伪 finish 和 Provider 降级。
+- 三站实测：知乎输入/搜索/最新发布/滚动/3 结果通过；小红书识别重叠节点后输入/回车/筛选/分页/3 结果
+  通过；抖音初次隐藏 nocaptcha 误判验证码，修正后手动登录态搜索与 3 条读取通过，Escape 关闭弹层有效，
+  但最新发布后置复核仍为综合排序，排序 needs_review。新增 element_id/occluded/covering_node_id、
+  type/press_enter/press_escape、原生 submit、结果证据和动态刷新。SOP §9 登记 P0 后置条件与动作生效校验。
+- SOP §10 明确六类截图触发：DOM 空但可见、无文本图标、挑战分类冲突、遮挡恢复失败、DOM 无法证结果、
+  高风险现场复核；DOM 可证时不额外截图，视觉不代替授权。§11 定排序 ActionIntent+success_predicate、
+  原节点随机点一次重试、组合语义定位、confirmed_expectations 和 TARGET_STATE_NOT_APPLIED。
+  原节点随机点已实证切换最新发布，自动假完成拦截有效；追加三轮均 502、两次 wait 后
+  WAIT_NO_PROGRESS，搜索/排序/读取均未执行。SOP §12 新增 host 级风控熔断：两次同类异常即停、
+  状态跨重启、默认不轮询、人工合法接管、最新快照 VERIFY、旧动作/授权不复用；502 只记疑似，禁止绕过。
+- 2026-12-25 后续独立试验：参考全双工控制方式加入 ObservationWatch、observation_seq/goal_revision/
+  action_epoch，URL/目标变化硬重规划，无关 DOM 变化重基线，动作前复核唯一语义节点。抖音 v8 曾完成
+  最新发布和 3 条直链；后续严格布局与同组验收中，v12 第三条证据覆盖率 0.6、复核为
+  LAYOUT_EVIDENCE_UNRELIABLE，v13 为 TARGET_STATE_NOT_APPLIED，故严格链仍 needs_review，不能写成通过。
+- SOP §15 新增多点遮挡、viewport/scroll/position/z-index、固定/粘性区域重叠诊断、结果共同容器与
+  result_groups、同组同文同直链及结果证据快照；布局异常不单独推断蜜罐/风控，影响证据才阻断。
+  `test_real_model_guided_explore.py` 25 项通过，负向探针 16 组精确红并逐字节还原；全量门禁未跑。
+- **APA-S6A 已完成**：新增 `dom_snapshot.py`、`explore_contracts.py` 与 SQLite `SnapshotStore`，完整节点不截断、
+  签名游标、覆盖目录、结果共同容器、同组同文同直链、布局警告和证据覆盖阻断。8 个 Python 契约用例、
+  Node 646 节点真跑、3 组负向精确红并还原；`check_all` 2047 passed/20 skipped/2 xfailed、
+  FULL GATE PASSED，外层工具仍非零。`check_dom_snapshot.mjs` 已加入全量门禁，未接 Provider、未切主链。
+- **APA-S6B 已完成（假客户端，不接真实 Provider、不切主链）**：新增 `explore_policy.py`、`explore_runtime.py`，
+  策略门只认 `node_id/operation`、校验快照入库/origin/预算/风险逐次授权，签发命名空间子动作 ID 并写 `ActionJournal`；
+  语义签名不含 selector/class/rect，普通 DOM 重绘唯一同语义重基线，URL/goal_revision/目标签名变化点火前零执行；
+  非顶层 frame 明确 `FRAME_EXECUTION_UNSUPPORTED`（扩展当前只执行顶层，frame-aware 尚未实现、仍欠账），`frame_url` 不一致拒点。
+  后置谓词、排序未生效中心点→随机点一次且不能 finish/重放、面板关闭重开核验、通信未知保持 running 拒重放、
+  主机两次 502 熔断跨重启且恢复成功推进 `goal_revision` 均落地；finish 复核当前谓词与同组同文同直链及未遮挡证据。
+  25 个 S6B 用例（联合 S6A 33 个）通过，Node 真跑扩至 11/11（647 节点），10 组 Python + 1 组 JS 负向注入精确红并逐字节还原；
+  `check_all` 2072 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 RC=0（本次外层工具退出码也为 0）。
+- **APA-S6C 已完成（假客户端契约 + 公司 plan 纯决策验证，默认主链未切）**：新增 `explore_loop.py`（`SemanticExplorer`）与
+  `real_provider.decide_exploration()` / `build_explore_messages()`（严格 JSON schema、本地零重试）；`langgraph_agent`
+  仅在 session `snapshot_mode="dom_semantic"` 时走语义子循环，外层 Observation 兼容且非完成不置 `exploration_ready`。
+  子动作（`x...`）与模型决策（`d...`）写 `ActionJournal`（只存 hash、输入明文不入库）；running/unknown 父动作与
+  running 子记录预检双重拒重放；DOM 重绘后同 URL 同语义判重；`target=_blank` 新标签先验 `allowed_origins` 再读 DOM；
+  仅 `status=completed` 关闭自建/新开标签，其余全部保留现场；伪 finish 由最新快照后置复核拒绝。
+  同步修复 `confirmed_expectations` 类型漂移（`dict[str, dict[str, Any]]` 容纳嵌套 predicate）。
+  18 个 S6C 用例通过，8 组 Python 负向注入精确红、钉绿保持、md5 还原并复绿；公司 plan 纯模型两步验证
+  （`act click` → 选中后 `finish` 同组直链，无浏览器）通过，证据 `_sandbox/s6c-company-plan-decision-check.json`；
+  `check_all` 2090 passed/20 skipped/2 xfailed、末行 FULL GATE PASSED、脚本 RC=0（后台外层任务状态仍报 failed）。
+  未完成边界：非顶层 frame 仍 `FRAME_EXECUTION_UNSUPPORTED`、VisualRegion 未实现、本地真浏览器 fixture 未跑（需确认占机）。
+- **当前 SOP 与独立试验完成，APA 默认链未改；S6A、S6B、S6C 已完成，S6D/S6E 待实施，feature=false。** 四类机制与站点×Provider 矩阵尚未实现，
+  第二 Provider/真实站点/视觉能力缺项须记 needs_review，不得写成通用探索已验收。
 
 ## 欠账边界（不冒充通过）
 

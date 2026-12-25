@@ -515,12 +515,14 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
     document["catalog_digest"] = editor._catalog_snapshot().digest
     editor._AI_TEST_PROVIDER = _StreamFake(document, [json.dumps(document, ensure_ascii=False)])
     calls = []
-    monkeypatch.setattr(
-        editor, "probe_page",
-        lambda url, **kwargs: calls.append(url) or {
-            "ok": True, "url": url, "title": "首页", "interactive": [],
-        },
-    )
+
+    def fake_probe(url, **kwargs):
+        calls.append(url)
+        for stage in ("created", "navigated", "closed"):
+            kwargs["on_lifecycle"]({"stage": stage, "status": "succeeded"})
+        return {"ok": True, "url": url, "title": "首页", "interactive": []}
+
+    monkeypatch.setattr(editor, "probe_page", fake_probe)
     started = editor.ai_draft_start(rel, "打开 https://demo.test/ 抓标题", provider="fake")
     pending, _ = _wait_stream(editor, started["turn_id"])
     assert pending["authorization"]["kind"] == "page_probe_authorization"
@@ -532,6 +534,10 @@ def test_start_probes_page_once_and_reuses_facts(editor, monkeypatch) -> None:
     result, _ = _wait_stream(editor, authorized["turn_id"])
     assert result["review"]["status"] == "ready"
     assert calls == ["https://demo.test/"]
+    lifecycle = [
+        step["detail"] for step in result["steps"] if step["kind"] == "probe_lifecycle"
+    ]
+    assert lifecycle == ["已创建前台标签页", "已导航到授权页面，开始读取", "探页结束，已关闭标签页"]
 
     # 后续补充复用首轮探页结果，不重复打开页面。
     follow = editor.ai_draft_start(

@@ -33,6 +33,8 @@ from .contracts import (
     ToolResult,
 )
 from .evidence import redact_url
+from .explore_contracts import ExplorationCriteria
+from .explore_loop import SemanticRunReport
 from .generator import DraftValidationError, validate_draft
 from .interrupts import (
     first_interrupt_response,
@@ -161,7 +163,8 @@ def _exploration_output(payload: Any) -> dict[str, Any] | None:
             },
         })
     status = _clean_text(payload.get("status"), 32) or "exhausted"
-    return {
+    semantic = payload.get("semantic") if isinstance(payload.get("semantic"), dict) else None
+    cleaned = {
         "status": status,
         "blocked": status == "blocked",
         "blockers": [
@@ -179,6 +182,9 @@ def _exploration_output(payload: Any) -> dict[str, Any] | None:
         "click_count": min(int(payload.get("click_count") or 0), 50),
         "final_url": redact_url(_clean_text(payload.get("final_url"), 1000)),
     }
+    if semantic is not None:
+        cleaned["semantic"] = semantic
+    return cleaned
 
 
 def _page_result(action: NextAction, payload: Any) -> ToolResult:
@@ -269,6 +275,7 @@ class ReadOnlyAgentRuntime:
         on_event=None,
         action_namespace: str = "",
         authorize_page_action=None,
+        semantic_runner=None,
     ):
         self.provider = provider
         self.journal = journal
@@ -282,6 +289,7 @@ class ReadOnlyAgentRuntime:
         self.decision = DecisionNode(provider, self.gate, namespace=action_namespace)
         self.action_namespace = action_namespace
         self.authorize_page_action = authorize_page_action
+        self.semantic_runner = semantic_runner
         self._active_page_action: NextAction | None = None
         self._active_scope: RunScope | None = None
 
@@ -481,6 +489,84 @@ class ReadOnlyAgentRuntime:
             return "draft"
         return "tool"
 
+    def _run_semantic_probe(
+        self, state: ExplorationState, action: NextAction, timeout: float
+    ) -> ToolResult:
+        if self.semantic_runner is None:
+            raise AgentError("SEMANTIC_RUNNER_REQUIRED")
+        decide_fn = getattr(self.provider, "decide_exploration", None)
+        if not callable(decide_fn):
+            raise AgentError("EXPLORE_PROVIDER_UNSUPPORTED")
+        session = state.get("session") or {}
+        policy = ProbePolicy.model_validate(session.get("probe_policy") or {})
+        criteria = ExplorationCriteria.model_validate(session.get("exploration_criteria") or {})
+        scope = _scope(state)
+        self._active_page_action = action
+        self._active_scope = scope
+        forward_event = (
+            (lambda event: self.emit(
+                str(event.get("kind") or "explore_semantic"),
+                str(event.get("status") or "done"),
+                str(event.get("detail") or ""),
+            ))
+            if self.on_event is not None
+            else None
+        )
+        report: SemanticRunReport = self.semantic_runner(
+            action.args["url"],
+            timeout_seconds=timeout,
+            policy=policy,
+            scope=scope,
+            action=action,
+            goal=state["goal"],
+            criteria=criteria,
+            decide_fn=decide_fn,
+            journal=self.journal,
+            risk_approver=self.authorize_page_action,
+            on_event=forward_event,
+        )
+        exploration_base = {
+            "blockers": report.blockers,
+            "dialogs": [],
+            "steps": report.steps,
+            "paths": report.paths,
+            "hover_count": report.hover_count,
+            "click_count": report.click_count,
+            "final_url": redact_url(report.final_url),
+            "semantic": report.semantic,
+        }
+        if report.completed:
+            payload = {
+                "ok": True,
+                "url": report.final_url,
+                "title": report.title,
+                "interactive": report.interactive,
+                "exploration": {"status": "completed", **exploration_base},
+                "evidence_refs": report.evidence_refs,
+            }
+            return _page_result(action, payload)
+        code = (
+            report.blockers[0]
+            if report.blockers and _SAFE_ERROR.fullmatch(report.blockers[0])
+            else f"EXPLORATION_{report.result.status.upper()}"
+        )
+        return ToolResult(
+            action_id=action.action_id,
+            state_version=action.state_version,
+            status="failed",
+            error_code=code[:64],
+            output={
+                "url": redact_url(report.final_url or action.args["url"]),
+                "title": report.title[:200],
+                "interactive": [],
+                "exploration": _exploration_output({
+                    "status": report.result.status, **exploration_base,
+                }),
+                "blocked": report.result.status == "blocked",
+            },
+            evidence_refs=report.evidence_refs[:20],
+        )
+
     def tool(self, state: ExplorationState) -> dict[str, Any]:
         action = NextAction.model_validate(state["authorized"]["action"])
         timeout = state["authorized"]["timeout_seconds"]
@@ -494,29 +580,49 @@ class ReadOnlyAgentRuntime:
             return {"tool_result": result.model_dump(mode="json"), "stop": None}
         self.emit(action.kind, "running", redact_url(action.args["url"]))
         self.journal.mark_running(action.action_id)
+        semantic_mode = (
+            action.kind == "probe_page"
+            and (state.get("session") or {}).get("snapshot_mode") == "dom_semantic"
+        )
         try:
-            tool_fn = self.probe_fn if action.kind == "probe_page" else self.snapshot_fn
-            if action.kind == "probe_page":
-                self._active_page_action = action
-                self._active_scope = _scope(state)
-                policy = ProbePolicy.model_validate(
-                    (state.get("session") or {}).get("probe_policy") or {}
-                )
-                payload = tool_fn(
-                    action.args["url"],
-                    timeout_seconds=timeout,
-                    policy=policy,
-                    action_runner=self.run_page_action,
-                )
+            if semantic_mode:
+                result = self._run_semantic_probe(state, action, timeout)
             else:
-                payload = tool_fn(action.args["url"], timeout_seconds=timeout)
-            result = _page_result(action, payload)
+                tool_fn = self.probe_fn if action.kind == "probe_page" else self.snapshot_fn
+                if action.kind == "probe_page":
+                    self._active_page_action = action
+                    self._active_scope = _scope(state)
+                    policy = ProbePolicy.model_validate(
+                        (state.get("session") or {}).get("probe_policy") or {}
+                    )
+                    payload = tool_fn(
+                        action.args["url"],
+                        timeout_seconds=timeout,
+                        policy=policy,
+                        action_runner=self.run_page_action,
+                    )
+                else:
+                    payload = tool_fn(action.args["url"], timeout_seconds=timeout)
+                result = _page_result(action, payload)
         except Exception as exc:  # noqa: BLE001 - 工具异常进入失败回执，保留结构化错误码
+            code = _safe_error(exc, "PAGE_TOOL_FAILED")
+            if semantic_mode and code in {"ACTION_OUTCOME_UNKNOWN", "ACTION_RECOVERY_REQUIRED"}:
+                # 子动作或模型决策在途结果未知：父动作保持 running，绝不落 failed/succeeded 供重放。
+                unknown_result = ToolResult(
+                    action_id=action.action_id,
+                    state_version=action.state_version,
+                    status="failed",
+                    error_code=code,
+                )
+                return {
+                    "tool_result": unknown_result.model_dump(mode="json"),
+                    "stop": _stop("ACTION_RECOVERY_REQUIRED"),
+                }
             result = ToolResult(
                 action_id=action.action_id,
                 state_version=action.state_version,
                 status="failed",
-                error_code=_safe_error(exc, "PAGE_TOOL_FAILED"),
+                error_code=code,
             )
         finally:
             self._active_page_action = None
@@ -553,8 +659,16 @@ class ReadOnlyAgentRuntime:
         else:
             current.no_progress = 0
         current.state_version += 1
+        semantic_probe = (
+            action.kind == "probe_page"
+            and (state.get("session") or {}).get("snapshot_mode") == "dom_semantic"
+        )
+        semantic_completed = (
+            (result.output.get("exploration") or {}).get("status") == "completed"
+        )
         if result.status == "succeeded" and not result.output.get("blocked", False):
-            current.exploration_ready = True
+            if not semantic_probe or semantic_completed:
+                current.exploration_ready = True
         observation = Observation(
             observation_id=action.action_id,
             action_id=action.action_id,
@@ -940,6 +1054,7 @@ def run_exploration(
     authorize_page_action=None,
     recover: bool = False,
     resume: Any | None = None,
+    semantic_runner=None,
 ) -> dict[str, Any]:
     """运行到下一次人工中断或停止；恢复时必须使用原预算，不得重置。"""
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -956,6 +1071,7 @@ def run_exploration(
         on_event=on_event,
         action_namespace=thread_id,
         authorize_page_action=authorize_page_action,
+        semantic_runner=semantic_runner,
     )
     connection = sqlite3.connect(db_path, check_same_thread=False)
     try:

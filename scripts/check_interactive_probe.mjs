@@ -29,6 +29,7 @@ const summary = new El('summary', { id: 'daily' }, '日K')
 const tab = new El('div', { id: 'minute', role: 'tab' }, '分时')
 const login = new El('summary', { id: 'login' }, '登录')
 const link = new El('a', { id: 'link', href: '/daily' }, '日K')
+const titledLink = new El('a', { id: 'titled-link', href: '/home', title: '东方财富' }, '东方财富')
 const hover = new El('button', { id: 'more', type: 'button', title: '更多筛选' }, '更多筛选')
 const close = new El('button', { id: 'close', type: 'button' }, '关闭')
 const confirm = new El('button', { id: 'confirm', type: 'button' }, '确认')
@@ -40,7 +41,7 @@ const trade = new El('button', { id: 'trade', type: 'button' }, '买入')
 const closeIcon = new El('span', { id: 'icon-close', class: 'dialog-close' }, '×')
 const dialog = new El('div', { id: 'dialog', role: 'dialog', class: 'popup-mask' }, '提示')
 dialog.children = [close, confirm, closeIcon]
-const all = [summary, tab, login, link, hover, close, closeIcon, confirm, download, remove, payment, follow, trade]
+const all = [summary, tab, login, link, titledLink, hover, close, closeIcon, confirm, download, remove, payment, follow, trade]
 const documentShim = {
   body: { innerText: '示例页' },
   querySelector() { return null },
@@ -70,6 +71,7 @@ const riskCategories = Object.fromEntries(plan.risks.map((item) => [item.css, it
 const expectedRisks = {
   '#login': 'login', '#confirm': 'form_submit', '#download': 'download', '#delete': 'delete',
   '#payment': 'payment', '#follow': 'follow', '#trade': 'trade', '#link': 'navigate',
+  '#titled-link': 'navigate',
 }
 for (const [selector, category] of Object.entries(expectedRisks)) {
   if (riskCategories[selector] !== category) {
@@ -78,6 +80,7 @@ for (const [selector, category] of Object.entries(expectedRisks)) {
 }
 if (plan.clicks.some((item) => item.css === '#link')) throw new Error('导航链接进入安全点击')
 if (!plan.hover.some((item) => item.text === '更多筛选')) throw new Error('悬浮入口没有识别')
+if (plan.hover.some((item) => item.css === '#titled-link')) throw new Error('导航链接被误加入悬浮清单')
 if (plan.dialogs.length !== 1 || plan.dialogs[0].closes.length !== 2) {
   throw new Error('弹窗关闭入口没有收窄到安全按钮')
 }

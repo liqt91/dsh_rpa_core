@@ -38,13 +38,56 @@ def test_extract_url_only_http_https() -> None:
 
 def test_probe_page_reads_facts_and_closes_tab() -> None:
     client = _FakeClient()
-    facts = probe_page("https://demo.test/list", client=client)
+    lifecycle = []
+    facts = probe_page("https://demo.test/list", client=client, on_lifecycle=lifecycle.append)
     assert facts["ok"] is True
     assert facts["title"] == "示例首页"
     assert [item["text"] for item in facts["interactive"]] == ["搜索", "查询"]
     ops = [op for op, _ in client.ops]
     assert ops == ["tabs.create", "tabs.navigate", "page.eval", "tabs.close"]
     assert client.ops[1][1]["tabId"] == 88
+    assert [event["stage"] for event in lifecycle] == ["created", "navigated", "closed"]
+
+
+def test_probe_waits_for_dynamic_facts_instead_of_accepting_first_empty_read() -> None:
+    class SlowFactsClient(_FakeClient):
+        reads = 0
+
+        def submit(self, op, args, **kwargs):
+            if op == "page.eval":
+                self.reads += 1
+                self.ops.append((op, args))
+                if self.reads == 1:
+                    return {"result": {"title": "", "interactive": []}}
+                return {"result": {
+                    "title": "东方财富",
+                    "interactive": [{"tag": "input", "role": "", "text": "搜索"}],
+                }}
+            return super().submit(op, args, **kwargs)
+
+    client = SlowFactsClient()
+    facts = probe_page("https://demo.test/", client=client, timeout_seconds=1)
+    assert facts["title"] == "东方财富"
+    assert facts["interactive"][0]["text"] == "搜索"
+    assert client.reads == 2
+
+
+def test_final_loaded_facts_replace_initial_empty_observation(monkeypatch) -> None:
+    url = "https://demo.test/list"
+    client = _ExplorationClient(
+        plans=[{"url": url, "captcha": False, "dialogs": [], "hover": [], "clicks": []}],
+        facts=[
+            {"title": "", "interactive": []},
+            {"title": "已加载页面", "interactive": [{"css": "#search", "text": "搜索"}]},
+        ],
+    )
+    monkeypatch.setattr(
+        "rpa_core.ai_assist.page_probe.time.monotonic",
+        iter([0.0, 10.0]).__next__,
+    )
+    facts = probe_page(url, client=client, explore=True)
+    assert facts["title"] == "已加载页面"
+    assert facts["interactive"] == [{"css": "#search", "text": "搜索"}]
 
 
 def test_probe_page_failure_is_structured_and_still_closes() -> None:
@@ -69,7 +112,7 @@ class _ExplorationClient(_FakeClient):
             return {"tabId": 88}
         if op == "tabs.navigate":
             return {"completed": True}
-        if op == "cdp.click":
+        if op in {"cdp.click", "cdp.hover"}:
             if args.get("selector") == self.covered_once and not self.covered_used:
                 self.covered_used = True
                 raise ExtensionChannelError("ELEMENT_COVERED", "目标被浮层遮挡")
@@ -128,6 +171,34 @@ def test_interactive_probe_hovers_and_clicks_only_bounded_local_controls() -> No
     assert [event["kind"] for event in events] == ["hover", "click"]
     assert [op for op, _ in client.ops].count("cdp.hover") == 1
     assert [op for op, _ in client.ops].count("cdp.click") == 1
+
+
+def test_single_step_without_new_controls_does_not_stop_remaining_exploration() -> None:
+    url = "https://demo.test/list"
+    client = _ExplorationClient(
+        plans=[
+            {
+                "url": url, "captcha": False, "dialogs": [],
+                "hover": [{"css": "#more", "text": "更多", "kind": "hover"}], "clicks": [],
+            },
+            {
+                "url": url, "captcha": False, "dialogs": [],
+                "hover": [{"css": "#advanced", "text": "高级", "kind": "hover"}], "clicks": [],
+            },
+            {"url": url, "captcha": False, "dialogs": [], "hover": [], "clicks": []},
+        ],
+        facts=[
+            {"title": "列表", "interactive": [{"css": "#base", "text": "基础"}]},
+            {"title": "列表", "interactive": [{"css": "#base", "text": "基础"}]},
+            {"title": "列表", "interactive": [
+                {"css": "#base", "text": "基础"}, {"css": "#new", "text": "新控件"},
+            ]},
+        ],
+    )
+    exploration = probe_page(url, client=client, explore=True)["exploration"]
+    assert exploration["hover_count"] == 2
+    assert exploration["status"] == "completed"
+    assert [step["text"] for step in exploration["steps"]] == ["更多", "高级"]
 
 
 def test_interactive_probe_click_budget_is_hard_limited() -> None:
@@ -355,6 +426,34 @@ def test_covered_safe_action_closes_overlay_and_retries_without_no_progress_exit
     assert [step["text"] for step in exploration["steps"]] == ["日K", "×", "日K"]
     assert len(exploration["paths"]) == 2
     assert [event["status"] for event in events] == ["covered", "succeeded", "succeeded"]
+
+
+def test_covered_optional_hover_without_close_skips_to_next_path() -> None:
+    url = "https://quote.eastmoney.com/"
+    covered = {"css": 'a[title="东方财富"]', "text": "东方财富", "kind": "hover"}
+    daily = {"css": "#daily", "text": "日K", "kind": "expand", "category": "safe"}
+    client = _ExplorationClient(
+        plans=[
+            {"url": url, "captcha": False, "dialogs": [], "hover": [covered], "clicks": [daily]},
+            {"url": url, "captcha": False, "dialogs": [], "hover": [covered], "clicks": [daily]},
+            {"url": url, "captcha": False, "dialogs": [], "hover": [covered], "clicks": [daily]},
+            {"url": url, "captcha": False, "dialogs": [], "hover": [], "clicks": []},
+        ],
+        facts=[
+            {"title": "行情", "interactive": [{"css": "#base", "text": "行情"}]},
+            {"title": "行情", "interactive": [
+                {"css": "#base", "text": "行情"}, {"css": "#daily", "text": "日K"},
+            ]},
+        ],
+        covered_once='a[title="东方财富"]',
+    )
+    exploration = probe_page(url, client=client, explore=True)["exploration"]
+    assert exploration["status"] == "completed"
+    assert exploration["blockers"] == []
+    assert [step["status"] for step in exploration["steps"]] == ["covered", "succeeded"]
+    assert [step["text"] for step in exploration["steps"]] == ["东方财富", "日K"]
+    assert exploration["hover_count"] == 0
+    assert exploration["click_count"] == 1
 
 
 def test_covered_action_without_other_close_entry_fails_with_action_evidence() -> None:

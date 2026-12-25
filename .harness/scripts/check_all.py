@@ -108,6 +108,8 @@ PURE_FUNCTION_SCRIPTS = (
     "check_page_probe_candidates.mjs",
     # 有界交互探页：悬浮/页签/弹窗关闭可探，登录/提交/导航链接不进安全点击，验证码先停。
     "check_interactive_probe.mjs",
+    # APA-S6A：完整 DOM 快照真跑，覆盖 600+ 节点、非法 CSS、共同容器与边缘遮挡。
+    "check_dom_snapshot.mjs",
     # 元素资产清单（单按钮工具区 + 行内详情/删除）：与捕获链判据分开，
     # 只读源码证明不了「有按钮却点不着」「删除失败却把行抹了」。
     "check_element_library.mjs",

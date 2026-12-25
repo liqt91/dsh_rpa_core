@@ -3,7 +3,8 @@
 状态：**定案（2026-12-17 维护者按序推进）**
 日期：2026-12-17
 关联：ADR 0016（GUI 主力）、ADR 0021（PPX 编辑器）、ADR-002（元素 ref-only）、
-`docs/computer-use-x-rpa-strategy.md`、`.harness/tasks/M139-ai-workflow-builder.md`
+`docs/computer-use-x-rpa-strategy.md`、`docs/web-exploration-sop.md`、
+`.harness/tasks/M139-ai-workflow-builder.md`
 
 ## 0. 拍板与问题
 
@@ -125,6 +126,41 @@ AcceptanceSpec 至少表达：前置/后置谓词、输出结构、必要证据�
   `no_progress` 退出。失败动作必须携带选择器与错误码进入路径证据。风险动作重试使用新的 action_id
   并重新授权，不消费上一次同意；没有其他安全关闭入口时才保留真实阻断。未恢复的覆盖由图直接停止并
   展示错误，不得让模型生成「手动处理后继续」去指向一个已按探页契约关闭的标签页。
+- `tabs.navigate` 返回不代表动态内容已经渲染：首次标题为空且控件为 0 时在短窗口内重读；后续已有
+  非空事实时不得让初次空观察覆盖最终页面。单步无新增只记录 no_progress，继续其它未执行候选，
+  由 50 次预算收敛，不得一步就结束。created/navigated/closed 生命周期必须进入 PPX 过程面板。
+- 导航链接只进入需授权的点击候选，不因 title 属性进入可选 hover；hover 是辅助线索，单个 hover 被挡
+  且没有其他安全关闭入口时保留 covered 步骤并跳过，继续其它可达路径，不得直接拖死整页探索。
+  必需的安全 click 或风险动作被挡且不可恢复时仍按真实错误停止。
+
+### 2.2.3 目标驱动 DOM 语义探索（SOP 已定，主链接入待确认）
+
+2026-12-25 真实东方财富试验证明：硬规则候选漏掉日K/周K时，模型无法补救；改为有界 DOM 语义快照后，
+公司plan 能依次点击日K、周K，并依据 class 变化确认完成。完整流程与接入验收见
+`docs/web-exploration-sop.md`，后续 APA-S6 只能按该 SOP 实施：
+
+- 快照层保留普通文本节点、层级、坐标、class、选中态与唯一定位；风险分类只用于授权，不过滤存在性。
+- 模型只输出 node_id+operation 提议，PolicyGate 裁决快照有效性、权限与预算，系统依据真实页面证据
+  判断 completed/needs_review，模型 finish 不能直接变成完成。
+- 动作后跟随 target=_blank 的新活动标签再观察；人工接管保留现场，不得关闭页面后要求手动继续。
+- 通用边界采用确定方案：大 DOM 完整采集+分页 observe+覆盖目录；iframe 以 frame_id 贯穿快照/授权/执行；
+  Canvas/封闭 Shadow/无 DOM 区域走 VisualRegion+截图/OCR/模板；动态 DOM 以节点签名判 stale，
+  持久元素仍走多证据捕获，站点×Provider 矩阵未通过前不得宣称通用。
+- 2026-12-25 三站实测：知乎搜索→筛选最新发布→3 条结果通过，小红书顶层重叠搜索框输入→筛选/分页→
+  3 条结果通过；抖音初次把隐藏 nocaptcha 节点误判为验证码，修正后利用手动登录态完成搜索与 3 条读取，
+  但“最新发布”点击后仍为“综合排序”，排序 needs_review。弹层关闭优先 Escape，不按位置猜无文本图标。
+  重叠节点需 element_id+occluded，搜索提交支持原生 submit/press_enter，observe 与 scroll 严格分工。
+  业务完成必须有后置状态证据，不能只看点击回执。SOP §10 定义 DOM 优先、按需视觉的六类触发；
+  §11 定 ActionIntent+success_predicate、原节点替代点一次重试和 TARGET_STATE_NOT_APPLIED。
+  原节点随机点已实证可切换最新发布，但完整复跑遇 502，排序仍 needs_review；追加三轮均 502 且
+  两次 wait 后 WAIT_NO_PROGRESS，未执行搜索/排序/读取。SOP §12 新增 host 级
+  NORMAL→SUSPECTED→COOLDOWN→MANUAL_REQUIRED→VERIFY 状态机：熔断持久化、默认不轮询、人工合法处理、
+  最新快照恢复、旧动作/授权不复用，禁止换代理/指纹/账号绕过；502 仅疑似，不写成风控已确认。
+- APA 接入采用 SOP §13：保留外层 NextAction/草稿/审阅/定稿，probe_page 内嵌 observe→decide→gate→act→
+  settle→verify 子循环；新增 dom_snapshot/explore_contracts/explore_policy/explore_runtime，snapshot store
+  只留引用，子动作复用 ActionJournal。S6A 快照契约→S6B 执行策略→S6C 子图→S6D PPX→S6E 真实矩阵，
+  全绿后硬切并删除旧启发式，不保留长期双主链。
+- 当前只是独立试验与 SOP 定稿，**APA 主链尚未切换**；S6A～S6D 全部实现与验收矩阵通过前不得记完成。
 
 ### 2.3 WorkflowDraft / WorkflowPatch / ElementRequest
 

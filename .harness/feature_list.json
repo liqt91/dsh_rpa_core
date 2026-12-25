@@ -1091,6 +1091,36 @@
       "id": "m139-overlay-autonomous-recovery",
       "title": "M139 浮层自主恢复：遮挡后关闭→重试+路径证据+风险重新授权，238 回归+23 组负向，全门禁通过",
       "passes": true
+    },
+    {
+      "id": "m139-probe-load-lifecycle",
+      "title": "M139 探页加载与生命周期：空观察重读+持续探索+打开关闭上屏，241 回归+28 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-optional-hover-recovery",
+      "title": "M139 可选悬浮恢复：导航链接不误悬停+单点遮挡跳过，242 回归+30 组负向，全门禁通过",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s6a-snapshot-contract",
+      "title": "M139 APA-S6A：完整快照/签名游标/覆盖目录/SQLite 与结果布局契约，8 测试+Node 真跑+3 组负向，FULL GATE PASSED",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s6b-policy-execution",
+      "title": "M139 APA-S6B：策略门/确定性执行/语义重基线/后置谓词/持久熔断，25 测试+11 组负向，FULL GATE PASSED",
+      "passes": true
+    },
+    {
+      "id": "m139-apa-s6c-semantic-loop",
+      "title": "M139 APA-S6C：探索子循环接入 langgraph_agent 与公司 plan decide_exploration，18 测试+8 组负向，FULL GATE PASSED",
+      "passes": true
+    },
+    {
+      "id": "m139-dom-semantic-exploration",
+      "title": "M139 DOM 语义探索：S6A/S6B/S6C 完成，S6D/S6E 待实施；严格抖音 needs_review，feature=false",
+      "passes": false
     }
   ]
 }

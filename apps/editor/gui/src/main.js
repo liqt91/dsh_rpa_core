@@ -3387,7 +3387,7 @@ const AI_STREAM = {
 }
 const AI_STEP_KIND = {
   decide: '判断下一步', probe: '探页授权', probe_page: '交互探页', explore: '交互探索',
-  risk_action: '风险动作授权',
+  risk_action: '风险动作授权', probe_lifecycle: '页面打开 / 关闭',
   snapshot_page: '读取页面快照', generate_draft: '生成草稿', repair_draft: '修复草稿',
   validate: '真实 Schema / compiler 校验', clarify: '等待补充信息',
   capture: '等待元素捕获', review: '等待草稿审阅', finish: '完成探索',

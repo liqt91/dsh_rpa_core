@@ -3303,6 +3303,18 @@ def _ai_stream_worker(turn_id: str) -> None:
         })
         return accepted
 
+    def on_lifecycle(event: dict[str, Any]) -> None:
+        labels = {
+            "created": "已创建前台标签页",
+            "navigated": "已导航到授权页面，开始读取",
+            "closed": "探页结束，已关闭标签页",
+        }
+        on_event({
+            "kind": "probe_lifecycle",
+            "status": "done" if event["status"] == "succeeded" else "failed",
+            "detail": labels.get(event["stage"], event["stage"]),
+        })
+
     def probe_fn(
         url: str,
         timeout_seconds: float,
@@ -3316,6 +3328,7 @@ def _ai_stream_worker(turn_id: str) -> None:
             explore=True,
             policy=policy,
             action_runner=action_runner,
+            on_lifecycle=on_lifecycle,
             on_step=lambda step: on_event({
                 "kind": "explore",
                 "status": step["status"],

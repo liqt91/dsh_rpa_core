@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -151,8 +152,11 @@ for (const el of document.querySelectorAll(selector)) {
     || el.getAttribute('role') === 'tab' || isClose) {
     clicks.push(entry(el, isClose ? 'close' : 'expand', 'safe'));
   }
-  if (/更多|筛选|菜单|高级|展开|more|filter|menu|advanced/i.test(text)
-    || el.hasAttribute('data-tooltip') || el.hasAttribute('title')) {
+  const tag = el.tagName.toLowerCase();
+  const role = el.getAttribute('role') || '';
+  const hoverable = tag !== 'a' && role !== 'link';
+  if (hoverable && (/更多|筛选|菜单|高级|展开|more|filter|menu|advanced/i.test(text)
+    || el.hasAttribute('data-tooltip') || el.hasAttribute('title'))) {
     hover.push(entry(el, 'hover', category || 'safe'));
   }
 }
@@ -173,6 +177,22 @@ def _eval_facts(client: Any, tab_id: int, timeout_seconds: float) -> dict[str, A
         timeout_seconds=timeout_seconds,
     )
     return payload.get("result") or {}
+
+
+def _wait_for_facts(
+    client: Any,
+    tab_id: int,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    """导航完成不等于动态内容已渲染；空标题且零控件时做短窗口重读。"""
+    deadline = time.monotonic() + min(max(timeout_seconds, 0.1), 5.0)
+    while True:
+        facts = _eval_facts(client, tab_id, timeout_seconds)
+        if facts.get("title") or facts.get("interactive"):
+            return facts
+        if time.monotonic() >= deadline:
+            return facts
+        time.sleep(0.1)
 
 
 def _page_action(
@@ -424,6 +444,10 @@ def _explore_page(
                         on_step(_step_event(close_step))
                     status = "recovering"
                     continue
+            if error == "ELEMENT_COVERED" and kind == "hover" and not risky:
+                # hover 只是可选线索；单个被挡且无可关闭浮层时，跳过并探索其它路径。
+                status = "no_progress"
+                continue
             blockers.append(error)
             status = "blocked"
             break
@@ -472,8 +496,9 @@ def _explore_page(
                 status = "blocked"
                 break
         if not added and actual_url == allowed_url and not risky and not retry_pending:
+            # 单步无新增不等于整页无进展：继续尝试其他未执行候选，预算负责收敛。
             status = "no_progress"
-            break
+            continue
         status = "completed"
     paths = []
     previous = "initial"
@@ -525,9 +550,15 @@ def probe_page(
     on_step: Any = None,
     policy: ProbePolicy | None = None,
     action_runner: Any = None,
+    on_lifecycle: Any = None,
 ) -> dict[str, Any]:
     """按 ProbePolicy 探页；guided 风险动作必须经 action_runner 逐项授权。"""
     current_policy = policy or ProbePolicy()
+
+    def lifecycle(stage: str, status: str = "succeeded") -> None:
+        if on_lifecycle is not None:
+            on_lifecycle({"stage": stage, "status": status})
+
     tab_id: int | None = None
     try:
         created = client.submit(
@@ -535,12 +566,14 @@ def probe_page(
             timeout_seconds=timeout_seconds,
         )
         tab_id = int(created["tabId"])
+        lifecycle("created")
         client.submit(
             "tabs.navigate",
             {"tabId": tab_id, "url": url, "timeoutMs": int(timeout_seconds * 1000)},
             timeout_seconds=timeout_seconds,
         )
-        facts = _eval_facts(client, tab_id, timeout_seconds)
+        lifecycle("navigated")
+        facts = _wait_for_facts(client, tab_id, timeout_seconds)
         interactive = facts.get("interactive")
         exploration = None
         if explore:
@@ -566,6 +599,10 @@ def probe_page(
                     current_policy,
                     action_runner,
                 )
+        if explore and not facts.get("title") and not interactive:
+            # 初次空观察不能覆盖后续已加载页面的事实，结束前再读一次。
+            facts = _eval_facts(client, tab_id, timeout_seconds)
+            interactive = facts.get("interactive")
         return {
             "ok": True,
             "url": url,
@@ -580,5 +617,6 @@ def probe_page(
         if tab_id is not None:
             try:
                 client.submit("tabs.close", {"tabId": tab_id}, timeout_seconds=5.0)
+                lifecycle("closed")
             except Exception:  # noqa: BLE001 - 清理失败不覆盖探页结论
                 pass

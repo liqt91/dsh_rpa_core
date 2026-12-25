@@ -304,6 +304,63 @@ def main() -> None:
             ],
         },
         {
+            "name": "initial empty facts accepted without waiting",
+            "path": PROBE,
+            "old": "        facts = _wait_for_facts(client, tab_id, timeout_seconds)\n",
+            "new": f"        facts = _eval_facts(client, tab_id, timeout_seconds)  # {SENTINEL}\n",
+            "nodes": [
+                f"{PAGE}::test_probe_waits_for_dynamic_facts_instead_of_accepting_first_empty_read"
+            ],
+        },
+        {
+            "name": "single no-progress step stops exploration",
+            "path": PROBE,
+            "old": "            status = \"no_progress\"\n            continue\n",
+            "new": f"            status = \"no_progress\"\n            break  # {SENTINEL}\n",
+            "nodes": [
+                f"{PAGE}::test_single_step_without_new_controls_does_not_stop_remaining_exploration"
+            ],
+        },
+        {
+            "name": "navigation lifecycle not reported",
+            "path": PROBE,
+            "old": "        lifecycle(\"navigated\")\n",
+            "new": f"        pass  # {SENTINEL}\n",
+            "nodes": [f"{PAGE}::test_probe_page_reads_facts_and_closes_tab"],
+        },
+        {
+            "name": "initial empty facts hide final loaded page",
+            "path": PROBE,
+            "old": "        if explore and not facts.get(\"title\") and not interactive:\n"
+                   "            # 初次空观察不能覆盖后续已加载页面的事实，结束前再读一次。\n"
+                   "            facts = _eval_facts(client, tab_id, timeout_seconds)\n",
+            "new": f"        if explore and not facts.get(\"title\") and not interactive:\n"
+                   f"            pass  # {SENTINEL}\n",
+            "nodes": [f"{PAGE}::test_final_loaded_facts_replace_initial_empty_observation"],
+        },
+        {
+            "name": "editor drops probe lifecycle events",
+            "path": API,
+            "old": "            on_lifecycle=on_lifecycle,\n",
+            "new": f"            on_lifecycle=None,  # {SENTINEL}\n",
+            "nodes": [f"{EDITOR}::test_start_probes_page_once_and_reuses_facts"],
+        },
+        {
+            "name": "navigation links return to hover candidates",
+            "kind": "js",
+            "path": PROBE,
+            "old": "  const hoverable = tag !== 'a' && role !== 'link';\n",
+            "new": f"  const hoverable = true;  // {SENTINEL}\n",
+        },
+        {
+            "name": "covered optional hover aborts all paths",
+            "path": PROBE,
+            "old": "            if error == \"ELEMENT_COVERED\""
+                   " and kind == \"hover\" and not risky:\n",
+            "new": f"            if False:  # {SENTINEL}\n",
+            "nodes": [f"{PAGE}::test_covered_optional_hover_without_close_skips_to_next_path"],
+        },
+        {
             "name": "dialog evidence overwritten",
             "path": PROBE,
             "old": "        if not dialogs:\n",
